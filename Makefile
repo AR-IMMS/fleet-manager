@@ -24,3 +24,20 @@ test-pkg:
 lint:
 	go vet ./...
 	golangci-lint run
+
+.PHONY: test-integration test-integration-up test-integration-down test-integration-status test-integration-only
+
+test-integration:
+	pwsh -NoProfile -File scripts/integration-test.ps1 run
+
+test-integration-up:
+	pwsh -NoProfile -File scripts/integration-test.ps1 up
+
+test-integration-down:
+	pwsh -NoProfile -File scripts/integration-test.ps1 down
+
+test-integration-status:
+	pwsh -NoProfile -File scripts/integration-test.ps1 status
+
+test-integration-only:
+	pwsh -NoProfile -File scripts/integration-test.ps1 test

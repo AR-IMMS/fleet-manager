@@ -38,7 +38,7 @@ linters:
         identity-application:
           list-mode: strict
           files:
-            - "**/internal/contexts/identity/application/*.go"
+            - "**/internal/contexts/identity/application/**/*.go"
           allow:
             - $gostd
             - github.com/AR-IMMS/fleet-manager/internal/shared
@@ -61,6 +61,31 @@ linters:
               desc: application must not import protocol SDKs
             - pkg: go.mongodb.org/mongo-driver
               desc: application must not import database drivers
+        identity-ports:
+          list-mode: strict
+          files:
+            - "**/internal/contexts/identity/application/port/*.go"
+          allow:
+            - $gostd
+            - github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain
+        identity-persistence:
+          list-mode: strict
+          files:
+            - "**/internal/contexts/identity/infrastructure/**/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain
+            - github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port
+            - github.com/AR-IMMS/fleet-manager/internal/contexts/identity/infrastructure
+            - github.com/AR-IMMS/fleet-manager/internal/platform
+            - github.com/AR-IMMS/fleet-manager/internal/shared
+            - go.mongodb.org/mongo-driver
+          deny:
+            - pkg: github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/usecase
+              desc: persistence must depend on ports, not use cases
+            - pkg: github.com/AR-IMMS/fleet-manager/internal/contexts/identity/delivery
+              desc: persistence must not import delivery adapters
         identity-delivery:
           list-mode: strict
           files:
@@ -75,6 +100,8 @@ linters:
             - github.com/go-chi/chi/v5
             - google.golang.org/protobuf
           deny:
+            - pkg: github.com/AR-IMMS/fleet-manager/internal/contexts/identity/infrastructure
+              desc: delivery must invoke use cases, not infrastructure adapters
             - pkg: github.com/AR-IMMS/fleet-manager/internal/contexts/configuration
               desc: contexts must not import another context
             - pkg: github.com/AR-IMMS/fleet-manager/internal/contexts/observations
