@@ -180,6 +180,16 @@ func TestEnrollmentExchangeRecoveryAndGateSerialization(t *testing.T) {
 		t.Fatalf("OTLP token accepted for OpAMP: %v", err)
 	}
 
+	if _, err := useCases.Recover.Execute(ctx, command.AttemptID, command.AgentID, command.RecoveryProof); !errors.Is(err, domain.ErrEnrollmentRecoveryRejected) {
+		t.Fatalf("expired credential recovery must be rejected: %v", err)
+	}
+	if _, err := useCases.Exchange.Execute(ctx, command); !errors.Is(err, domain.ErrEnrollmentRecoveryRejected) {
+		t.Fatalf("expired credential replay must be rejected: %v", err)
+	}
+	if _, err := database.Collection(collectionName).UpdateOne(ctx, bson.M{"credential_id": first.OTLPCredential.ID}, bson.M{"$set": bson.M{"expires_at": first.OTLPCredential.ExpiresAt}}); err != nil {
+		t.Fatal("restore OTLP expiry for restart recovery fixture", err)
+	}
+
 	// A newly constructed adapter simulates process restart and must recover
 	// the same result from encrypted durable state.
 	restartedStore, err := NewMongoEnrollmentStore(database, key)

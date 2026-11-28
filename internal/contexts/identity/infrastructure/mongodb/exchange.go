@@ -9,6 +9,8 @@ import (
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/mongo/readconcern"
 )
 
 // Enroll atomically consumes a valid invitation, creates an identity credential,
@@ -37,8 +39,7 @@ func (s *MongoEnrollmentStore) Enroll(ctx context.Context, attempt domain.Enroll
 			if !prior.ExpiresAt.After(s.clock()) {
 				return nil, domain.ErrEnrollmentRecoveryRejected
 			}
-			result, decodeErr := s.openResult(prior.ResultCiphertext, []byte(prior.AttemptID))
-			return result, decodeErr
+			return s.recoverActiveResult(txCtx, prior)
 		}
 		if !errors.Is(readErr, mongo.ErrNoDocuments) {
 			return nil, readErr
@@ -116,7 +117,7 @@ func (s *MongoEnrollmentStore) Enroll(ctx context.Context, attempt domain.Enroll
 			return nil, domain.ErrEnrollmentConflict
 		}
 		return result, nil
-	})
+	}, options.Transaction().SetReadConcern(readconcern.Snapshot()))
 	if err != nil {
 		if errors.Is(err, domain.ErrEnrollmentConflict) || errors.Is(err, domain.ErrInvitationRejected) || errors.Is(err, domain.ErrInvitationExpired) || errors.Is(err, domain.ErrEnrollmentRecoveryRejected) {
 			return domain.EnrollmentResult{}, err
@@ -133,27 +134,4 @@ func (s *MongoEnrollmentStore) Enroll(ctx context.Context, attempt domain.Enroll
 func tokenDigest(value string) string {
 	sum := sha256.Sum256([]byte(value))
 	return base64.RawURLEncoding.EncodeToString(sum[:])
-}
-
-// digestEnrollment provides a stable digest for schema-level secret lookup.
-
-// Recover returns the same credential only for the original attempt and proof
-// while its encrypted recovery escrow remains within its configured TTL.
-func (s *MongoEnrollmentStore) Recover(ctx context.Context, attemptID, agentID, recoveryProofHash string) (domain.EnrollmentResult, error) {
-	var prior attemptRecord
-	err := s.database.Collection(attemptsCollectionName).FindOne(ctx, bson.M{
-		"attempt_id": attemptID, "agent_id": agentID, "recovery_proof_hash": recoveryProofHash,
-		"expires_at": bson.M{"$gt": s.clock()},
-	}).Decode(&prior)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return domain.EnrollmentResult{}, domain.ErrEnrollmentRecoveryRejected
-	}
-	if err != nil {
-		return domain.EnrollmentResult{}, errEnrollmentStoreUnavailable
-	}
-	result, err := s.openResult(prior.ResultCiphertext, []byte(prior.AttemptID))
-	if err != nil {
-		return domain.EnrollmentResult{}, errEnrollmentStoreUnavailable
-	}
-	return result, nil
 }

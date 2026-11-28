@@ -34,18 +34,27 @@ func (s *MongoEnrollmentStore) GetStatus(ctx context.Context, operationID string
 	return status, nil
 }
 
-// GetInstallationByAgentID returns only identifiers and active/revoked state.
+// GetInstallationByAgentID returns the active OpAMP identity, or a stable
+// representative of revoked history. ObjectID ordering is not a lifecycle clock.
 func (s *MongoEnrollmentStore) GetInstallationByAgentID(ctx context.Context, agentID string) (domain.EnrollmentInstallation, error) {
-	var found record
-	err := s.database.Collection(collectionName).FindOne(ctx, bson.M{"agent_id": agentID}).Decode(&found)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return domain.EnrollmentInstallation{}, domain.ErrEnrollmentNotFound
-	}
+	filter := bson.M{"agent_id": agentID, "$or": opampScopeFilter(), "status": bson.M{"$in": bson.A{"ACTIVE", "REVOKED"}}}
+	cursor, err := s.database.Collection(collectionName).Find(ctx, filter,
+		options.Find().SetSort(bson.D{{Key: "status", Value: 1}, {Key: "_id", Value: -1}}).SetLimit(2))
 	if err != nil {
 		return domain.EnrollmentInstallation{}, errEnrollmentStoreUnavailable
 	}
-	if found.Status != "ACTIVE" && found.Status != "REVOKED" {
+	var matches []record
+	allErr := cursor.All(ctx, &matches)
+	closeErr := cursor.Close(ctx)
+	if allErr != nil || closeErr != nil {
 		return domain.EnrollmentInstallation{}, errEnrollmentStoreUnavailable
+	}
+	if len(matches) == 0 {
+		return domain.EnrollmentInstallation{}, domain.ErrEnrollmentNotFound
+	}
+	found := matches[0]
+	if len(matches) > 1 && found.Status == "ACTIVE" && matches[1].Status == "ACTIVE" {
+		return domain.EnrollmentInstallation{}, domain.ErrEnrollmentConflict
 	}
 	return domain.EnrollmentInstallation{
 		InstallationID: found.AgentID, NodeID: found.NodeID, Status: found.Status,
@@ -54,7 +63,7 @@ func (s *MongoEnrollmentStore) GetInstallationByAgentID(ctx context.Context, age
 
 // GetActiveInstallationByNode returns the sole active installation for a Node.
 func (s *MongoEnrollmentStore) GetActiveInstallationByNode(ctx context.Context, nodeID string) (domain.EnrollmentInstallation, error) {
-	cursor, err := s.database.Collection(collectionName).Find(ctx, bson.M{"node_id": nodeID, "status": "ACTIVE"}, options.Find().SetLimit(2))
+	cursor, err := s.database.Collection(collectionName).Find(ctx, bson.M{"node_id": nodeID, "status": "ACTIVE", "$or": opampScopeFilter()}, options.Find().SetLimit(2))
 	if err != nil {
 		return domain.EnrollmentInstallation{}, errEnrollmentStoreUnavailable
 	}
