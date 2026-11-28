@@ -189,6 +189,7 @@ func identityIndexes() []mongo.IndexModel {
 	return []mongo.IndexModel{
 		{Keys: bson.D{{Key: "credential_hash", Value: 1}}, Options: options.Index().SetName("credential_hash_1").SetUnique(true)},
 		{Keys: bson.D{{Key: "credential_id", Value: 1}}, Options: options.Index().SetName("credential_id_1").SetUnique(true)},
+		{Keys: bson.D{{Key: "enrollment_id", Value: 1}, {Key: "scope", Value: 1}}, Options: options.Index().SetName("enrollment_id_1_scope_1").SetUnique(true).SetPartialFilterExpression(bson.M{"enrollment_id": bson.M{"$type": "string"}})},
 		{Keys: bson.D{{Key: "agent_id", Value: 1}, {Key: "scope", Value: 1}}, Options: options.Index().SetName("agent_id_1_scope_active_1").SetUnique(true).SetPartialFilterExpression(bson.M{"status": "ACTIVE"})},
 		{Keys: bson.D{{Key: "node_id", Value: 1}}, Options: options.Index().SetName("node_id_active_1").SetUnique(true).SetPartialFilterExpression(bson.M{"node_id": bson.M{"$type": "string"}, "status": "ACTIVE"})},
 		{Keys: bson.D{{Key: "instance_uid", Value: 1}}, Options: options.Index().SetName("instance_uid_active_1").SetUnique(true).SetPartialFilterExpression(bson.M{"instance_uid": bson.M{"$type": "string"}, "status": "ACTIVE"})},

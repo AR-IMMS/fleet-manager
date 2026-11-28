@@ -24,6 +24,7 @@ type record struct {
 	AgentID        string     `bson:"agent_id"`
 	NodeID         string     `bson:"node_id,omitempty"`
 	CredentialID   string     `bson:"credential_id"`
+	EnrollmentID   string     `bson:"enrollment_id,omitempty"`
 	CredentialHash string     `bson:"credential_hash"`
 	Scope          string     `bson:"scope,omitempty"`
 	ExpiresAt      *time.Time `bson:"expires_at,omitempty"`
@@ -82,6 +83,27 @@ func (v *MongoCredentialStore) storeScopedCredentialForNodeWithExpiry(
 	agentID, nodeID, credentialID, credential, scope string,
 	expiresAt *time.Time,
 ) error {
+	return v.insertCredential(ctx, agentID, nodeID, credentialID, credential, scope, "", expiresAt)
+}
+
+// storeEnrollmentCredential binds a newly issued credential to its immutable
+// enrollment generation. Legacy standalone credentials remain unpaired.
+func (v *MongoCredentialStore) storeEnrollmentCredential(
+	ctx context.Context,
+	agentID, nodeID, credentialID, credential, scope, enrollmentID string,
+	expiresAt *time.Time,
+) error {
+	if enrollmentID == "" || strings.TrimSpace(enrollmentID) != enrollmentID {
+		return errInvalidCredentialRecord
+	}
+	return v.insertCredential(ctx, agentID, nodeID, credentialID, credential, scope, enrollmentID, expiresAt)
+}
+
+func (v *MongoCredentialStore) insertCredential(
+	ctx context.Context,
+	agentID, nodeID, credentialID, credential, scope, enrollmentID string,
+	expiresAt *time.Time,
+) error {
 	principal, err := domain.NewPrincipal(agentID, credentialID)
 	if err != nil || credential == "" || len(credential) < 32 || (nodeID != "" && nodeID != strings.TrimSpace(nodeID)) ||
 		(scope != "opamp.connect" && scope != "otlp.write") {
@@ -89,7 +111,7 @@ func (v *MongoCredentialStore) storeScopedCredentialForNodeWithExpiry(
 	}
 	_, err = v.collection.InsertOne(ctx, record{
 		AgentID: principal.InstallationID(), NodeID: nodeID, CredentialID: principal.CredentialID(),
-		CredentialHash: digest(credential), Scope: scope, ExpiresAt: expiresAt, Status: "ACTIVE",
+		EnrollmentID: enrollmentID, CredentialHash: digest(credential), Scope: scope, ExpiresAt: expiresAt, Status: "ACTIVE",
 	})
 	if err != nil {
 		if mongo.IsDuplicateKeyError(err) {

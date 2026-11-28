@@ -35,7 +35,7 @@ func TestMigrateAndEnsureIndexesHaveSeparateLifecycles(t *testing.T) {
 		t.Fatal("reconcile identity indexes", err)
 	}
 	assertIndexNames(t, ctx, database.Collection(collectionName), []string{
-		"_id_", "credential_hash_1", "credential_id_1", "agent_id_1_scope_active_1", "instance_uid_active_1", "node_id_active_1",
+		"_id_", "credential_hash_1", "credential_id_1", "enrollment_id_1_scope_1", "agent_id_1_scope_active_1", "instance_uid_active_1", "node_id_active_1",
 	})
 	assertIdentityIndexOptions(t, ctx, database.Collection(collectionName))
 	assertIndexNames(t, ctx, database.Collection(invitationsCollectionName), []string{
@@ -53,13 +53,13 @@ func TestMigrateAndEnsureIndexesHaveSeparateLifecycles(t *testing.T) {
 		t.Fatal("reapply identity migration", err)
 	}
 	assertIndexNames(t, ctx, database.Collection(collectionName), []string{
-		"_id_", "credential_hash_1", "credential_id_1", "instance_uid_active_1", "node_id_active_1",
+		"_id_", "credential_hash_1", "credential_id_1", "enrollment_id_1_scope_1", "instance_uid_active_1", "node_id_active_1",
 	})
 	if err := EnsureIndexes(ctx, database); err != nil {
 		t.Fatal("reconcile identity indexes on subsequent startup", err)
 	}
 	assertIndexNames(t, ctx, database.Collection(collectionName), []string{
-		"_id_", "credential_hash_1", "credential_id_1", "agent_id_1_scope_active_1", "instance_uid_active_1", "node_id_active_1",
+		"_id_", "credential_hash_1", "credential_id_1", "enrollment_id_1_scope_1", "agent_id_1_scope_active_1", "instance_uid_active_1", "node_id_active_1",
 	})
 }
 
@@ -118,7 +118,7 @@ func TestEnsureIndexesReplacesLegacyAgentUniqueness(t *testing.T) {
 	if err := EnsureIndexes(ctx, database); err != nil {
 		t.Fatal(err)
 	}
-	assertIndexNames(t, ctx, collection, []string{"_id_", "credential_hash_1", "credential_id_1", "agent_id_1_scope_active_1", "instance_uid_active_1", "node_id_active_1"})
+	assertIndexNames(t, ctx, collection, []string{"_id_", "credential_hash_1", "credential_id_1", "enrollment_id_1_scope_1", "agent_id_1_scope_active_1", "instance_uid_active_1", "node_id_active_1"})
 	var legacy record
 	if err := collection.FindOne(ctx, bson.M{"agent_id": "legacy-agent"}).Decode(&legacy); err != nil {
 		t.Fatal(err)

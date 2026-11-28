@@ -92,11 +92,11 @@ func (s *MongoEnrollmentStore) Enroll(ctx context.Context, attempt domain.Enroll
 			return nil, deleteErr
 		}
 		result.NodeID = invite.NodeID
-		if err := s.credentials.storeCredentialForNode(txCtx, attempt.AgentID, invite.NodeID, result.CredentialID, result.Credential); err != nil {
+		if err := s.credentials.storeEnrollmentCredential(txCtx, attempt.AgentID, invite.NodeID, result.CredentialID, result.Credential, "opamp.connect", invite.InvitationID, nil); err != nil {
 			return nil, err
 		}
-		if err := s.credentials.storeScopedCredentialForNodeWithExpiry(txCtx, attempt.AgentID, "",
-			result.OTLPCredential.ID, result.OTLPCredential.Token, "otlp.write", result.OTLPCredential.ExpiresAt); err != nil {
+		if err := s.credentials.storeEnrollmentCredential(txCtx, attempt.AgentID, "",
+			result.OTLPCredential.ID, result.OTLPCredential.Token, "otlp.write", invite.InvitationID, result.OTLPCredential.ExpiresAt); err != nil {
 			return nil, err
 		}
 		serialized, marshalErr := bson.Marshal(result)
