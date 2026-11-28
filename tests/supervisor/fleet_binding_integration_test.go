@@ -48,7 +48,7 @@ func TestSupervisorFleetUIDBindingAndFreshStateConflict(t *testing.T) {
 	if err := identitymongo.EnsureIndexes(ctx, database); err != nil {
 		t.Fatal("reconcile test identity indexes", err)
 	}
-	verifier, err := identitymongo.NewVerifier(database)
+	verifier, err := identitymongo.NewMongoCredentialStore(database)
 	if err != nil {
 		t.Fatal("create Mongo identity verifier", err)
 	}

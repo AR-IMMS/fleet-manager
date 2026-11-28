@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"github.com/AR-IMMS/fleet-manager/internal/app"
-	identityapp "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application"
+	identityusecase "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/usecase"
 	identitymongo "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/infrastructure/mongodb"
 	"github.com/google/uuid"
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -40,19 +40,18 @@ func TestApplicationRunStartsAuthenticatedOpAMPAndShutsDown(t *testing.T) {
 	if err := identitymongo.EnsureIndexes(ctx, database); err != nil {
 		t.Fatal("reconcile test identity indexes", err)
 	}
-	store, err := identitymongo.NewEnrollmentStore(database, []byte("0123456789abcdef0123456789abcdef"))
+	store, err := identitymongo.NewMongoEnrollmentStore(database, []byte("0123456789abcdef0123456789abcdef"))
 	if err != nil {
 		t.Fatal("create enrollment store", err)
 	}
 	if err := store.VerifyTransactionSupport(ctx); err != nil {
 		t.Fatal("verify enrollment transaction support", err)
 	}
-	enrollment := identityapp.EnrollmentService{
-		Store: store, DefaultInviteTTL: 10 * time.Minute, MaximumInviteTTL: time.Hour,
-		RecoveryTTL: 24 * time.Hour, OpAMPEndpoint: "wss://fleet.example.test/v1/opamp",
+	lifetimes := identityusecase.EnrollmentLifetimes{
+		DefaultInviteTTL: 10 * time.Minute, MaximumInviteTTL: time.Hour, RecoveryTTL: 24 * time.Hour,
 	}
 	agentID := "supervisor-enrolled-agent-" + uuid.NewString()
-	invitation, err := enrollment.CreateInvitation(ctx, identityapp.CreateInvitationCommand{
+	invitation, err := (identityusecase.CreateInvitationUseCase{Store: store, Lifetimes: lifetimes}).Execute(ctx, identityusecase.CreateInvitationCommand{
 		OperationID:     "supervisor-enrollment-" + uuid.NewString(),
 		CorePrincipalID: "fleet-application-integration",
 		IdempotencyKey:  "supervisor-idempotency-" + uuid.NewString(),
@@ -61,14 +60,16 @@ func TestApplicationRunStartsAuthenticatedOpAMPAndShutsDown(t *testing.T) {
 	if err != nil {
 		t.Fatal("create test enrollment invitation", err)
 	}
-	issued, err := enrollment.Exchange(ctx, identityapp.ExchangeInvitationCommand{
+	issued, err := (identityusecase.ExchangeInvitationUseCase{
+		Store: store, Lifetimes: lifetimes, OpAMPEndpoint: "wss://fleet.example.test/v1/opamp",
+	}).Execute(ctx, identityusecase.ExchangeInvitationCommand{
 		AttemptID: "supervisor-attempt-" + uuid.NewString(), AgentID: agentID,
 		InvitationToken: invitation.Secret, RecoveryProof: "supervisor-recovery-proof-01234567890123456789012345",
 	})
 	if err != nil {
 		t.Fatal("exchange test enrollment invitation", err)
 	}
-	verifier, err := identitymongo.NewVerifier(database)
+	verifier, err := identitymongo.NewMongoCredentialStore(database)
 	if err != nil {
 		t.Fatal("create verifier", err)
 	}

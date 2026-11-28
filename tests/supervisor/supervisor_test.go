@@ -21,7 +21,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application"
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port"
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/usecase"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/delivery/opamp"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 	platformconfig "github.com/AR-IMMS/fleet-manager/internal/platform/config"
@@ -109,7 +110,7 @@ func requireIntegrationDependency(t *testing.T, message string) {
 	t.Skip(message)
 }
 
-func (h *opampHarness) server(t *testing.T, authorizer application.SessionAuthorizer) (*opamp.OpAMPServer, <-chan uidEvent) {
+func (h *opampHarness) server(t *testing.T, authorizer port.SessionAuthorizer) (*opamp.OpAMPServer, <-chan uidEvent) {
 	t.Helper()
 	events := make(chan uidEvent, 1024)
 	if authorizer == nil {
@@ -117,12 +118,16 @@ func (h *opampHarness) server(t *testing.T, authorizer application.SessionAuthor
 	} else {
 		authorizer = eventAuthorizer{delegate: authorizer, events: events}
 	}
-	authenticator, err := application.NewAuthenticator(acceptingVerifier{}, 5*time.Second)
+	authenticator, err := usecase.NewAuthenticateCredentialUseCase(acceptingVerifier{}, 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	callbacks, err := opamp.NewCallbackAdapter(authenticator, authorizer, logger)
+	callbacks, err := opamp.NewCallbackAdapter(
+		authenticator,
+		usecase.AuthorizeSupervisorSessionUseCase{Authorizer: authorizer},
+		logger,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +154,7 @@ func (h *opampHarness) server(t *testing.T, authorizer application.SessionAuthor
 }
 
 type eventAuthorizer struct {
-	delegate application.SessionAuthorizer
+	delegate port.SessionAuthorizer
 	events   chan<- uidEvent
 }
 
