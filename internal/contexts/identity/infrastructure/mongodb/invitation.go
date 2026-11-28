@@ -3,6 +3,7 @@ package mongodb
 import (
 	"context"
 	"errors"
+
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
@@ -10,7 +11,7 @@ import (
 
 // CreateInvitation stores a pending invitation or returns its canonical result
 // for an identical idempotent retry.
-func (s *EnrollmentStore) CreateInvitation(ctx context.Context, invitation domain.EnrollmentInvitation) (domain.EnrollmentInvitation, error) {
+func (s *MongoEnrollmentStore) CreateInvitation(ctx context.Context, invitation domain.EnrollmentInvitation) (domain.EnrollmentInvitation, error) {
 	if err := invitation.Validate(); err != nil {
 		return domain.EnrollmentInvitation{}, err
 	}
@@ -121,7 +122,7 @@ func (s *EnrollmentStore) CreateInvitation(ctx context.Context, invitation domai
 }
 
 // CancelInvitation atomically cancels an unconsumed invitation and erases its replay secret.
-func (s *EnrollmentStore) CancelInvitation(ctx context.Context, invitationID, operationID string) error {
+func (s *MongoEnrollmentStore) CancelInvitation(ctx context.Context, invitationID, operationID string) error {
 	session, err := s.client.StartSession()
 	if err != nil {
 		return errEnrollmentStoreUnavailable

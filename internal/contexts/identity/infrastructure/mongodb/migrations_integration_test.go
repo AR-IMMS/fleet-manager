@@ -26,7 +26,7 @@ func TestMigrateAndEnsureIndexesHaveSeparateLifecycles(t *testing.T) {
 	assertMigrationApplied(t, ctx, database)
 	assertIndexNames(t, ctx, database.Collection(collectionName), []string{"_id_"})
 	assertIndexNames(t, ctx, database.Collection(invitationsCollectionName), []string{"_id_"})
-	if _, err := NewVerifier(database); err != nil {
+	if _, err := NewMongoCredentialStore(database); err != nil {
 		t.Fatal("construct verifier without schema side effects", err)
 	}
 	assertIndexNames(t, ctx, database.Collection(collectionName), []string{"_id_"})

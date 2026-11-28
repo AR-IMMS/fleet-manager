@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 
-	identityapp "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application"
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/usecase"
 	identityhttp "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/delivery/http"
 	identityopamp "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/delivery/opamp"
 	identitymongo "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/infrastructure/mongodb"
@@ -18,11 +18,11 @@ import (
 // Concrete persistence adapters stay inside composition and are not exposed
 // to the application lifecycle.
 type runtimeState struct {
-	readiness     *FleetReadiness
-	http          *httpserver.Server
-	opamp         *identityopamp.OpAMPServer
-	authenticator *identityapp.Authenticator
-	identityStore *identitymongo.Verifier
+	readiness       *FleetReadiness
+	http            *httpserver.Server
+	opamp           *identityopamp.OpAMPServer
+	authenticator   *usecase.AuthenticateCredentialUseCase
+	credentialStore *identitymongo.MongoCredentialStore
 }
 
 // wireRuntime constructs and starts runtime dependencies.
@@ -57,47 +57,52 @@ func wireRuntime(
 	if err := identitymongo.EnsureIndexes(ctx, db.Handle()); err != nil {
 		return runtime, fmt.Errorf("reconcile identity indexes: %w", err)
 	}
-	runtime.identityStore, err = identitymongo.NewVerifier(db.Handle())
+	runtime.credentialStore, err = identitymongo.NewMongoCredentialStore(db.Handle())
 	if err != nil {
 		return runtime, fmt.Errorf("initialize identity store: %w", err)
 	}
-	runtime.authenticator, err = identityapp.NewAuthenticator(
-		runtime.identityStore,
+	runtime.authenticator, err = usecase.NewAuthenticateCredentialUseCase(
+		runtime.credentialStore,
 		cfg.AuthTimeout,
 	)
 	if err != nil {
 		return runtime, fmt.Errorf("initialize identity authenticator: %w", err)
 	}
-	var enrollmentHandlers []*identityhttp.EnrollmentHandler
+	var enrollmentRoutes []*identityhttp.EnrollmentRoutes
 	if cfg.Enrollment.Enabled {
-		enrollmentStore, storeErr := identitymongo.NewEnrollmentStore(db.Handle(), cfg.Enrollment.EncryptionKey)
+		enrollmentStore, storeErr := identitymongo.NewMongoEnrollmentStore(db.Handle(), cfg.Enrollment.EncryptionKey)
 		if storeErr != nil {
 			return runtime, fmt.Errorf("initialize enrollment store: %w", storeErr)
 		}
 		if transactionErr := enrollmentStore.VerifyTransactionSupport(ctx); transactionErr != nil {
 			return runtime, fmt.Errorf("verify Mongo transaction support for enrollment: %w", transactionErr)
 		}
-		enrollmentService := &identityapp.EnrollmentService{
-			Store: enrollmentStore, Revoker: runtime.identityStore, DefaultInviteTTL: cfg.Enrollment.DefaultInviteTTL,
-			MaximumInviteTTL: cfg.Enrollment.MaximumInviteTTL, RecoveryTTL: cfg.Enrollment.RecoveryTTL,
-			OpAMPEndpoint: cfg.Enrollment.OpAMPEndpoint,
+		lifetimes := usecase.EnrollmentLifetimes{DefaultInviteTTL: cfg.Enrollment.DefaultInviteTTL, MaximumInviteTTL: cfg.Enrollment.MaximumInviteTTL, RecoveryTTL: cfg.Enrollment.RecoveryTTL}
+		enrollmentUseCases := &identityhttp.EnrollmentUseCases{
+			Create:   usecase.CreateInvitationUseCase{Store: enrollmentStore, Lifetimes: lifetimes},
+			Cancel:   usecase.CancelInvitationUseCase{Store: enrollmentStore, Lifetimes: lifetimes},
+			Exchange: usecase.ExchangeInvitationUseCase{Store: enrollmentStore, Lifetimes: lifetimes, OpAMPEndpoint: cfg.Enrollment.OpAMPEndpoint},
+			Recover:  usecase.RecoverEnrollmentUseCase{Store: enrollmentStore, Lifetimes: lifetimes},
+			Gate:     usecase.ManageEnrollmentGateUseCase{Store: enrollmentStore, Lifetimes: lifetimes},
+			Queries:  usecase.QueryEnrollmentUseCase{Reader: enrollmentStore, Lifetimes: lifetimes},
+			Revoke:   usecase.RevokeAgentCredentialsUseCase{Revoker: runtime.credentialStore},
 		}
-		enrollmentHandler, handlerErr := identityhttp.NewEnrollmentHandler(enrollmentService, cfg.Enrollment.CoreClientCN)
+		routes, handlerErr := identityhttp.NewEnrollmentRoutes(enrollmentUseCases, cfg.Enrollment.CoreClientCN)
 		if handlerErr != nil {
 			return runtime, fmt.Errorf("initialize enrollment HTTP adapter: %w", handlerErr)
 		}
 		if cfg.Enrollment.OTLPIngressClientCN != "" {
-			if err := enrollmentHandler.SetOTLPVerifier(runtime.identityStore, cfg.Enrollment.OTLPIngressClientCN); err != nil {
+			if err := routes.SetOTLPIntrospection(&usecase.IntrospectOTLPCredentialUseCase{Verifier: runtime.credentialStore}, cfg.Enrollment.OTLPIngressClientCN); err != nil {
 				return runtime, fmt.Errorf("initialize OTLP introspection adapter: %w", err)
 			}
 		}
-		enrollmentHandlers = append(enrollmentHandlers, enrollmentHandler)
+		enrollmentRoutes = append(enrollmentRoutes, routes)
 	}
 
 	if cfg.Enabled {
 		callbacks, callbackErr := identityopamp.NewCallbackAdapter(
 			runtime.authenticator,
-			runtime.identityStore,
+			usecase.AuthorizeSupervisorSessionUseCase{Authorizer: runtime.credentialStore},
 			logger,
 		)
 		if callbackErr != nil {
@@ -140,7 +145,7 @@ func wireRuntime(
 		runtime.readiness,
 		cfg.HTTP.ReadinessTimeout,
 		cfg.HTTP.APIDocsEnabled,
-		enrollmentHandlers...,
+		enrollmentRoutes...,
 	)
 	if err != nil {
 		return runtime, err

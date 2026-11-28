@@ -1,4 +1,4 @@
-package application
+package usecase
 
 import (
 	"context"
@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 )
 
@@ -43,22 +44,22 @@ func TestAuthenticateOutcomes(t *testing.T) {
 		},
 		{
 			name:      "rejected credential",
-			verifyErr: ErrUnauthenticated,
-			wantErr:   ErrUnauthenticated,
+			verifyErr: port.ErrUnauthenticated,
+			wantErr:   port.ErrUnauthenticated,
 		},
 		{
 			name:      "wrapped authentication rejection",
-			verifyErr: fmt.Errorf("rejected: %w", ErrUnauthenticated),
-			wantErr:   ErrUnauthenticated,
+			verifyErr: fmt.Errorf("rejected: %w", port.ErrUnauthenticated),
+			wantErr:   port.ErrUnauthenticated,
 		},
 		{
 			name:      "upstream failure is sanitized",
 			verifyErr: errors.New("upstream error containing sensitive details"),
-			wantErr:   ErrVerifierUnavailable,
+			wantErr:   port.ErrVerifierUnavailable,
 		},
 		{
 			name:    "empty successful identity",
-			wantErr: ErrVerifierUnavailable,
+			wantErr: port.ErrVerifierUnavailable,
 		},
 	}
 
@@ -81,12 +82,12 @@ func TestAuthenticateOutcomes(t *testing.T) {
 				return tt.principal, tt.verifyErr
 			})
 
-			auth, err := NewAuthenticator(verifier, time.Second)
+			auth, err := NewAuthenticateCredentialUseCase(verifier, time.Second)
 			if err != nil {
-				t.Fatalf("NewAuthenticator() error: %v", err)
+				t.Fatalf("NewAuthenticateCredentialUseCase() error: %v", err)
 			}
 
-			got, err := auth.Authenticate(context.Background(), "test-credential")
+			got, err := auth.Execute(context.Background(), "test-credential")
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("expected error %v, got %v", tt.wantErr, err)
 			}
@@ -117,14 +118,14 @@ func TestAuthenticateMissingCredential(t *testing.T) {
 		return domain.Principal{}, nil
 	})
 
-	auth, err := NewAuthenticator(verifier, time.Second)
+	auth, err := NewAuthenticateCredentialUseCase(verifier, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	_, err = auth.Authenticate(context.Background(), "")
-	if !errors.Is(err, ErrUnauthenticated) {
-		t.Fatalf("expected ErrUnauthenticated, got %v", err)
+	_, err = auth.Execute(context.Background(), "")
+	if !errors.Is(err, port.ErrUnauthenticated) {
+		t.Fatalf("expected port.ErrUnauthenticated, got %v", err)
 	}
 }
 
@@ -146,14 +147,14 @@ func TestAuthenticateDiscardsLateSuccess(t *testing.T) {
 		return principal, nil
 	})
 
-	auth, err := NewAuthenticator(verifier, 10*time.Millisecond)
+	auth, err := NewAuthenticateCredentialUseCase(verifier, 10*time.Millisecond)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	got, err := auth.Authenticate(context.Background(), "test-credential")
-	if !errors.Is(err, ErrVerifierUnavailable) {
-		t.Fatalf("expected ErrVerifierUnavailable, got %v", err)
+	got, err := auth.Execute(context.Background(), "test-credential")
+	if !errors.Is(err, port.ErrVerifierUnavailable) {
+		t.Fatalf("expected port.ErrVerifierUnavailable, got %v", err)
 	}
 
 	if got.Valid() {
@@ -176,7 +177,7 @@ func TestAuthenticatePropagatesCancellation(t *testing.T) {
 		return domain.Principal{}, ctx.Err()
 	})
 
-	auth, err := NewAuthenticator(verifier, time.Second)
+	auth, err := NewAuthenticateCredentialUseCase(verifier, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,16 +185,16 @@ func TestAuthenticatePropagatesCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	_, err = auth.Authenticate(ctx, "test-credential")
-	if !errors.Is(err, ErrVerifierUnavailable) {
-		t.Fatalf("expected ErrVerifierUnavailable, got %v", err)
+	_, err = auth.Execute(ctx, "test-credential")
+	if !errors.Is(err, port.ErrVerifierUnavailable) {
+		t.Fatalf("expected port.ErrVerifierUnavailable, got %v", err)
 	}
 }
 
 func TestNewAuthenticatorRejectsInvalidDependencies(t *testing.T) {
 	t.Parallel()
 
-	if _, err := NewAuthenticator(nil, time.Second); err == nil {
+	if _, err := NewAuthenticateCredentialUseCase(nil, time.Second); err == nil {
 		t.Error("expected missing verifier to be rejected")
 	}
 
@@ -204,56 +205,7 @@ func TestNewAuthenticatorRejectsInvalidDependencies(t *testing.T) {
 		return domain.Principal{}, nil
 	})
 
-	if _, err := NewAuthenticator(verifier, 0); err == nil {
+	if _, err := NewAuthenticateCredentialUseCase(verifier, 0); err == nil {
 		t.Error("expected non-positive timeout to be rejected")
 	}
-}
-
-func TestAuthorizeSupervisorMessageValidatesAndCopiesUID(t *testing.T) {
-	t.Parallel()
-	principal, err := domain.NewPrincipal("agent-1", "credential-1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var received []byte
-	authorizer := sessionAuthorizerFunc(func(_ context.Context, got domain.Principal, uid []byte) error {
-		if got.InstallationID() != "agent-1" || got.CredentialID() != "credential-1" {
-			t.Fatalf("unexpected principal: %#v", got)
-		}
-		received = uid
-		return nil
-	})
-	uid := []byte("0123456789abcdef")
-	if err := AuthorizeSupervisorMessage(context.Background(), authorizer, principal, uid); err != nil {
-		t.Fatal(err)
-	}
-	uid[0] = 'x'
-	if received[0] != '0' {
-		t.Fatal("authorizer received caller-owned UID memory")
-	}
-}
-
-func TestAuthorizeSupervisorMessageRejectsInvalidUIDAndRevocation(t *testing.T) {
-	t.Parallel()
-	principal, _ := domain.NewPrincipal("agent-1", "credential-1")
-	called := false
-	authorizer := sessionAuthorizerFunc(func(context.Context, domain.Principal, []byte) error {
-		called = true
-		return domain.ErrSessionUnauthorized
-	})
-	if err := AuthorizeSupervisorMessage(context.Background(), authorizer, principal, []byte("short")); !errors.Is(err, domain.ErrSessionUnauthorized) {
-		t.Fatalf("invalid UID should fail closed, got %v", err)
-	}
-	if called {
-		t.Fatal("invalid UID reached persistence adapter")
-	}
-	if err := AuthorizeSupervisorMessage(context.Background(), authorizer, principal, []byte("0123456789abcdef")); !errors.Is(err, domain.ErrSessionUnauthorized) {
-		t.Fatalf("revoked session should be denied, got %v", err)
-	}
-}
-
-type sessionAuthorizerFunc func(context.Context, domain.Principal, []byte) error
-
-func (f sessionAuthorizerFunc) BindAndAuthorize(ctx context.Context, principal domain.Principal, uid []byte) error {
-	return f(ctx, principal, uid)
 }

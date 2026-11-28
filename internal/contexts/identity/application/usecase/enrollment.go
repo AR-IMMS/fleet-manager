@@ -1,0 +1,131 @@
+package usecase
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port"
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
+)
+
+// ExchangeInvitationCommand contains the Agent's stable attempt and recovery proof.
+type ExchangeInvitationCommand struct {
+	AttemptID       string
+	AgentID         string
+	InvitationToken string
+	RecoveryProof   string
+}
+
+func validateOpAMPEndpoint(value string) error {
+	endpoint, err := url.Parse(value)
+	if err != nil || !strings.EqualFold(endpoint.Scheme, "wss") || endpoint.Hostname() == "" ||
+		endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" {
+		return fmt.Errorf("fleet OpAMP endpoint must be a WSS URL")
+	}
+	return nil
+}
+
+// ExchangeInvitationUseCase coordinates invitation exchange.
+type ExchangeInvitationUseCase struct {
+	Store         port.EnrollmentStore
+	Lifetimes     EnrollmentLifetimes
+	Entropy       io.Reader
+	Now           func() time.Time
+	OpAMPEndpoint string
+}
+
+// Execute validates an invitation and returns one generated credential. The
+// store atomically redeems the invitation and retains an encrypted replay result.
+func (s ExchangeInvitationUseCase) Execute(
+	ctx context.Context,
+	command ExchangeInvitationCommand,
+) (domain.EnrollmentResult, error) {
+	if err := s.Lifetimes.validate(s.Store != nil); err != nil {
+		return domain.EnrollmentResult{}, err
+	}
+	if ctx == nil {
+		return domain.EnrollmentResult{}, fmt.Errorf("enrollment request context is required")
+	}
+	if err := validateEnrollmentInput(command.AttemptID, "attempt ID"); err != nil {
+		return domain.EnrollmentResult{}, err
+	}
+	if err := validateEnrollmentInput(command.AgentID, "Agent ID"); err != nil {
+		return domain.EnrollmentResult{}, err
+	}
+	if len(command.InvitationToken) < 32 || strings.TrimSpace(command.InvitationToken) != command.InvitationToken {
+		return domain.EnrollmentResult{}, fmt.Errorf("invitation secret is invalid")
+	}
+	if len(command.RecoveryProof) < 32 || strings.TrimSpace(command.RecoveryProof) != command.RecoveryProof {
+		return domain.EnrollmentResult{}, fmt.Errorf("enrollment recovery proof is invalid")
+	}
+	if err := validateOpAMPEndpoint(s.OpAMPEndpoint); err != nil {
+		return domain.EnrollmentResult{}, err
+	}
+
+	credentialID, err := randomSecret(entropy(s.Entropy), 18)
+	if err != nil {
+		return domain.EnrollmentResult{}, fmt.Errorf("generate credential ID: %w", err)
+	}
+	credential, err := randomSecret(entropy(s.Entropy), 32)
+	if err != nil {
+		return domain.EnrollmentResult{}, fmt.Errorf("generate enrollment credential: %w", err)
+	}
+	otlpCredentialID, err := randomSecret(entropy(s.Entropy), 18)
+	if err != nil {
+		return domain.EnrollmentResult{}, fmt.Errorf("generate OTLP credential ID: %w", err)
+	}
+	otlpCredential, err := randomSecret(entropy(s.Entropy), 32)
+	if err != nil {
+		return domain.EnrollmentResult{}, fmt.Errorf("generate OTLP credential: %w", err)
+	}
+	otlpExpiry := now(s.Now).Add(90 * 24 * time.Hour)
+	attempt := domain.EnrollmentAttempt{
+		AttemptID:           command.AttemptID,
+		AgentID:             command.AgentID,
+		InvitationTokenHash: digest(command.InvitationToken),
+		RecoveryProofHash:   digest(command.RecoveryProof),
+		RecoveryUntil:       now(s.Now).Add(s.Lifetimes.RecoveryTTL),
+		Result: domain.EnrollmentResult{
+			AgentID:        command.AgentID,
+			CredentialID:   credentialID,
+			Credential:     credential,
+			OpAMPEndpoint:  s.OpAMPEndpoint,
+			OTLPCredential: &domain.OTLPCredential{ID: otlpCredentialID, Token: otlpCredential, Scope: "otlp.write", ExpiresAt: &otlpExpiry},
+		},
+	}
+	return s.Store.Enroll(ctx, attempt)
+}
+
+// RecoverEnrollmentUseCase coordinates enrollment recovery.
+type RecoverEnrollmentUseCase struct {
+	Store     port.EnrollmentStore
+	Lifetimes EnrollmentLifetimes
+}
+
+// Execute returns the same enrollment result only when the attempt, installation,
+// and high-entropy recovery proof all match the persisted exchange.
+func (s RecoverEnrollmentUseCase) Execute(
+	ctx context.Context,
+	attemptID, agentID, recoveryProof string,
+) (domain.EnrollmentResult, error) {
+	if err := s.Lifetimes.validate(s.Store != nil); err != nil {
+		return domain.EnrollmentResult{}, err
+	}
+	if ctx == nil {
+		return domain.EnrollmentResult{}, fmt.Errorf("enrollment request context is required")
+	}
+	if err := validateEnrollmentInput(attemptID, "attempt ID"); err != nil {
+		return domain.EnrollmentResult{}, err
+	}
+	if err := validateEnrollmentInput(agentID, "Agent ID"); err != nil {
+		return domain.EnrollmentResult{}, err
+	}
+	if len(recoveryProof) < 32 || strings.TrimSpace(recoveryProof) != recoveryProof {
+		return domain.EnrollmentResult{}, domain.ErrEnrollmentRecoveryRejected
+	}
+	return s.Store.Recover(ctx, attemptID, agentID, digest(recoveryProof))
+}

@@ -11,7 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application"
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port"
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/usecase"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 	"github.com/open-telemetry/opamp-go/protobufs"
 	"github.com/open-telemetry/opamp-go/server/types"
@@ -24,6 +25,11 @@ type sessionAuthorizerFunc func(context.Context, domain.Principal, []byte) error
 
 func (f sessionAuthorizerFunc) BindAndAuthorize(ctx context.Context, principal domain.Principal, uid []byte) error {
 	return f(ctx, principal, uid)
+}
+
+// Execute exercises the real application authorization policy with a fake port.
+func (f sessionAuthorizerFunc) Execute(ctx context.Context, principal domain.Principal, uid []byte) error {
+	return (usecase.AuthorizeSupervisorSessionUseCase{Authorizer: f}).Execute(ctx, principal, uid)
 }
 
 func TestMessageBindsUIDAndDisconnectsRevokedSession(t *testing.T) {
@@ -42,7 +48,7 @@ func TestMessageBindsUIDAndDisconnectsRevokedSession(t *testing.T) {
 		return domain.ErrSessionUnauthorized
 	})
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	authenticator, err := application.NewAuthenticator(verifierFunc(func(context.Context, string) (domain.Principal, error) {
+	authenticator, err := usecase.NewAuthenticateCredentialUseCase(verifierFunc(func(context.Context, string) (domain.Principal, error) {
 		return principal, nil
 	}), time.Second)
 	if err != nil {
@@ -145,7 +151,7 @@ func TestConnectingAuthentication(t *testing.T) {
 		{
 			name:       "credential rejected by verifier",
 			headers:    []string{"Bearer test-credential"},
-			verifyErr:  application.ErrUnauthenticated,
+			verifyErr:  port.ErrUnauthenticated,
 			wantCalls:  1,
 			wantStatus: http.StatusUnauthorized,
 		},
@@ -176,7 +182,7 @@ func TestConnectingAuthentication(t *testing.T) {
 				return principal, tt.verifyErr
 			})
 
-			authenticator, err := application.NewAuthenticator(
+			authenticator, err := usecase.NewAuthenticateCredentialUseCase(
 				verifier,
 				time.Second,
 			)

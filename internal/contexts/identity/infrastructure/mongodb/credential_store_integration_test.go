@@ -44,7 +44,7 @@ func TestVerifierBindingAndRevocationFence(t *testing.T) {
 	if err := EnsureIndexes(ctx, db); err != nil {
 		t.Fatal("reconcile identity indexes", err)
 	}
-	verifier, err := NewVerifier(db)
+	verifier, err := NewMongoCredentialStore(db)
 	if err != nil {
 		t.Fatal("create verifier", err)
 	}

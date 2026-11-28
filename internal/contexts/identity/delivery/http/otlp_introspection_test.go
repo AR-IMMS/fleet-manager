@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/usecase"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 	"github.com/go-chi/chi/v5"
 )
@@ -22,18 +23,18 @@ func (f otlpVerifierFunc) VerifyOTLP(ctx context.Context, token string) (domain.
 }
 
 func TestOTLPIntrospectionRequiresGatewayCertificateAndHidesToken(t *testing.T) {
-	service := enrollmentTestService(&httpEnrollmentStore{})
-	handler, err := NewEnrollmentHandler(&service, "fleet-core")
+	service := enrollmentTestUseCases(&httpEnrollmentStore{})
+	handler, err := NewEnrollmentRoutes(&service, "fleet-core")
 	if err != nil {
 		t.Fatal(err)
 	}
 	token := strings.Repeat("s", 48)
-	if err := handler.SetOTLPVerifier(otlpVerifierFunc(func(_ context.Context, got string) (domain.OTLPIdentity, error) {
+	if err := handler.SetOTLPIntrospection(&usecase.IntrospectOTLPCredentialUseCase{Verifier: otlpVerifierFunc(func(_ context.Context, got string) (domain.OTLPIdentity, error) {
 		if got != token {
 			t.Fatal("wrong token passed to verifier")
 		}
 		return domain.OTLPIdentity{AgentID: "agent-1", CredentialID: "credential-1", Scope: "otlp.write"}, nil
-	}), "gateway-ingress"); err != nil {
+	})}, "gateway-ingress"); err != nil {
 		t.Fatal(err)
 	}
 	router := chi.NewRouter()

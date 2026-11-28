@@ -3,17 +3,18 @@ package mongodb
 import (
 	"context"
 	"errors"
-	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application"
+
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
 // CloseGate atomically fences exchanges and snapshots the prior state for compensation.
-func (s *EnrollmentStore) CloseGate(ctx context.Context, nodeID, operationID string) (application.EnrollmentGateTransition, error) {
+func (s *MongoEnrollmentStore) CloseGate(ctx context.Context, nodeID, operationID string) (port.EnrollmentGateTransition, error) {
 	session, err := s.client.StartSession()
 	if err != nil {
-		return application.EnrollmentGateTransition{}, errEnrollmentStoreUnavailable
+		return port.EnrollmentGateTransition{}, errEnrollmentStoreUnavailable
 	}
 	defer session.EndSession(ctx)
 	value, err := session.WithTransaction(ctx, func(txCtx context.Context) (any, error) {
@@ -51,19 +52,19 @@ func (s *EnrollmentStore) CloseGate(ctx context.Context, nodeID, operationID str
 	})
 	if err != nil {
 		if errors.Is(err, domain.ErrEnrollmentConflict) {
-			return application.EnrollmentGateTransition{}, err
+			return port.EnrollmentGateTransition{}, err
 		}
-		return application.EnrollmentGateTransition{}, errEnrollmentStoreUnavailable
+		return port.EnrollmentGateTransition{}, errEnrollmentStoreUnavailable
 	}
-	transition, ok := value.(application.EnrollmentGateTransition)
+	transition, ok := value.(port.EnrollmentGateTransition)
 	if !ok {
-		return application.EnrollmentGateTransition{}, errEnrollmentStoreUnavailable
+		return port.EnrollmentGateTransition{}, errEnrollmentStoreUnavailable
 	}
 	return transition, nil
 }
 
-func transitionFromGate(ctx context.Context, database *mongo.Database, gate gateRecord, previous string) (application.EnrollmentGateTransition, error) {
-	transition := application.EnrollmentGateTransition{NodeID: gate.NodeID, OperationID: gate.PendingOperationID, Version: gate.Version, PreviousState: domain.EnrollmentGateStatus(previous)}
+func transitionFromGate(ctx context.Context, database *mongo.Database, gate gateRecord, previous string) (port.EnrollmentGateTransition, error) {
+	transition := port.EnrollmentGateTransition{NodeID: gate.NodeID, OperationID: gate.PendingOperationID, Version: gate.Version, PreviousState: domain.EnrollmentGateStatus(previous)}
 	if transition.OperationID == "" {
 		transition.OperationID = gate.LastOperationID
 		if gate.LastOperationVersion > 0 {
@@ -75,13 +76,13 @@ func transitionFromGate(ctx context.Context, database *mongo.Database, gate gate
 		transition.ActiveInstallationID = active.AgentID
 		transition.ActiveBindingID = active.CredentialID
 	} else if !errors.Is(err, mongo.ErrNoDocuments) {
-		return application.EnrollmentGateTransition{}, err
+		return port.EnrollmentGateTransition{}, err
 	}
 	return transition, nil
 }
 
 // CompleteGate commits or compensates only the transition version returned by CloseGate.
-func (s *EnrollmentStore) CompleteGate(ctx context.Context, nodeID, operationID string, version int64, state domain.EnrollmentGateStatus) error {
+func (s *MongoEnrollmentStore) CompleteGate(ctx context.Context, nodeID, operationID string, version int64, state domain.EnrollmentGateStatus) error {
 	result, err := s.database.Collection(gatesCollectionName).UpdateOne(ctx, bson.M{"_id": nodeID, "pending_operation_id": operationID, "version": version},
 		bson.M{"$set": bson.M{"status": string(state), "last_operation_id": operationID, "last_operation_version": version, "last_operation_state": string(state)}, "$inc": bson.M{"version": 1}, "$unset": bson.M{"pending_operation_id": "", "previous_state": ""}})
 	if err != nil {
@@ -104,7 +105,7 @@ func (s *EnrollmentStore) CompleteGate(ctx context.Context, nodeID, operationID 
 }
 
 // ChangeGate serializes lifecycle changes against invitation creation and exchange.
-func (s *EnrollmentStore) ChangeGate(ctx context.Context, command application.ChangeEnrollmentGateCommand) (domain.EnrollmentGate, error) {
+func (s *MongoEnrollmentStore) ChangeGate(ctx context.Context, command port.ChangeEnrollmentGateCommand) (domain.EnrollmentGate, error) {
 	session, err := s.client.StartSession()
 	if err != nil {
 		return domain.EnrollmentGate{}, errEnrollmentStoreUnavailable
@@ -165,7 +166,7 @@ func (s *EnrollmentStore) ChangeGate(ctx context.Context, command application.Ch
 	return gate, nil
 }
 
-func (s *EnrollmentStore) touchOpenGate(ctx context.Context, nodeID, agentID string) error {
+func (s *MongoEnrollmentStore) touchOpenGate(ctx context.Context, nodeID, agentID string) error {
 	gates := s.database.Collection(gatesCollectionName)
 	var gate gateRecord
 	err := gates.FindOne(ctx, bson.M{"_id": nodeID}).Decode(&gate)

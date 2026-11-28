@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
@@ -30,45 +31,53 @@ type record struct {
 	InstanceUID    string     `bson:"instance_uid,omitempty"`
 }
 
-// Verifier checks Fleet-issued bearer credentials and atomically owns Supervisor
+// MongoCredentialStore checks Fleet-issued bearer credentials and atomically owns Supervisor
 // instance UID binding. One Mongo document is the concurrency boundary for both.
-type Verifier struct {
+type MongoCredentialStore struct {
 	collection *mongo.Collection
 	client     *mongo.Client
 }
 
+// Compile-time checks prevent adapter drift from the narrow application ports.
+var (
+	_ port.IdentityVerifier  = (*MongoCredentialStore)(nil)
+	_ port.OTLPVerifier      = (*MongoCredentialStore)(nil)
+	_ port.SessionAuthorizer = (*MongoCredentialStore)(nil)
+	_ port.CredentialRevoker = (*MongoCredentialStore)(nil)
+)
+
 // StoreActiveCredential persists an enrollment-issued token digest and its
 // authorized agent mapping. The enrollment result must be returned separately
 // to its one-time recipient; raw credentials are never persisted here.
-func (v *Verifier) StoreActiveCredential(
+func (v *MongoCredentialStore) StoreActiveCredential(
 	ctx context.Context,
 	agentID, credentialID, credential string,
 ) error {
 	return v.storeCredentialWithContext(ctx, agentID, credentialID, credential)
 }
 
-func (v *Verifier) storeCredentialWithContext(
+func (v *MongoCredentialStore) storeCredentialWithContext(
 	ctx context.Context,
 	agentID, credentialID, credential string,
 ) error {
 	return v.storeCredentialForNode(ctx, agentID, "", credentialID, credential)
 }
 
-func (v *Verifier) storeCredentialForNode(
+func (v *MongoCredentialStore) storeCredentialForNode(
 	ctx context.Context,
 	agentID, nodeID, credentialID, credential string,
 ) error {
 	return v.storeScopedCredentialForNode(ctx, agentID, nodeID, credentialID, credential, "opamp.connect")
 }
 
-func (v *Verifier) storeScopedCredentialForNode(
+func (v *MongoCredentialStore) storeScopedCredentialForNode(
 	ctx context.Context,
 	agentID, nodeID, credentialID, credential, scope string,
 ) error {
 	return v.storeScopedCredentialForNodeWithExpiry(ctx, agentID, nodeID, credentialID, credential, scope, nil)
 }
 
-func (v *Verifier) storeScopedCredentialForNodeWithExpiry(
+func (v *MongoCredentialStore) storeScopedCredentialForNodeWithExpiry(
 	ctx context.Context,
 	agentID, nodeID, credentialID, credential, scope string,
 	expiresAt *time.Time,
@@ -91,17 +100,17 @@ func (v *Verifier) storeScopedCredentialForNodeWithExpiry(
 	return nil
 }
 
-// NewVerifier creates a verifier over the identity collection. Call Migrate and
+// NewMongoCredentialStore creates the credential adapter over the identity collection. Call Migrate and
 // EnsureIndexes during application startup before accepting requests.
-func NewVerifier(database *mongo.Database) (*Verifier, error) {
+func NewMongoCredentialStore(database *mongo.Database) (*MongoCredentialStore, error) {
 	if database == nil {
 		return nil, fmt.Errorf("identity database is required")
 	}
-	return &Verifier{collection: database.Collection(collectionName), client: database.Client()}, nil
+	return &MongoCredentialStore{collection: database.Collection(collectionName), client: database.Client()}, nil
 }
 
 // Verify resolves an active high-entropy credential without retaining or logging it.
-func (v *Verifier) Verify(ctx context.Context, credential string) (domain.Principal, error) {
+func (v *MongoCredentialStore) Verify(ctx context.Context, credential string) (domain.Principal, error) {
 	if len(credential) < 32 {
 		return domain.Principal{}, domain.ErrCredentialRejected
 	}
@@ -130,7 +139,7 @@ func opampScopeFilter() bson.A {
 
 // VerifyOTLP accepts only an active otlp.write credential. It does not use
 // the OpAMP UID binding and never returns the bearer or its digest.
-func (v *Verifier) VerifyOTLP(ctx context.Context, credential string) (domain.OTLPIdentity, error) {
+func (v *MongoCredentialStore) VerifyOTLP(ctx context.Context, credential string) (domain.OTLPIdentity, error) {
 	if len(credential) < 32 || len(credential) > 256 {
 		return domain.OTLPIdentity{}, domain.ErrCredentialRejected
 	}
@@ -155,7 +164,7 @@ func (v *Verifier) VerifyOTLP(ctx context.Context, credential string) (domain.OT
 
 // BindAndAuthorize uses a conditional single-document update: the first UID is
 // pinned, reconnects must present that same UID, and revoked records cannot pass.
-func (v *Verifier) BindAndAuthorize(
+func (v *MongoCredentialStore) BindAndAuthorize(
 	ctx context.Context,
 	principal domain.Principal,
 	uid []byte,
@@ -203,7 +212,7 @@ func (v *Verifier) BindAndAuthorize(
 }
 
 // Revoke atomically fences reconnects and subsequent callback checks.
-func (v *Verifier) Revoke(ctx context.Context, credentialID string) error {
+func (v *MongoCredentialStore) Revoke(ctx context.Context, credentialID string) error {
 	result, err := v.collection.UpdateOne(ctx,
 		bson.M{"credential_id": credentialID, "status": "ACTIVE"},
 		bson.M{"$set": bson.M{"status": "REVOKED"}},
@@ -218,7 +227,7 @@ func (v *Verifier) Revoke(ctx context.Context, credentialID string) error {
 }
 
 // RevokeAgent commits the OpAMP and OTLP credential fences together.
-func (v *Verifier) RevokeAgent(ctx context.Context, agentID string) error {
+func (v *MongoCredentialStore) RevokeAgent(ctx context.Context, agentID string) error {
 	if strings.TrimSpace(agentID) == "" || strings.TrimSpace(agentID) != agentID {
 		return domain.ErrEnrollmentConflict
 	}

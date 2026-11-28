@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/usecase"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 	httpserver "github.com/AR-IMMS/fleet-manager/internal/platform/httpserver"
 	"github.com/AR-IMMS/fleet-manager/internal/platform/testutil/pki"
@@ -18,27 +19,27 @@ import (
 // introspection route. The Core probe exercises coreActor, not a business API.
 func TestServiceIdentityOverTLS(t *testing.T) {
 	f := pki.New(t)
-	service := enrollmentTestService(&httpEnrollmentStore{})
-	handler, err := NewEnrollmentHandler(&service, "fleet-core")
+	service := enrollmentTestUseCases(&httpEnrollmentStore{})
+	handler, err := NewEnrollmentRoutes(&service, "fleet-core")
 	if err != nil {
 		t.Fatal(err)
 	}
 	token := strings.Repeat("s", 48)
 	var calls atomic.Int64
-	if err := handler.SetOTLPVerifier(otlpVerifierFunc(func(_ context.Context, got string) (domain.OTLPIdentity, error) {
+	if err := handler.SetOTLPIntrospection(&usecase.IntrospectOTLPCredentialUseCase{Verifier: otlpVerifierFunc(func(_ context.Context, got string) (domain.OTLPIdentity, error) {
 		calls.Add(1)
 		if got != token {
 			return domain.OTLPIdentity{}, domain.ErrCredentialRejected
 		}
 		return domain.OTLPIdentity{AgentID: "agent-1", CredentialID: "credential-1", Scope: "otlp.write"}, nil
-	}), "gateway-ingress"); err != nil {
+	})}, "gateway-ingress"); err != nil {
 		t.Fatal(err)
 	}
 	router := chi.NewRouter()
 	handler.Mount(router)
 	const probe = "/test-only/core-identity"
 	router.Get(probe, func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := handler.coreActor(r); !ok {
+		if _, ok := handler.core.coreActor(r); !ok {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}

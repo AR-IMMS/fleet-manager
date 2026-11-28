@@ -3,6 +3,7 @@ package mongodb
 import (
 	"context"
 	"errors"
+
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
@@ -10,7 +11,7 @@ import (
 )
 
 // GetStatus returns the invitation and exchange state without disclosing secrets.
-func (s *EnrollmentStore) GetStatus(ctx context.Context, operationID string) (domain.EnrollmentStatus, error) {
+func (s *MongoEnrollmentStore) GetStatus(ctx context.Context, operationID string) (domain.EnrollmentStatus, error) {
 	var invitation invitationRecord
 	err := s.database.Collection(invitationsCollectionName).FindOne(ctx, bson.M{"operation_id": operationID}).Decode(&invitation)
 	if errors.Is(err, mongo.ErrNoDocuments) {
@@ -34,7 +35,7 @@ func (s *EnrollmentStore) GetStatus(ctx context.Context, operationID string) (do
 }
 
 // GetInstallationByAgentID returns only identifiers and active/revoked state.
-func (s *EnrollmentStore) GetInstallationByAgentID(ctx context.Context, agentID string) (domain.EnrollmentInstallation, error) {
+func (s *MongoEnrollmentStore) GetInstallationByAgentID(ctx context.Context, agentID string) (domain.EnrollmentInstallation, error) {
 	var found record
 	err := s.database.Collection(collectionName).FindOne(ctx, bson.M{"agent_id": agentID}).Decode(&found)
 	if errors.Is(err, mongo.ErrNoDocuments) {
@@ -52,7 +53,7 @@ func (s *EnrollmentStore) GetInstallationByAgentID(ctx context.Context, agentID 
 }
 
 // GetActiveInstallationByNode returns the sole active installation for a Node.
-func (s *EnrollmentStore) GetActiveInstallationByNode(ctx context.Context, nodeID string) (domain.EnrollmentInstallation, error) {
+func (s *MongoEnrollmentStore) GetActiveInstallationByNode(ctx context.Context, nodeID string) (domain.EnrollmentInstallation, error) {
 	cursor, err := s.database.Collection(collectionName).Find(ctx, bson.M{"node_id": nodeID, "status": "ACTIVE"}, options.Find().SetLimit(2))
 	if err != nil {
 		return domain.EnrollmentInstallation{}, errEnrollmentStoreUnavailable

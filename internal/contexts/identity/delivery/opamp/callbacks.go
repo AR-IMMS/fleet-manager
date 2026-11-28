@@ -9,7 +9,7 @@ import (
 	"reflect"
 	"strings"
 
-	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application"
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 	"github.com/open-telemetry/opamp-go/protobufs"
 	"github.com/open-telemetry/opamp-go/server/types"
@@ -18,7 +18,12 @@ import (
 // ConnectionAuthenticator is the delivery-owned authentication dependency.
 // Implementations must honor cancellation and return safe application error classifications.
 type ConnectionAuthenticator interface {
-	Authenticate(context.Context, string) (domain.Principal, error)
+	Execute(context.Context, string) (domain.Principal, error)
+}
+
+// SupervisorSessionAuthorizer is the delivery-owned session authorization dependency.
+type SupervisorSessionAuthorizer interface {
+	Execute(context.Context, domain.Principal, []byte) error
 }
 
 // CallbackAdapter translates OpAMP connection callbacks into application operations.
@@ -27,7 +32,7 @@ type ConnectionAuthenticator interface {
 // resolves connection authorization through its injected identity verifier.
 type CallbackAdapter struct {
 	authenticator ConnectionAuthenticator
-	authorizer    application.SessionAuthorizer
+	authorizer    SupervisorSessionAuthorizer
 	logger        *slog.Logger
 }
 
@@ -37,7 +42,7 @@ type CallbackAdapter struct {
 // causes startup to fail rather than silently changing connection behavior.
 func NewCallbackAdapter(
 	authenticator ConnectionAuthenticator,
-	authorizer application.SessionAuthorizer,
+	authorizer SupervisorSessionAuthorizer,
 	logger *slog.Logger,
 ) (*CallbackAdapter, error) {
 	if authenticator == nil || (reflect.ValueOf(authenticator).Kind() == reflect.Pointer && reflect.ValueOf(authenticator).IsNil()) {
@@ -77,9 +82,9 @@ func (h *CallbackAdapter) onConnecting(r *http.Request) types.ConnectionResponse
 		return unauthorized()
 	}
 
-	principal, err := h.authenticator.Authenticate(r.Context(), credential)
+	principal, err := h.authenticator.Execute(r.Context(), credential)
 	if err != nil {
-		if errors.Is(err, application.ErrUnauthenticated) {
+		if errors.Is(err, port.ErrUnauthenticated) {
 			return unauthorized()
 		}
 
@@ -130,7 +135,7 @@ func (h *CallbackAdapter) connectionCallbacks(
 
 				return nil
 			}
-			if err := application.AuthorizeSupervisorMessage(ctx, h.authorizer, principal, message.InstanceUid); err != nil {
+			if err := h.authorizer.Execute(ctx, principal, message.InstanceUid); err != nil {
 				if errors.Is(err, domain.ErrUIDConflict) || errors.Is(err, domain.ErrSessionUnauthorized) {
 					logger.WarnContext(ctx, "OpAMP message rejected: identity binding or authorization conflict")
 				} else {

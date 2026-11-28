@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
@@ -12,7 +13,7 @@ import (
 
 // Enroll atomically consumes a valid invitation, creates an identity credential,
 // and stores an encrypted result for retry or recovery.
-func (s *EnrollmentStore) Enroll(ctx context.Context, attempt domain.EnrollmentAttempt) (domain.EnrollmentResult, error) {
+func (s *MongoEnrollmentStore) Enroll(ctx context.Context, attempt domain.EnrollmentAttempt) (domain.EnrollmentResult, error) {
 	if attempt.AttemptID == "" || attempt.AgentID == "" || attempt.Result.CredentialID == "" || attempt.Result.Credential == "" ||
 		attempt.Result.OTLPCredential == nil || attempt.Result.OTLPCredential.ID == "" || len(attempt.Result.OTLPCredential.Token) < 32 ||
 		attempt.Result.OTLPCredential.Scope != "otlp.write" || attempt.Result.OTLPCredential.ID == attempt.Result.CredentialID ||
@@ -91,10 +92,10 @@ func (s *EnrollmentStore) Enroll(ctx context.Context, attempt domain.EnrollmentA
 			return nil, deleteErr
 		}
 		result.NodeID = invite.NodeID
-		if err := s.verifier.storeCredentialForNode(txCtx, attempt.AgentID, invite.NodeID, result.CredentialID, result.Credential); err != nil {
+		if err := s.credentials.storeCredentialForNode(txCtx, attempt.AgentID, invite.NodeID, result.CredentialID, result.Credential); err != nil {
 			return nil, err
 		}
-		if err := s.verifier.storeScopedCredentialForNodeWithExpiry(txCtx, attempt.AgentID, "",
+		if err := s.credentials.storeScopedCredentialForNodeWithExpiry(txCtx, attempt.AgentID, "",
 			result.OTLPCredential.ID, result.OTLPCredential.Token, "otlp.write", result.OTLPCredential.ExpiresAt); err != nil {
 			return nil, err
 		}
@@ -138,7 +139,7 @@ func tokenDigest(value string) string {
 
 // Recover returns the same credential only for the original attempt and proof
 // while its encrypted recovery escrow remains within its configured TTL.
-func (s *EnrollmentStore) Recover(ctx context.Context, attemptID, agentID, recoveryProofHash string) (domain.EnrollmentResult, error) {
+func (s *MongoEnrollmentStore) Recover(ctx context.Context, attemptID, agentID, recoveryProofHash string) (domain.EnrollmentResult, error) {
 	var prior attemptRecord
 	err := s.database.Collection(attemptsCollectionName).FindOne(ctx, bson.M{
 		"attempt_id": attemptID, "agent_id": agentID, "recovery_proof_hash": recoveryProofHash,

@@ -10,7 +10,7 @@ import (
 
 func TestCredentialInputsRequireHighEntropyTokenLength(t *testing.T) {
 	t.Parallel()
-	verifier := &Verifier{}
+	verifier := &MongoCredentialStore{}
 	if err := verifier.StoreActiveCredential(context.Background(), "agent-1", "credential-1", "short-token"); !errors.Is(err, errInvalidCredentialRecord) {
 		t.Fatalf("short credential should be rejected, got %v", err)
 	}

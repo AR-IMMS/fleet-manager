@@ -3,12 +3,13 @@ package mongodb
 import (
 	"encoding/base64"
 	"errors"
+	"io"
+
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 	"go.mongodb.org/mongo-driver/v2/bson"
-	"io"
 )
 
-func (s *EnrollmentStore) seal(plaintext, associatedData []byte) (string, error) {
+func (s *MongoEnrollmentStore) seal(plaintext, associatedData []byte) (string, error) {
 	nonce := make([]byte, s.aead.NonceSize())
 	if _, err := io.ReadFull(s.entropy, nonce); err != nil {
 		return "", err
@@ -17,7 +18,7 @@ func (s *EnrollmentStore) seal(plaintext, associatedData []byte) (string, error)
 	return base64.RawStdEncoding.EncodeToString(sealed), nil
 }
 
-func (s *EnrollmentStore) open(value string, associatedData []byte) ([]byte, error) {
+func (s *MongoEnrollmentStore) open(value string, associatedData []byte) ([]byte, error) {
 	sealed, err := base64.RawStdEncoding.DecodeString(value)
 	if err != nil || len(sealed) < s.aead.NonceSize() {
 		return nil, errors.New("invalid enrollment ciphertext")
@@ -26,7 +27,7 @@ func (s *EnrollmentStore) open(value string, associatedData []byte) ([]byte, err
 	return s.aead.Open(nil, nonce, ciphertext, associatedData)
 }
 
-func (s *EnrollmentStore) openResult(value string, associatedData []byte) (domain.EnrollmentResult, error) {
+func (s *MongoEnrollmentStore) openResult(value string, associatedData []byte) (domain.EnrollmentResult, error) {
 	plaintext, err := s.open(value, associatedData)
 	if err != nil {
 		return domain.EnrollmentResult{}, err

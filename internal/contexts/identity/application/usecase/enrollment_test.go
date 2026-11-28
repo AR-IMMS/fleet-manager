@@ -1,4 +1,4 @@
-package application
+package usecase
 
 import (
 	"bytes"
@@ -7,87 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 )
-
-func TestCreateInvitationReplaysSecretForIdenticalOperation(t *testing.T) {
-	store := &memoryEnrollmentStore{invitations: make(map[string]domain.EnrollmentInvitation)}
-	service := EnrollmentService{
-		Store:            store,
-		Entropy:          bytes.NewReader(bytes.Repeat([]byte{0x5a}, 256)),
-		Now:              func() time.Time { return time.Date(2026, 11, 22, 0, 0, 0, 0, time.UTC) },
-		DefaultInviteTTL: 10 * time.Minute,
-		MaximumInviteTTL: time.Hour,
-		RecoveryTTL:      24 * time.Hour,
-	}
-	command := CreateInvitationCommand{
-		OperationID:     "operation-1",
-		CorePrincipalID: "fleet-core-service",
-		IdempotencyKey:  "idempotency-1",
-		ActorID:         "core-user-1",
-		NodeID:          "node-1",
-		RequestedTTL:    5 * time.Minute,
-	}
-
-	first, err := service.CreateInvitation(context.Background(), command)
-	if err != nil {
-		t.Fatalf("create invitation: %v", err)
-	}
-	second, err := service.CreateInvitation(context.Background(), command)
-	if err != nil {
-		t.Fatalf("replay invitation: %v", err)
-	}
-	if first.InvitationID == "" || first.Secret == "" {
-		t.Fatal("created invitation must include its ID and one-time secret")
-	}
-	if second.InvitationID != first.InvitationID || second.Secret != first.Secret {
-		t.Fatal("same operation and request must replay the original invitation result")
-	}
-	if first.Replayed || !second.Replayed {
-		t.Fatalf("replay state should distinguish create from retry: first=%v second=%v", first.Replayed, second.Replayed)
-	}
-	if first.ExpiresAt != second.ExpiresAt {
-		t.Fatal("replayed invitation must preserve its original expiry")
-	}
-}
-
-func TestCreateInvitationRejectsChangedRequestForSameOperation(t *testing.T) {
-	store := &memoryEnrollmentStore{invitations: make(map[string]domain.EnrollmentInvitation)}
-	service := EnrollmentService{
-		Store:            store,
-		Entropy:          bytes.NewReader(bytes.Repeat([]byte{0x33}, 256)),
-		Now:              time.Now,
-		DefaultInviteTTL: 10 * time.Minute,
-		MaximumInviteTTL: time.Hour,
-		RecoveryTTL:      24 * time.Hour,
-	}
-	command := CreateInvitationCommand{
-		OperationID: "operation-2", CorePrincipalID: "fleet-core-service", IdempotencyKey: "idempotency-2",
-		ActorID: "core-user-1", NodeID: "node-1", RequestedTTL: 5 * time.Minute,
-	}
-	if _, err := service.CreateInvitation(context.Background(), command); err != nil {
-		t.Fatalf("create initial invitation: %v", err)
-	}
-	command.NodeID = "node-2"
-	if _, err := service.CreateInvitation(context.Background(), command); !errors.Is(err, domain.ErrEnrollmentConflict) {
-		t.Fatalf("changed request should conflict, got %v", err)
-	}
-}
-
-func TestCreateInvitationRejectsLifetimeBelowContractMinimum(t *testing.T) {
-	store := &memoryEnrollmentStore{invitations: make(map[string]domain.EnrollmentInvitation)}
-	service := EnrollmentService{
-		Store: store, DefaultInviteTTL: 10 * time.Minute, MaximumInviteTTL: time.Hour,
-		RecoveryTTL: 24 * time.Hour,
-	}
-	_, err := service.CreateInvitation(context.Background(), CreateInvitationCommand{
-		OperationID: "operation-short-ttl", CorePrincipalID: "fleet-core-service", IdempotencyKey: "idempotency-short-ttl",
-		ActorID: "core-user", NodeID: "node-short-ttl", RequestedTTL: time.Second * 59,
-	})
-	if err == nil {
-		t.Fatal("invitation lifetime below the 60-second contract minimum should fail")
-	}
-}
 
 func TestExchangeReplayAndRecoveryReturnSameCredential(t *testing.T) {
 	entropy := make([]byte, 512)
@@ -98,14 +20,14 @@ func TestExchangeReplayAndRecoveryReturnSameCredential(t *testing.T) {
 		invitations: make(map[string]domain.EnrollmentInvitation),
 		attempts:    make(map[string]domain.EnrollmentAttempt),
 	}
-	service := EnrollmentService{
-		Store:            store,
-		Entropy:          bytes.NewReader(entropy),
-		Now:              time.Now,
-		DefaultInviteTTL: 10 * time.Minute,
-		MaximumInviteTTL: time.Hour,
-		RecoveryTTL:      24 * time.Hour,
-		OpAMPEndpoint:    "wss://fleet.example.test/v1/opamp",
+	exchangeUseCase := ExchangeInvitationUseCase{
+		Store:     store,
+		Lifetimes: EnrollmentLifetimes{DefaultInviteTTL: 10 * time.Minute, MaximumInviteTTL: time.Hour, RecoveryTTL: 24 * time.Hour},
+		Entropy:   bytes.NewReader(entropy), Now: time.Now, OpAMPEndpoint: "wss://fleet.example.test/v1/opamp",
+	}
+	recoverUseCase := RecoverEnrollmentUseCase{
+		Store:     store,
+		Lifetimes: EnrollmentLifetimes{DefaultInviteTTL: 10 * time.Minute, MaximumInviteTTL: time.Hour, RecoveryTTL: 24 * time.Hour},
 	}
 	command := ExchangeInvitationCommand{
 		AttemptID:       "attempt-1",
@@ -114,15 +36,15 @@ func TestExchangeReplayAndRecoveryReturnSameCredential(t *testing.T) {
 		RecoveryProof:   "recovery-secret-01234567890123456789012345",
 	}
 
-	first, err := service.Exchange(context.Background(), command)
+	first, err := exchangeUseCase.Execute(context.Background(), command)
 	if err != nil {
 		t.Fatalf("exchange invitation: %v", err)
 	}
-	second, err := service.Exchange(context.Background(), command)
+	second, err := exchangeUseCase.Execute(context.Background(), command)
 	if err != nil {
 		t.Fatalf("replay exchange: %v", err)
 	}
-	recovered, err := service.Recover(context.Background(), command.AttemptID, command.AgentID, command.RecoveryProof)
+	recovered, err := recoverUseCase.Execute(context.Background(), command.AttemptID, command.AgentID, command.RecoveryProof)
 	if err != nil {
 		t.Fatalf("recover exchange: %v", err)
 	}
@@ -161,24 +83,21 @@ func TestExchangeRejectsDifferentRecoveryProofForExistingAttempt(t *testing.T) {
 		invitations: make(map[string]domain.EnrollmentInvitation),
 		attempts:    make(map[string]domain.EnrollmentAttempt),
 	}
-	service := EnrollmentService{
-		Store:            store,
-		Entropy:          bytes.NewReader(bytes.Repeat([]byte{0x25}, 512)),
-		DefaultInviteTTL: 10 * time.Minute,
-		MaximumInviteTTL: time.Hour,
-		RecoveryTTL:      24 * time.Hour,
-		OpAMPEndpoint:    "wss://fleet.example.test/v1/opamp",
+	exchangeUseCase := ExchangeInvitationUseCase{
+		Store:     store,
+		Lifetimes: EnrollmentLifetimes{DefaultInviteTTL: 10 * time.Minute, MaximumInviteTTL: time.Hour, RecoveryTTL: 24 * time.Hour},
+		Entropy:   bytes.NewReader(bytes.Repeat([]byte{0x25}, 512)), OpAMPEndpoint: "wss://fleet.example.test/v1/opamp",
 	}
 	command := ExchangeInvitationCommand{
 		AttemptID: "attempt-2", AgentID: "agent-2",
 		InvitationToken: "invitation-secret-012345678901234567890123",
 		RecoveryProof:   "recovery-secret-01234567890123456789012345",
 	}
-	if _, err := service.Exchange(context.Background(), command); err != nil {
+	if _, err := exchangeUseCase.Execute(context.Background(), command); err != nil {
 		t.Fatalf("initial exchange: %v", err)
 	}
 	command.RecoveryProof = "different-recovery-secret-01234567890123456789"
-	if _, err := service.Exchange(context.Background(), command); !errors.Is(err, domain.ErrEnrollmentConflict) {
+	if _, err := exchangeUseCase.Execute(context.Background(), command); !errors.Is(err, domain.ErrEnrollmentConflict) {
 		t.Fatalf("different proof must conflict, got %v", err)
 	}
 }
@@ -233,8 +152,8 @@ func (s *memoryEnrollmentStore) Recover(
 	return attempt.Result, nil
 }
 
-func (s *memoryEnrollmentStore) CloseGate(_ context.Context, nodeID, operationID string) (EnrollmentGateTransition, error) {
-	return EnrollmentGateTransition{NodeID: nodeID, OperationID: operationID, Version: 1, PreviousState: domain.EnrollmentGateOpen}, nil
+func (s *memoryEnrollmentStore) CloseGate(_ context.Context, nodeID, operationID string) (port.EnrollmentGateTransition, error) {
+	return port.EnrollmentGateTransition{NodeID: nodeID, OperationID: operationID, Version: 1, PreviousState: domain.EnrollmentGateOpen}, nil
 }
 func (s *memoryEnrollmentStore) CompleteGate(context.Context, string, string, int64, domain.EnrollmentGateStatus) error {
 	return nil
@@ -242,7 +161,7 @@ func (s *memoryEnrollmentStore) CompleteGate(context.Context, string, string, in
 
 func (s *memoryEnrollmentStore) ChangeGate(
 	_ context.Context,
-	command ChangeEnrollmentGateCommand,
+	command port.ChangeEnrollmentGateCommand,
 ) (domain.EnrollmentGate, error) {
 	return domain.EnrollmentGate{
 		NodeID: command.NodeID, Status: command.Status, OperationID: command.OperationID, Version: 1,

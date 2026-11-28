@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application"
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/usecase"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 	platformconfig "github.com/AR-IMMS/fleet-manager/internal/platform/config"
 	"github.com/open-telemetry/opamp-go/server"
@@ -29,7 +29,7 @@ func serverConfig(t *testing.T) platformconfig.OpAMPConfig {
 
 type nilSessionAuthorizer struct{}
 
-func (*nilSessionAuthorizer) BindAndAuthorize(context.Context, domain.Principal, []byte) error {
+func (*nilSessionAuthorizer) Execute(context.Context, domain.Principal, []byte) error {
 	return nil
 }
 
@@ -42,11 +42,11 @@ func TestServerRequiresDependenciesAndValidConfig(t *testing.T) {
 	if _, err := NewCallbackAdapter(nil, nil, logger); err == nil {
 		t.Fatal("nil authenticator accepted")
 	}
-	var typedNil *application.Authenticator
+	var typedNil *usecase.AuthenticateCredentialUseCase
 	if _, err := NewCallbackAdapter(typedNil, nil, logger); err == nil {
 		t.Fatal("typed nil accepted")
 	}
-	validAuthenticator, err := application.NewAuthenticator(verifierFunc(validVerifier), time.Second)
+	validAuthenticator, err := usecase.NewAuthenticateCredentialUseCase(verifierFunc(validVerifier), time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

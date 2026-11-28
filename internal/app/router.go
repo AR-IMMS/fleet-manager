@@ -6,9 +6,8 @@ import (
 
 	identityhttp "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/delivery/http"
 	"github.com/AR-IMMS/fleet-manager/internal/platform/httpapi"
-	"github.com/go-chi/chi/v5"
-
 	"github.com/AR-IMMS/fleet-manager/internal/platform/httpserver"
+	"github.com/go-chi/chi/v5"
 )
 
 // newRouter assembles HTTP routes owned by the application.
@@ -20,7 +19,7 @@ func newRouter(
 	checker httpserver.ReadinessChecker,
 	readinessTimeout time.Duration,
 	docsEnabled bool,
-	enrollmentHandlers ...*identityhttp.EnrollmentHandler,
+	enrollmentRoutes ...*identityhttp.EnrollmentRoutes,
 ) (http.Handler, error) {
 	health, err := httpserver.NewHealthHandler(checker, readinessTimeout)
 	if err != nil {
@@ -32,7 +31,7 @@ func newRouter(
 
 	router.Get("/health/live", health.Live)
 	router.Get("/health/ready", health.Ready)
-	for _, handler := range enrollmentHandlers {
+	for _, handler := range enrollmentRoutes {
 		if handler != nil {
 			handler.Mount(router)
 		}

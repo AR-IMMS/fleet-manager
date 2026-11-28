@@ -6,28 +6,37 @@ import (
 	"crypto/cipher"
 	"crypto/rand"
 	"fmt"
-	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
-	"go.mongodb.org/mongo-driver/v2/mongo"
 	"io"
 	"time"
+
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port"
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
 var errEnrollmentStoreUnavailable = domain.ErrEnrollmentUnavailable
 
-// EnrollmentStore persists recoverable enrollment results as authenticated
+// MongoEnrollmentStore persists recoverable enrollment results as authenticated
 // ciphertext. Enrollment and credential insertion share a Mongo transaction.
-type EnrollmentStore struct {
-	database *mongo.Database
-	client   *mongo.Client
-	verifier *Verifier
-	aead     cipher.AEAD
-	clock    func() time.Time
-	entropy  io.Reader
+type MongoEnrollmentStore struct {
+	database    *mongo.Database
+	client      *mongo.Client
+	credentials *MongoCredentialStore
+	aead        cipher.AEAD
+	clock       func() time.Time
+	entropy     io.Reader
 }
 
-// NewEnrollmentStore creates a transactional Mongo adapter. The encryption
+// Compile-time checks keep enrollment, query, and gate ports independent.
+var (
+	_ port.EnrollmentStore     = (*MongoEnrollmentStore)(nil)
+	_ port.EnrollmentReader    = (*MongoEnrollmentStore)(nil)
+	_ port.EnrollmentGateStore = (*MongoEnrollmentStore)(nil)
+)
+
+// NewMongoEnrollmentStore creates a transactional Mongo adapter. The encryption
 // key is a deployment secret and must contain exactly 32 bytes.
-func NewEnrollmentStore(database *mongo.Database, encryptionKey []byte) (*EnrollmentStore, error) {
+func NewMongoEnrollmentStore(database *mongo.Database, encryptionKey []byte) (*MongoEnrollmentStore, error) {
 	if database == nil {
 		return nil, fmt.Errorf("enrollment database is required")
 	}
@@ -42,23 +51,23 @@ func NewEnrollmentStore(database *mongo.Database, encryptionKey []byte) (*Enroll
 	if err != nil {
 		return nil, fmt.Errorf("initialize enrollment encryption: %w", err)
 	}
-	verifier, err := NewVerifier(database)
+	credentials, err := NewMongoCredentialStore(database)
 	if err != nil {
 		return nil, err
 	}
-	return &EnrollmentStore{
-		database: database,
-		client:   database.Client(),
-		verifier: verifier,
-		aead:     aead,
-		clock:    func() time.Time { return time.Now().UTC() },
-		entropy:  rand.Reader,
+	return &MongoEnrollmentStore{
+		database:    database,
+		client:      database.Client(),
+		credentials: credentials,
+		aead:        aead,
+		clock:       func() time.Time { return time.Now().UTC() },
+		entropy:     rand.Reader,
 	}, nil
 }
 
 // VerifyTransactionSupport fails startup when the Mongo deployment cannot
 // provide the atomicity required by enrollment and gate operations.
-func (s *EnrollmentStore) VerifyTransactionSupport(ctx context.Context) error {
+func (s *MongoEnrollmentStore) VerifyTransactionSupport(ctx context.Context) error {
 	session, err := s.client.StartSession()
 	if err != nil {
 		return errEnrollmentStoreUnavailable

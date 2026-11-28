@@ -16,7 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application"
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port"
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/usecase"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 	platformconfig "github.com/AR-IMMS/fleet-manager/internal/platform/config"
 	"github.com/gorilla/websocket"
@@ -28,7 +29,7 @@ import (
 
 func newTestServer(t *testing.T, cfg platformconfig.OpAMPConfig, verify verifierFunc) *OpAMPServer {
 	t.Helper()
-	auth, err := application.NewAuthenticator(verify, cfg.AuthTimeout)
+	auth, err := usecase.NewAuthenticateCredentialUseCase(verify, cfg.AuthTimeout)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,10 +110,10 @@ func TestInvalidUIDDisconnects(t *testing.T) {
 
 func validVerifier(_ context.Context, credential string) (domain.Principal, error) {
 	if credential == "reject" {
-		return domain.Principal{}, application.ErrUnauthenticated
+		return domain.Principal{}, port.ErrUnauthenticated
 	}
 	if credential == "unavailable" {
-		return domain.Principal{}, application.ErrVerifierUnavailable
+		return domain.Principal{}, port.ErrVerifierUnavailable
 	}
 	return domain.NewPrincipal(credential, "credential-001")
 }
