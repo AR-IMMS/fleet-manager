@@ -8,9 +8,11 @@ import (
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/usecase"
 	identityhttp "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/delivery/http"
 	identityopamp "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/delivery/opamp"
+	identityrestate "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/delivery/restate"
 	identitymongo "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/infrastructure/mongodb"
 	httpserver "github.com/AR-IMMS/fleet-manager/internal/platform/httpserver"
 	"github.com/AR-IMMS/fleet-manager/internal/platform/mongodb"
+	"github.com/AR-IMMS/fleet-manager/internal/platform/orchestration"
 )
 
 // runtimeState holds the components needed by application orchestration.
@@ -18,6 +20,7 @@ import (
 // Concrete persistence adapters stay inside composition and are not exposed
 // to the application lifecycle.
 type runtimeState struct {
+	restate         *orchestration.Host
 	readiness       *FleetReadiness
 	http            *httpserver.Server
 	opamp           *identityopamp.OpAMPServer
@@ -97,6 +100,20 @@ func wireRuntime(
 			}
 		}
 		enrollmentRoutes = append(enrollmentRoutes, routes)
+		if cfg.Restate.Enabled {
+			handler, err := identityrestate.NewIdentityLifecycleHandler(enrollmentUseCases.Gate, enrollmentUseCases.Unlink)
+			if err != nil {
+				return runtime, err
+			}
+			runtime.restate, err = orchestration.NewHost(cfg.Restate, logger, handler.Definition())
+			if err != nil {
+				return runtime, err
+			}
+			if err = runtime.restate.Start(ctx); err != nil {
+				return runtime, err
+			}
+			resources.add("Restate", runtime.restate.Shutdown)
+		}
 	}
 
 	if cfg.Enabled {
@@ -135,6 +152,14 @@ func wireRuntime(
 				return nil
 			},
 		})
+	}
+	if runtime.restate != nil {
+		readinessChecks = append(readinessChecks, ReadinessCheck{Name: "restate", Check: func(context.Context) error {
+			if !runtime.restate.IsListening() {
+				return fmt.Errorf("restate listener unavailable")
+			}
+			return nil
+		}})
 	}
 	runtime.readiness, err = NewFleetReadiness(readinessChecks...)
 	if err != nil {

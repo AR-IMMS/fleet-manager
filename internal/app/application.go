@@ -103,6 +103,11 @@ func (a *Application) Run(ctx context.Context) (runErr error) {
 
 		return fmt.Errorf("http server failed: %w", err)
 
+	case err, ok := <-restateErrors(runtime):
+		if !ok || err == nil {
+			return fmt.Errorf("restate host exited unexpectedly")
+		}
+		return fmt.Errorf("restate host failed: %w", err)
 	case err, ok := <-opampErrors(runtime):
 		if !ok || err == nil {
 			return fmt.Errorf("OpAMP server exited unexpectedly")
@@ -117,4 +122,12 @@ func opampErrors(runtime *runtimeState) <-chan error {
 		return nil
 	}
 	return runtime.opamp.Errors()
+}
+
+// restateErrors disables the select branch when the endpoint is disabled.
+func restateErrors(runtime *runtimeState) <-chan error {
+	if runtime == nil || runtime.restate == nil {
+		return nil
+	}
+	return runtime.restate.Errors()
 }

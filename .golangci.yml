@@ -95,6 +95,7 @@ linters:
             - github.com/AR-IMMS/fleet-manager/internal/contexts/identity
             - github.com/AR-IMMS/fleet-manager/internal/platform
             - github.com/AR-IMMS/fleet-manager/internal/shared
+            - github.com/restatedev/sdk-go
             - github.com/open-telemetry/opamp-go
             - github.com/gorilla/websocket
             - github.com/go-chi/chi/v5
@@ -235,6 +236,7 @@ linters:
             - google.golang.org/grpc
             - github.com/go-playground/validator/v10
             - github.com/google/uuid
+            - github.com/restatedev/sdk-go
             - github.com/swaggest/swgui/v5emb
             - go.mongodb.org/mongo-driver
           deny:
@@ -242,6 +244,15 @@ linters:
               desc: platform must not import app
             - pkg: github.com/AR-IMMS/fleet-manager/internal/contexts
               desc: platform must not import contexts
+        restate-sdk-boundary:
+          list-mode: lax
+          files:
+            - "**/internal/**/*.go"
+            - "!**/internal/platform/orchestration/*.go"
+            - "!**/internal/contexts/identity/delivery/restate/*.go"
+          deny:
+            - pkg: github.com/restatedev/sdk-go
+              desc: Restate SDK belongs only to orchestration hosting and Restate delivery
         shared-correlation:
           list-mode: strict
           files:
