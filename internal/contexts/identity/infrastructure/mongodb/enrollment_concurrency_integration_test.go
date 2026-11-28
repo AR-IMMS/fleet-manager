@@ -255,3 +255,63 @@ func TestConcurrentExchangeReplaysOneCredential(t *testing.T) {
 		t.Fatal("concurrent same-attempt exchanges must return one canonical credential")
 	}
 }
+
+// TestFencedGateCloseRacingExchangeReportsWinningBinding exercises the actual
+// ownership-acquiring transition against an invitation exchange.
+func TestFencedGateCloseRacingExchangeReportsWinningBinding(t *testing.T) {
+	ctx, database := newMigrationTestDatabase(t)
+	if err := Migrate(ctx, database); err != nil {
+		t.Fatal("apply enrollment schema migration", err)
+	}
+	if err := EnsureIndexes(ctx, database); err != nil {
+		t.Fatal("reconcile enrollment indexes", err)
+	}
+	store, err := NewMongoEnrollmentStore(database, []byte("0123456789abcdef0123456789abcdef"))
+	if err != nil {
+		t.Fatal("create enrollment store", err)
+	}
+	useCases := newTestEnrollmentUseCases(store, nil, usecase.EnrollmentLifetimes{DefaultInviteTTL: 10 * time.Minute, MaximumInviteTTL: time.Hour, RecoveryTTL: 24 * time.Hour}, "wss://fleet.example.test/v1/opamp")
+	invitation, err := useCases.Create.Execute(ctx, usecase.CreateInvitationCommand{
+		OperationID: "operation-race", CorePrincipalID: "core-service", IdempotencyKey: "idempotency-race", ActorID: "core-service", NodeID: "node-race",
+	})
+	if err != nil {
+		t.Fatal("create invitation before race", err)
+	}
+	start := make(chan struct{})
+	var wait sync.WaitGroup
+	var exchangeResult domain.EnrollmentResult
+	var exchangeErr error
+	var gate port.EnrollmentGateTransition
+	var gateErr error
+	wait.Add(2)
+	go func() {
+		defer wait.Done()
+		<-start
+		exchangeResult, exchangeErr = useCases.Exchange.Execute(ctx, usecase.ExchangeInvitationCommand{
+			AttemptID: "attempt-race", AgentID: "agent-race", InvitationToken: invitation.Secret,
+			RecoveryProof: "recovery-proof-race-012345678901234567890123456789",
+		})
+	}()
+	go func() {
+		defer wait.Done()
+		<-start
+		gate, gateErr = useCases.Gate.Close(ctx, "node-race", "gate-close-race")
+	}()
+	close(start)
+	wait.Wait()
+	if gateErr != nil {
+		t.Fatal("close racing gate", gateErr)
+	}
+	if exchangeErr == nil {
+		if gate.ActiveInstallationID == exchangeResult.AgentID && gate.ActiveBindingID == exchangeResult.CredentialID {
+			return
+		}
+		t.Fatalf("gate close missed exchange that committed first: gate=%+v", gate)
+	}
+	if gate.ActiveInstallationID != "" || gate.ActiveBindingID != "" {
+		t.Fatalf("rejected exchange produced a binding: %+v", gate)
+	}
+	if !errors.Is(exchangeErr, domain.ErrInvitationRejected) {
+		t.Fatalf("exchange lost race with closed gate for unexpected reason: %v", exchangeErr)
+	}
+}

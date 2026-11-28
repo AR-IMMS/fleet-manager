@@ -8,7 +8,9 @@ import (
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 )
 
-// ManageEnrollmentGateUseCase coordinates enrollment gate operations.
+// ManageEnrollmentGateUseCase validates lifecycle commands at the application
+// boundary. Atomic ownership, fencing and canonical replay are delegated to
+// the store; no database transaction spans the caller’s lifecycle workflow.
 type ManageEnrollmentGateUseCase struct {
 	Store     port.EnrollmentGateStore
 	Lifetimes EnrollmentLifetimes
@@ -28,7 +30,8 @@ func (s ManageEnrollmentGateUseCase) Change(ctx context.Context, command port.Ch
 	return s.Store.ChangeGate(ctx, command)
 }
 
-// Close fences new exchanges and returns the prior gate and binding state.
+// Close fences new invitations and exchanges and returns the original gate and
+// binding snapshot. Replaying a completed operation does not reacquire ownership.
 func (s ManageEnrollmentGateUseCase) Close(ctx context.Context, nodeID, operationID string) (port.EnrollmentGateTransition, error) {
 	if err := s.Lifetimes.validate(s.Store != nil); err != nil {
 		return port.EnrollmentGateTransition{}, err
@@ -39,7 +42,9 @@ func (s ManageEnrollmentGateUseCase) Close(ctx context.Context, nodeID, operatio
 	return s.Store.CloseGate(ctx, nodeID, operationID)
 }
 
-// Complete commits or compensates a previously fenced gate transition.
+// Complete commits or compensates a previously fenced gate transition. The
+// caller chooses the target state according to business policy; persistence
+// enforces ownership/version and rejects changed completion requests.
 func (s ManageEnrollmentGateUseCase) Complete(ctx context.Context, nodeID, operationID string, version int64, state domain.EnrollmentGateStatus) error {
 	if err := s.Lifetimes.validate(s.Store != nil); err != nil {
 		return err

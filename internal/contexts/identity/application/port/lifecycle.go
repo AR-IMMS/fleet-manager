@@ -6,7 +6,10 @@ import (
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 )
 
-// EnrollmentGateTransition is the fenced snapshot Core uses for lifecycle compensation.
+// EnrollmentGateTransition is the immutable acquisition snapshot returned to Core.
+// Version fences subsequent mutations; ActiveBindingID identifies the OpAMP
+// credential generation, not the Agent installation. Replays return the same
+// snapshot even if the operation has already completed.
 type EnrollmentGateTransition struct {
 	NodeID               string
 	OperationID          string
@@ -23,9 +26,15 @@ type ChangeEnrollmentGateCommand struct {
 	Status      domain.EnrollmentGateStatus
 }
 
-// EnrollmentGateStore persists fenced gate operations.
+// EnrollmentGateStore persists business-level concurrency barriers and canonical
+// operation outcomes. Implementations must atomically commit gate changes and
+// replay records; the port does not own workflow scheduling or execution state.
 type EnrollmentGateStore interface {
+	// ChangeGate applies a standalone transition, replaying the original result.
 	ChangeGate(context.Context, ChangeEnrollmentGateCommand) (domain.EnrollmentGate, error)
-	CloseGate(context.Context, string, string) (EnrollmentGateTransition, error)
-	CompleteGate(context.Context, string, string, int64, domain.EnrollmentGateStatus) error
+	// CloseGate acquires ownership for nodeID and operationID and returns a fence.
+	CloseGate(ctx context.Context, nodeID, operationID string) (EnrollmentGateTransition, error)
+	// CompleteGate releases the exact owner/version and records the target state.
+	// Identical completed retries succeed without mutating the current gate.
+	CompleteGate(ctx context.Context, nodeID, operationID string, version int64, state domain.EnrollmentGateStatus) error
 }
