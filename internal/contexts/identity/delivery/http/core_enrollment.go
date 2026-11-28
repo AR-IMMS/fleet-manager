@@ -18,7 +18,7 @@ type CoreEnrollmentHandler struct {
 	cancelUseCase  usecase.CancelInvitationUseCase
 	gateUseCase    usecase.ManageEnrollmentGateUseCase
 	queriesUseCase usecase.QueryEnrollmentUseCase
-	revokeUseCase  usecase.RevokeAgentCredentialsUseCase
+	unlinkUseCase  usecase.UnlinkInstallationUseCase
 }
 
 type createInvitationRequest struct {
@@ -153,18 +153,6 @@ func (h *CoreEnrollmentHandler) cancelInvitation(w http.ResponseWriter, r *http.
 		return
 	}
 	if err := h.cancelUseCase.Execute(r.Context(), chi.URLParam(r, "invitation_id"), request.OperationID); err != nil {
-		writeEnrollmentError(w, r, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
-}
-
-func (h *CoreEnrollmentHandler) revokeAgent(w http.ResponseWriter, r *http.Request) {
-	if _, ok := h.coreActor(r); !ok {
-		writeEnrollmentProblem(w, r, http.StatusUnauthorized, "INVALID_REQUEST", "The caller could not be authenticated.")
-		return
-	}
-	if err := h.revokeUseCase.Execute(r.Context(), chi.URLParam(r, "agent_id")); err != nil {
 		writeEnrollmentError(w, r, err)
 		return
 	}

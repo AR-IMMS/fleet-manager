@@ -83,6 +83,7 @@ type gateOperationRecord struct {
 	Gate        gateRecord              `bson:"gate,omitempty"`
 	Transition  *gateTransitionSnapshot `bson:"transition,omitempty"`
 	Completion  *gateCompletionResult   `bson:"completion,omitempty"`
+	Unlinked    bool                    `bson:"unlinked,omitempty"` // Canonical success for the immutable transition target.
 }
 
 // gateTransitionSnapshot captures the exact binding and prior gate state at

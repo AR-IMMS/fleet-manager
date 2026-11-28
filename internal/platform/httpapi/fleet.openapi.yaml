@@ -84,17 +84,42 @@ paths:
         '401': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
         '409': { $ref: '#/components/responses/Problem' }
-  /internal/v1/agents/{agent_id}/revoke:
+  /internal/v1/nodes/{node_id}/unlink:
     post:
       tags: [Core administration (provisional)]
-      summary: Revoke an Agent credential
+      summary: Atomically unlink an exact enrollment generation
+      description: |
+        Requires the verified Core client certificate and an acquired enrollment
+        gate. The operation_id must match X-ARIMMS-Operation-Id. The binding ID
+        is the OpAMP credential ID from the immutable gate acquisition snapshot.
+        Success revokes both credentials, releases the technical binding and
+        invalidates pending invitations. The gate remains closed until explicitly
+        completed. Identical historical retries return success without mutations.
       security: [{ CoreClientCertificate: [] }]
       parameters:
-        - { name: agent_id, in: path, required: true, schema: { type: string } }
+        - { name: node_id, in: path, required: true, schema: { type: string, minLength: 1, maxLength: 128 } }
+        - { $ref: '#/components/parameters/OperationID' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [schema_version, operation_id, agent_id, expected_binding_id, gate_version]
+              properties:
+                schema_version: { type: integer, const: 1 }
+                operation_id: { type: string, minLength: 1, maxLength: 128 }
+                agent_id: { type: string, minLength: 1, maxLength: 128 }
+                expected_binding_id: { type: string, minLength: 1, maxLength: 128 }
+                gate_version: { type: integer, format: int64, minimum: 1 }
       responses:
-        '204': { description: Credential revoked }
+        '204': { description: Technical unlink committed or canonical replay; Core business finalization is separate }
+        '400': { $ref: '#/components/responses/Problem' }
         '401': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
   /internal/v1/enrollment/nodes/{node_id}/gate:
     post:
       tags: [Core administration (provisional)]

@@ -85,7 +85,7 @@ func wireRuntime(
 			Recover:  usecase.RecoverEnrollmentUseCase{Store: enrollmentStore, Lifetimes: lifetimes},
 			Gate:     usecase.ManageEnrollmentGateUseCase{Store: enrollmentStore, Lifetimes: lifetimes},
 			Queries:  usecase.QueryEnrollmentUseCase{Reader: enrollmentStore, Lifetimes: lifetimes},
-			Revoke:   usecase.RevokeAgentCredentialsUseCase{Revoker: runtime.credentialStore},
+			Unlink:   usecase.UnlinkInstallationUseCase{Store: enrollmentStore},
 		}
 		routes, handlerErr := identityhttp.NewEnrollmentRoutes(enrollmentUseCases, cfg.Enrollment.CoreClientCN)
 		if handlerErr != nil {

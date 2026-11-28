@@ -36,7 +36,7 @@ func NewEnrollmentRoutes(dependencies *EnrollmentUseCases, coreClientCN string) 
 			cancelUseCase:  dependencies.Cancel,
 			gateUseCase:    dependencies.Gate,
 			queriesUseCase: dependencies.Queries,
-			revokeUseCase:  dependencies.Revoke,
+			unlinkUseCase:  dependencies.Unlink,
 		},
 		agent: &AgentEnrollmentHandler{
 			exchangeUseCase: dependencies.Exchange,
@@ -52,7 +52,7 @@ func (h *EnrollmentRoutes) Mount(router chi.Router) {
 	}
 	router.Post("/internal/v1/enrollment/invitations", h.core.createInvitation)
 	router.Post("/internal/v1/enrollment/invitations/{invitation_id}/cancel", h.core.cancelInvitation)
-	router.Post("/internal/v1/agents/{agent_id}/revoke", h.core.revokeAgent)
+	router.Post("/internal/v1/nodes/{node_id}/unlink", h.core.unlinkInstallation)
 	router.Post("/internal/v1/enrollment/nodes/{node_id}/gate", h.core.changeGate)
 	router.Post("/internal/v1/nodes/{node_id}/enrollment-gate/close", h.core.closeGate)
 	router.Put("/internal/v1/nodes/{node_id}/enrollment-gate", h.core.completeGate)
@@ -145,5 +145,5 @@ type EnrollmentUseCases struct {
 	Recover  usecase.RecoverEnrollmentUseCase
 	Gate     usecase.ManageEnrollmentGateUseCase
 	Queries  usecase.QueryEnrollmentUseCase
-	Revoke   usecase.RevokeAgentCredentialsUseCase
+	Unlink   usecase.UnlinkInstallationUseCase
 }

@@ -79,7 +79,7 @@ func TestCoreInstallationLookupsRequireVerifiedCertificateAndNeverReturnSecrets(
 	}
 }
 
-func TestCoreLifecycleRoutesSupportCancellationGateCompensationAndRevocation(t *testing.T) {
+func TestCoreLifecycleRoutesSupportCancellationGateCompensationAndRejectLegacyRevocation(t *testing.T) {
 	store := &httpEnrollmentStore{}
 	service := enrollmentTestUseCases(store)
 	handler, err := NewEnrollmentRoutes(&service, "fleet-core")
@@ -114,7 +114,7 @@ func TestCoreLifecycleRoutesSupportCancellationGateCompensationAndRevocation(t *
 
 	response = httptest.NewRecorder()
 	router.ServeHTTP(response, newRequest(http.MethodPost, "/internal/v1/agents/agent-1/revoke", ""))
-	if response.Code != http.StatusNoContent || store.revokedID != "agent-1" {
+	if response.Code != http.StatusNotFound || store.revokedID != "" {
 		t.Fatalf("revoke response=%d revoked=%q", response.Code, store.revokedID)
 	}
 }
@@ -131,7 +131,7 @@ func enrollmentTestUseCases(store interface {
 	port.EnrollmentReader
 	port.EnrollmentGateStore
 }) EnrollmentUseCases {
-	revoker, _ := store.(port.CredentialRevoker)
+	unlinker, _ := store.(port.UnlinkStore)
 	lifetimes := usecase.EnrollmentLifetimes{DefaultInviteTTL: time.Minute, MaximumInviteTTL: time.Hour, RecoveryTTL: time.Hour}
 	return EnrollmentUseCases{
 		Create:   usecase.CreateInvitationUseCase{Store: store, Lifetimes: lifetimes},
@@ -140,7 +140,7 @@ func enrollmentTestUseCases(store interface {
 		Recover:  usecase.RecoverEnrollmentUseCase{Store: store, Lifetimes: lifetimes},
 		Gate:     usecase.ManageEnrollmentGateUseCase{Store: store, Lifetimes: lifetimes},
 		Queries:  usecase.QueryEnrollmentUseCase{Reader: store, Lifetimes: lifetimes},
-		Revoke:   usecase.RevokeAgentCredentialsUseCase{Revoker: revoker},
+		Unlink:   usecase.UnlinkInstallationUseCase{Store: unlinker},
 	}
 }
 
