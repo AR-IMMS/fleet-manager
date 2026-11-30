@@ -52,7 +52,7 @@ func TestCoreInstallationLookupsRequireVerifiedCertificateAndNeverReturnSecrets(
 	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 		t.Fatal("decode installation response", err)
 	}
-	if body["installation_id"] != "agent-1" || body["node_id"] != "node-1" || body["status"] != "ACTIVE" {
+	if body["installation_id"] != "agent-1" || body["node_id"] != "node-1" || body["status"] != "ACTIVE" || body["credential_id"] != "generation-1" {
 		t.Fatalf("unexpected installation response: %#v", body)
 	}
 	for _, secret := range []string{"credential", "credential_hash", "invitation_token"} {
@@ -65,7 +65,7 @@ func TestCoreInstallationLookupsRequireVerifiedCertificateAndNeverReturnSecrets(
 	request.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{certificate}, VerifiedChains: [][]*x509.Certificate{{certificate}}}
 	response = httptest.NewRecorder()
 	router.ServeHTTP(response, request)
-	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"installation_id":"agent-1"`) {
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"installation_id":"agent-1"`) || !strings.Contains(response.Body.String(), `"credential_id":"generation-1"`) {
 		t.Fatalf("active installation by Node response = %d: %s", response.Code, response.Body.String())
 	}
 
@@ -211,9 +211,9 @@ func (*httpEnrollmentStore) GetStatus(_ context.Context, operationID string) (do
 }
 
 func (*httpEnrollmentStore) GetInstallationByAgentID(_ context.Context, agentID string) (domain.EnrollmentInstallation, error) {
-	return domain.EnrollmentInstallation{InstallationID: agentID, NodeID: "node-1", Status: "ACTIVE"}, nil
+	return domain.EnrollmentInstallation{InstallationID: agentID, NodeID: "node-1", Status: "ACTIVE", CredentialID: "generation-1"}, nil
 }
 
 func (*httpEnrollmentStore) GetActiveInstallationByNode(_ context.Context, nodeID string) (domain.EnrollmentInstallation, error) {
-	return domain.EnrollmentInstallation{InstallationID: "agent-1", NodeID: nodeID, Status: "ACTIVE"}, nil
+	return domain.EnrollmentInstallation{InstallationID: "agent-1", NodeID: nodeID, Status: "ACTIVE", CredentialID: "generation-1"}, nil
 }

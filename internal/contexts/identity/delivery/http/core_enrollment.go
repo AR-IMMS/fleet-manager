@@ -87,6 +87,7 @@ type enrollmentStatusResponse struct {
 }
 
 type installationResponse struct {
+	CredentialID   string `json:"credential_id"`
 	InstallationID string `json:"installation_id"`
 	NodeID         string `json:"node_id"`
 	Status         string `json:"status"`
@@ -252,7 +253,7 @@ func (h *CoreEnrollmentHandler) getInstallation(w http.ResponseWriter, r *http.R
 		return
 	}
 	writeEnrollmentJSON(w, r, http.StatusOK, installationResponse{
-		InstallationID: installation.InstallationID, NodeID: installation.NodeID, Status: installation.Status,
+		InstallationID: installation.InstallationID, NodeID: installation.NodeID, Status: installation.Status, CredentialID: installation.CredentialID,
 	})
 }
 
@@ -267,7 +268,7 @@ func (h *CoreEnrollmentHandler) getActiveInstallation(w http.ResponseWriter, r *
 		return
 	}
 	writeEnrollmentJSON(w, r, http.StatusOK, installationResponse{
-		InstallationID: installation.InstallationID, NodeID: installation.NodeID, Status: installation.Status,
+		InstallationID: installation.InstallationID, NodeID: installation.NodeID, Status: installation.Status, CredentialID: installation.CredentialID,
 	})
 }
 

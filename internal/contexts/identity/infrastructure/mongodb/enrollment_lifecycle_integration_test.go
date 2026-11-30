@@ -101,7 +101,7 @@ func TestInstallationLookupsAreSecretFreeAndReflectRevocation(t *testing.T) {
 	if err != nil {
 		t.Fatal("get active installation by Node ID", err)
 	}
-	if byID.InstallationID != result.AgentID || byID.NodeID != result.NodeID || byID.Status != "ACTIVE" || byNode != byID {
+	if byID.InstallationID != result.AgentID || byID.NodeID != result.NodeID || byID.Status != "ACTIVE" || byID.CredentialID != result.CredentialID || byNode != byID {
 		t.Fatalf("installation lookup returned inconsistent binding: byID=%+v byNode=%+v", byID, byNode)
 	}
 	encoded, err := bson.Marshal(byID)
@@ -115,7 +115,7 @@ func TestInstallationLookupsAreSecretFreeAndReflectRevocation(t *testing.T) {
 		t.Fatal("revoke credential", err)
 	}
 	revoked, err := useCases.Queries.GetInstallationByAgentID(ctx, result.AgentID)
-	if err != nil || revoked.Status != "REVOKED" {
+	if err != nil || revoked.Status != "REVOKED" || revoked.CredentialID != result.CredentialID {
 		t.Fatalf("installation lookup should reflect revocation: installation=%+v err=%v", revoked, err)
 	}
 	if _, err := useCases.Queries.GetActiveInstallationByNode(ctx, result.NodeID); !errors.Is(err, domain.ErrEnrollmentNotFound) {

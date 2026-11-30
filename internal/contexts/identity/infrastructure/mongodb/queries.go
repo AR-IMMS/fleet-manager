@@ -57,7 +57,7 @@ func (s *MongoEnrollmentStore) GetInstallationByAgentID(ctx context.Context, age
 		return domain.EnrollmentInstallation{}, domain.ErrEnrollmentConflict
 	}
 	return domain.EnrollmentInstallation{
-		InstallationID: found.AgentID, NodeID: found.NodeID, Status: found.Status,
+		InstallationID: found.AgentID, NodeID: found.NodeID, Status: found.Status, CredentialID: found.CredentialID,
 	}, nil
 }
 
@@ -79,7 +79,7 @@ func (s *MongoEnrollmentStore) GetActiveInstallationByNode(ctx context.Context, 
 	case 1:
 		found := matches[0]
 		return domain.EnrollmentInstallation{
-			InstallationID: found.AgentID, NodeID: found.NodeID, Status: found.Status,
+			InstallationID: found.AgentID, NodeID: found.NodeID, Status: found.Status, CredentialID: found.CredentialID,
 		}, nil
 	default:
 		return domain.EnrollmentInstallation{}, domain.ErrEnrollmentConflict

@@ -59,8 +59,16 @@ func TestRecoveryCredentialLifecycle(t *testing.T) {
 	assertRecovery(firstCommand, first, false)
 	assertRecovery(secondCommand, second, true)
 	lookup, err := store.GetInstallationByAgentID(ctx, second.AgentID)
-	if err != nil || lookup.Status != "ACTIVE" || lookup.NodeID != second.NodeID {
+	if err != nil || lookup.Status != "ACTIVE" || lookup.NodeID != second.NodeID || lookup.CredentialID != second.CredentialID {
 		t.Fatal("active lookup must win over revoked history", err)
+	}
+	oldStatus, err := store.GetStatus(ctx, "operation-first")
+	if err != nil || oldStatus.CredentialID != first.CredentialID || oldStatus.CredentialID == lookup.CredentialID {
+		t.Fatal("old invitation must retain its original generation", err)
+	}
+	newStatus, err := store.GetStatus(ctx, "operation-second")
+	if err != nil || newStatus.CredentialID != lookup.CredentialID {
+		t.Fatal("current invitation and installation must identify the same generation", err)
 	}
 	collection := db.Collection(collectionName)
 	opampFilter := bson.M{"credential_id": second.CredentialID}
@@ -112,14 +120,14 @@ func TestInstallationLookupIgnoresOTLPRecords(t *testing.T) {
 		t.Fatal("seed OpAMP", err)
 	}
 	got, err := store.GetInstallationByAgentID(ctx, "otlp-only")
-	if err != nil || got.NodeID != "node-lookup" || got.Status != "ACTIVE" {
+	if err != nil || got.NodeID != "node-lookup" || got.Status != "ACTIVE" || got.CredentialID != "opamp-id" {
 		t.Fatal("expected OpAMP installation", err)
 	}
 	if err := store.credentials.Revoke(ctx, "opamp-id"); err != nil {
 		t.Fatal("revoke OpAMP", err)
 	}
 	got, err = store.GetInstallationByAgentID(ctx, "otlp-only")
-	if err != nil || got.NodeID != "node-lookup" || got.Status != "REVOKED" {
+	if err != nil || got.NodeID != "node-lookup" || got.Status != "REVOKED" || got.CredentialID != "opamp-id" {
 		t.Fatal("active OTLP must not shadow revoked OpAMP", err)
 	}
 	if _, err := store.GetActiveInstallationByNode(ctx, "node-lookup"); !errors.Is(err, domain.ErrEnrollmentNotFound) {

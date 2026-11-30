@@ -102,8 +102,10 @@ type EnrollmentStatus struct {
 
 // EnrollmentInstallation is a secret-free view of one Fleet credential binding.
 // Status is ACTIVE or REVOKED; the Supervisor UID remains Fleet-owned and is
-// intentionally omitted from Core's Node projection.
+// intentionally omitted from Core's Node projection. CredentialID is the
+// non-secret OpAMP generation of the selected record, not an authorization proof.
 type EnrollmentInstallation struct {
+	CredentialID   string
 	InstallationID string
 	NodeID         string
 	Status         string

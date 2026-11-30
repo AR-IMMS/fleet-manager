@@ -354,8 +354,9 @@ components:
         credential_id: { type: string }
     Installation:
       type: object
-      required: [installation_id, node_id, status]
+      required: [installation_id, node_id, status, credential_id]
       properties:
+        credential_id: { type: string, description: Non-secret OpAMP credential generation of the selected record }
         installation_id: { type: string }
         node_id: { type: string }
         status: { type: string }
