@@ -14,6 +14,9 @@ import (
 // in the same transaction. A replay returns the original snapshot, even after
 // completion; it never reacquires ownership or reads a newer binding.
 func (s *MongoEnrollmentStore) CloseGate(ctx context.Context, nodeID, operationID string) (port.EnrollmentGateTransition, error) {
+	if err := durabilityFault(ctx, s.database.Name(), operationID, "close", "before-transaction"); err != nil {
+		return port.EnrollmentGateTransition{}, err
+	}
 	value, err := s.runGateTransaction(ctx, func(txCtx context.Context) (any, error) {
 		operations := s.database.Collection(gateOperationsName)
 		var prior gateOperationRecord
@@ -56,6 +59,9 @@ func (s *MongoEnrollmentStore) CloseGate(ctx context.Context, nodeID, operationI
 		}); err != nil {
 			return nil, err
 		}
+		if err := durabilityFault(txCtx, s.database.Name(), operationID, "close", "before-commit"); err != nil {
+			return nil, err
+		}
 		return snapshot.toPort(nodeID, operationID), nil
 	})
 	if err != nil {
@@ -64,6 +70,9 @@ func (s *MongoEnrollmentStore) CloseGate(ctx context.Context, nodeID, operationI
 	transition, ok := value.(port.EnrollmentGateTransition)
 	if !ok {
 		return port.EnrollmentGateTransition{}, errEnrollmentStoreUnavailable
+	}
+	if err := durabilityFault(ctx, s.database.Name(), operationID, "close", "after-commit"); err != nil {
+		return port.EnrollmentGateTransition{}, err
 	}
 	return transition, nil
 }
@@ -89,6 +98,9 @@ func (s *MongoEnrollmentStore) snapshotGate(ctx context.Context, gate gateRecord
 func (s *MongoEnrollmentStore) CompleteGate(ctx context.Context, nodeID, operationID string, version int64, state domain.EnrollmentGateStatus) error {
 	if version <= 0 || (state != domain.EnrollmentGateOpen && state != domain.EnrollmentGateClosed) {
 		return domain.ErrEnrollmentConflict
+	}
+	if err := durabilityFault(ctx, s.database.Name(), operationID, "complete", "before-transaction"); err != nil {
+		return err
 	}
 	_, err := s.runGateTransaction(ctx, func(txCtx context.Context) (any, error) {
 		operations := s.database.Collection(gateOperationsName)
@@ -127,9 +139,12 @@ func (s *MongoEnrollmentStore) CompleteGate(ctx context.Context, nodeID, operati
 		if result.MatchedCount != 1 {
 			return nil, domain.ErrEnrollmentConflict
 		}
-		return nil, nil
+		return nil, durabilityFault(txCtx, s.database.Name(), operationID, "complete", "before-commit")
 	})
-	return err
+	if err != nil {
+		return err
+	}
+	return durabilityFault(ctx, s.database.Name(), operationID, "complete", "after-commit")
 }
 
 // ChangeGate serializes lifecycle changes against invitation creation and exchange.

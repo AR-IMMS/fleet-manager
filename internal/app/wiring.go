@@ -40,6 +40,9 @@ func wireRuntime(
 	resources *lifecycle,
 ) (*runtimeState, error) {
 	runtime := &runtimeState{}
+	if err := validateDurabilityBuild(cfg); err != nil {
+		return runtime, err
+	}
 
 	db, err := mongodb.Open(ctx, mongodb.Options{
 		URI:              cfg.Mongo.URI,

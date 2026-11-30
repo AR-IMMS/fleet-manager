@@ -26,10 +26,19 @@ func (s *MongoEnrollmentStore) UnlinkInstallation(ctx context.Context, cmd port.
 			return domain.ErrEnrollmentConflict
 		}
 	}
+	if err := durabilityFault(ctx, s.database.Name(), cmd.OperationID, "unlink", "before-transaction"); err != nil {
+		return err
+	}
 	_, err := s.runGateTransaction(ctx, func(tx context.Context) (any, error) {
-		return nil, s.unlinkInTransaction(tx, cmd)
+		if err := s.unlinkInTransaction(tx, cmd); err != nil {
+			return nil, err
+		}
+		return nil, durabilityFault(tx, s.database.Name(), cmd.OperationID, "unlink", "before-commit")
 	})
-	return err
+	if err != nil {
+		return err
+	}
+	return durabilityFault(ctx, s.database.Name(), cmd.OperationID, "unlink", "after-commit")
 }
 
 // unlinkInTransaction shares the caller's transaction with the credential
