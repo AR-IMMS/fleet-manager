@@ -105,3 +105,13 @@ docker compose -f compose.yaml -f compose.core-integration.yaml up --build -d fl
 
 The integration overlay trusts Core's client CA and publishes OpAMP at
 `127.0.0.1:18082`. Stop this service with `docker compose down`.
+
+### Installation lookup generation (Core unlink components)
+
+The internal installation-by-ID and active-installation-by-Node responses include
+`credential_id`, the non-secret OpAMP credential generation of the exact record
+selected by the query. Core must compare this with the enrollment operation's
+`credential_id` before creating or reconciling its business binding projection.
+An Agent ID alone is not a generation fence. This additive read contract does not
+change credential issuance, technical unlink, authorization, gate ownership or
+Restate handlers. Deploy it before the corresponding Core synchronization change.
