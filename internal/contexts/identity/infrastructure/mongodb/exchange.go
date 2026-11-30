@@ -116,6 +116,9 @@ func (s *MongoEnrollmentStore) Enroll(ctx context.Context, attempt domain.Enroll
 		if insertErr != nil {
 			return nil, domain.ErrEnrollmentConflict
 		}
+		if err := s.appendEnrollmentCompleted(txCtx, invite, attempt.AgentID, result.CredentialID); err != nil {
+			return nil, err
+		}
 		return result, nil
 	}, options.Transaction().SetReadConcern(readconcern.Snapshot()))
 	if err != nil {

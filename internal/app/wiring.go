@@ -103,6 +103,25 @@ func wireRuntime(
 			}
 		}
 		enrollmentRoutes = append(enrollmentRoutes, routes)
+		if cfg.Restate.EnrollmentIngressURL != "" {
+			publisher, err := identityrestate.NewEnrollmentPublisher(cfg.Restate.EnrollmentIngressURL, cfg.Restate.EnrollmentEventKey)
+			if err != nil {
+				return runtime, err
+			}
+			workerCtx, cancel := context.WithCancel(ctx)
+			done := make(chan struct{})
+			dispatcher := usecase.EnrollmentDispatcher{Store: identitymongo.NewMongoEnrollmentOutbox(db.Handle()), Publisher: publisher, Logger: logger}
+			go func() { defer close(done); dispatcher.Run(workerCtx) }()
+			resources.add("enrollment outbox", func(stopCtx context.Context) error {
+				cancel()
+				select {
+				case <-done:
+					return nil
+				case <-stopCtx.Done():
+					return stopCtx.Err()
+				}
+			})
+		}
 		if cfg.Restate.Enabled {
 			handler, err := identityrestate.NewIdentityLifecycleHandler(enrollmentUseCases.Gate, enrollmentUseCases.Unlink)
 			if err != nil {

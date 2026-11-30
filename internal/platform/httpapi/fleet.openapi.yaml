@@ -14,6 +14,53 @@ tags:
   - name: Enrollment (provisional)
   - name: Core administration (provisional)
 paths:
+  /internal/v1/installations:
+    get:
+      tags: [Core administration (provisional)]
+      summary: List canonical installations
+      description: Returns secret-free installation records for the verified Core service.
+      operationId: listInstallations
+      security: [{ CoreClientCertificate: [] }]
+      parameters:
+        - name: cursor
+          in: query
+          schema:
+            type: string
+        - name: node_id
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [ACTIVE, REVOKED]
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+      responses:
+        '200':
+          description: Canonical installation page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Installation'
+                  next_cursor:
+                    type: [string, 'null']
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
   /health/live:
     get:
       tags: [Health]

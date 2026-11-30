@@ -15,6 +15,8 @@ import (
 // Config controls the private SDK endpoint. Unsigned mode is explicitly restricted
 // to loopback for local development; it must not be used on a shared network.
 type Config struct {
+	EnrollmentIngressURL  string
+	EnrollmentEventKey    string
 	Enabled               bool
 	ListenAddress         string
 	IdentityKeys          []string
@@ -25,6 +27,8 @@ type Config struct {
 // LoadConfig reads the Restate endpoint settings without opening resources.
 func LoadConfig(reader env.Reader) (Config, error) {
 	var c Config
+	c.EnrollmentIngressURL = reader.Optional("RESTATE_ENROLLMENT_INGRESS_URL")
+	c.EnrollmentEventKey = reader.Optional("FLEET_ENROLLMENT_EVENT_KEY")
 	var err error
 	for _, item := range []struct {
 		key  string
@@ -63,6 +67,12 @@ func LoadConfig(reader env.Reader) (Config, error) {
 // Validate rejects unsafe activation before the application starts. The SDK
 // performs the final cryptographic key decoding during endpoint construction.
 func (c Config) Validate() error {
+	if (c.EnrollmentIngressURL == "") != (c.EnrollmentEventKey == "") {
+		return fmt.Errorf("enrollment publisher settings must be paired")
+	}
+	if c.EnrollmentEventKey != "" && (!c.Enabled || c.AllowUnsignedRequests || !regexp.MustCompile(`^[0-9a-fA-F]{64}$`).MatchString(c.EnrollmentEventKey)) {
+		return fmt.Errorf("enrollment publisher requires enabled Restate and a 32-byte hex key")
+	}
 	if !c.Enabled {
 		return nil
 	}

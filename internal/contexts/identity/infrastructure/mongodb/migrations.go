@@ -14,6 +14,8 @@ const (
 	migrationsCollectionName      = "identity_schema_migrations"
 	identityBaselineMigrationID   = "identity-installations-v1"
 	identityBaselineMigrationHash = "f83499150e04c4cbab315a6758942c8a3fb7497252101198c0ff25b17f789e43"
+	enrollmentOutboxMigrationID   = "identity-enrollment-outbox-v1"
+	enrollmentOutboxMigrationHash = "2d6d0cc6fca0605c1d40e8c063c1292cee61479a5eecf6b6e8e678e9e566218f"
 	enrollmentMigrationID         = "identity-enrollment-v1"
 	enrollmentMigrationHash       = "786c511bf053b86d2a4cba5e32ab77457fb2418c3adbf3dfa48fcfd3d5151b00"
 )
@@ -39,9 +41,12 @@ func Migrate(ctx context.Context, database *mongo.Database) error {
 	if err := applyMigration(ctx, database, identityBaselineMigrationID, identityBaselineMigrationHash, []string{collectionName}); err != nil {
 		return err
 	}
-	return applyMigration(ctx, database, enrollmentMigrationID, enrollmentMigrationHash, []string{
+	if err := applyMigration(ctx, database, enrollmentMigrationID, enrollmentMigrationHash, []string{
 		invitationsCollectionName, invitationEscrowName, attemptsCollectionName, gatesCollectionName, gateOperationsName,
-	})
+	}); err != nil {
+		return err
+	}
+	return applyMigration(ctx, database, enrollmentOutboxMigrationID, enrollmentOutboxMigrationHash, []string{enrollmentOutboxName})
 }
 
 // EnsureIndexes reconciles the indexes required by the identity verifier on
@@ -169,6 +174,8 @@ func knownMigrationChecksum(id string) (string, bool) {
 		return identityBaselineMigrationHash, true
 	case enrollmentMigrationID:
 		return enrollmentMigrationHash, true
+	case enrollmentOutboxMigrationID:
+		return enrollmentOutboxMigrationHash, true
 	default:
 		return "", false
 	}

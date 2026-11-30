@@ -51,7 +51,8 @@ func EnsureEnrollmentIndexes(ctx context.Context, database *mongo.Database) erro
 	if err := dropLegacyActorIdempotencyIndex(ctx, database.Collection(invitationsCollectionName)); err != nil {
 		return fmt.Errorf("remove legacy actor-scoped invitation idempotency index: %w", err)
 	}
-	return nil
+	_, err = database.Collection(enrollmentOutboxName).Indexes().CreateOne(ctx, mongo.IndexModel{Keys: bson.D{{Key: "available_at", Value: 1}, {Key: "_id", Value: 1}}, Options: options.Index().SetName("pending_delivery_1")})
+	return err
 }
 
 func dropLegacyActorIdempotencyIndex(ctx context.Context, collection *mongo.Collection) error {

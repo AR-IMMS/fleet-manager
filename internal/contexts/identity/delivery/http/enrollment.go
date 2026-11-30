@@ -57,6 +57,7 @@ func (h *EnrollmentRoutes) Mount(router chi.Router) {
 	router.Post("/internal/v1/nodes/{node_id}/enrollment-gate/close", h.core.closeGate)
 	router.Put("/internal/v1/nodes/{node_id}/enrollment-gate", h.core.completeGate)
 	router.Get("/internal/v1/enrollment/operations/{operation_id}", h.core.getStatus)
+	router.Get("/internal/v1/installations", h.core.listInstallations)
 	router.Get("/internal/v1/installations/{agent_id}", h.core.getInstallation)
 	router.Get("/internal/v1/nodes/{node_id}/active-installation", h.core.getActiveInstallation)
 	router.Post("/v1/enrollment/exchanges", h.agent.exchange)
