@@ -14,3 +14,4 @@ tmp
 *.crt
 *.p12
 *.pfx
+shared/infra/
