@@ -65,3 +65,42 @@ func TestEnrollmentPublisherAcknowledgement(t *testing.T) {
 		})
 	}
 }
+
+// A lost receipt must not change the immutable payload on redelivery.
+func TestEnrollmentPublisherLostReceiptRedelivery(t *testing.T) {
+	key := strings.Repeat("ab", 32)
+	event := domain.EnrollmentCompleted{EventID: "enrollment:invitation-1", EventType: "fleet.enrollment.completed", SchemaVersion: 1}
+	var first map[string]string
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var envelope map[string]string
+		if err := json.NewDecoder(r.Body).Decode(&envelope); err != nil {
+			t.Error(err)
+			return
+		}
+		calls++
+		if calls == 1 {
+			first = envelope
+			w.WriteHeader(503)
+			return
+		}
+		if first["payload"] != envelope["payload"] || first["signature"] != envelope["signature"] {
+			t.Error("redelivery changed event identity")
+		}
+		_, _ = w.Write([]byte(`{"accepted":true,"eventId":"enrollment:invitation-1","invocationId":"inv_example"}`))
+	}))
+	defer server.Close()
+	publisher, err := NewEnrollmentPublisher(server.URL, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := publisher.Publish(context.Background(), event); err == nil {
+		t.Fatal("missing receipt accepted")
+	}
+	if id, err := publisher.Publish(context.Background(), event); err != nil || id != "inv_example" {
+		t.Fatalf("redelivery: %q %v", id, err)
+	}
+	if calls != 2 {
+		t.Fatalf("calls = %d", calls)
+	}
+}
