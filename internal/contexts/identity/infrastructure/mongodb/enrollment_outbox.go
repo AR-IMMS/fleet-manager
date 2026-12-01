@@ -31,13 +31,16 @@ func (s *MongoEnrollmentStore) appendEnrollmentCompleted(ctx context.Context, in
 }
 
 // MongoEnrollmentOutbox provides a leased, at-least-once delivery queue.
-type MongoEnrollmentOutbox struct{ collection *mongo.Collection }
+type MongoEnrollmentOutbox struct {
+	collection   *mongo.Collection
+	databaseName string
+}
 
 var _ port.EnrollmentOutbox = (*MongoEnrollmentOutbox)(nil)
 
 // NewMongoEnrollmentOutbox uses the same database as enrollment transactions.
 func NewMongoEnrollmentOutbox(database *mongo.Database) *MongoEnrollmentOutbox {
-	return &MongoEnrollmentOutbox{collection: database.Collection(enrollmentOutboxName)}
+	return &MongoEnrollmentOutbox{collection: database.Collection(enrollmentOutboxName), databaseName: database.Name()}
 }
 
 // Claim atomically leases one due event. A crashed worker's lease expires.
@@ -53,11 +56,17 @@ func (s *MongoEnrollmentOutbox) Claim(ctx context.Context, now time.Time, lease 
 	if err != nil {
 		return nil, errEnrollmentStoreUnavailable
 	}
+	if err := durabilityOutboxFault(ctx, s.databaseName, record.Event.EventID, "after-claim"); err != nil {
+		return nil, err
+	}
 	return &record.Event, nil
 }
 
 // MarkDelivered records durable acceptance, not Core business completion.
 func (s *MongoEnrollmentOutbox) MarkDelivered(ctx context.Context, id, owner, invocationID string, now time.Time) error {
+	if err := durabilityOutboxFault(ctx, s.databaseName, id, "before-ack"); err != nil {
+		return err
+	}
 	result, err := s.collection.UpdateOne(ctx, bson.M{"_id": id, "owner": owner, "delivered_at": bson.M{"$exists": false}}, bson.M{"$set": bson.M{"delivered_at": now, "invocation_id": invocationID}, "$unset": bson.M{"owner": ""}})
 	if err != nil || result.MatchedCount != 1 {
 		return errEnrollmentStoreUnavailable
