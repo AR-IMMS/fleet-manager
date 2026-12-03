@@ -126,7 +126,7 @@ func TestLoadConfig_ValidationRules(t *testing.T) {
 			name: "enrollment requires TLS and Core client CA",
 			env: map[string]string{
 				"FLEET_ENROLLMENT_ENABLED":        "true",
-				"FLEET_ENROLLMENT_ENCRYPTION_KEY": "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY",
+				"FLEET_ENROLLMENT_ENCRYPTION_KEY": "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY", // gitleaks:allow - synthetic test fixture
 				"FLEET_ENROLLMENT_CORE_CLIENT_CN": "fleet-core",
 				"FLEET_ENROLLMENT_OPAMP_ENDPOINT": "wss://fleet.example.test/v1/opamp",
 			},
@@ -136,7 +136,7 @@ func TestLoadConfig_ValidationRules(t *testing.T) {
 			name: "enrollment requires the secure OpAMP listener",
 			env: map[string]string{
 				"FLEET_ENROLLMENT_ENABLED":        "true",
-				"FLEET_ENROLLMENT_ENCRYPTION_KEY": "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY",
+				"FLEET_ENROLLMENT_ENCRYPTION_KEY": "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY", // gitleaks:allow - synthetic test fixture
 				"FLEET_ENROLLMENT_CORE_CLIENT_CN": "fleet-core",
 				"FLEET_ENROLLMENT_OPAMP_ENDPOINT": "wss://fleet.example.test/v1/opamp",
 				"FLEET_HTTP_TLS_CERT_FILE":        "http.crt",
