@@ -1,22 +1,24 @@
 # syntax=docker/dockerfile:1.7
 
-FROM golang:1.25.5-alpine3.22 AS build
+FROM golang:1.26.11-alpine3.23 AS build
 
 WORKDIR /src
 
 COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 
-COPY . .
+COPY cmd/ ./cmd/
+COPY internal/ ./internal/
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     mkdir -p /out \
     && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" \
-      -o /out/fleet-manager ./cmd/fleet-manager
+    -o /out/fleet-manager ./cmd/fleet-manager
 
 FROM alpine:3.22
 
-RUN apk add --no-cache ca-certificates \
+RUN apk upgrade --no-cache \
+    && apk add --no-cache ca-certificates \
     && addgroup -S -g 65532 app \
     && adduser -S -D -H -u 65532 -G app app
 
