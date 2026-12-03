@@ -1,6 +1,6 @@
 # AI Agent Guide — AR-IMMS Fleet Management Server
 
-This repository is the separate Go **Fleet Management Server**. Its target scope includes fleet registration and credentials, desired Collector configuration, durable revisions/publications, authenticated OpAMP sessions, observations, and fleet execution audit. The current code is only a bootstrap slice; read code before claiming any target capability exists.
+This repository is the separate Go **Fleet Management Server**. Its target scope includes fleet registration and credentials, desired Collector configuration, durable revisions/publications, authenticated OpAMP sessions, observations, and fleet execution audit. The current baseline includes enrollment and authenticated identity/session behavior. Remote configuration and observations are deferred; read code and test evidence before claiming any target capability exists.
 
 ## Source of truth
 
@@ -27,3 +27,9 @@ If older shared pages disagree with C01–C04 or the accepted Fleet overview, us
 - Keep Core and Fleet persistence separate. Do not implement Supervisor behavior or a second native-mode Collector owner.
 - Implement only reviewed contract details. Record unresolved wire/security decisions in the shared contract proposal and seek owner review before coupling code to them.
 - Make small, tested changes with failure paths and update relevant documentation.
+
+## Release guardrails
+
+- Preserve Windows/Linux tests, real Supervisor and MongoDB integration, and the aggregate `quality-gate`. Never bypass vulnerability findings or required checks.
+- Publish only the tested image from reviewed `dev`/`main` commits; Infra owns deployment, secrets and release manifests.
+- Keep shared submodules unchanged for Fleet-only release work. Follow the [CI/CD hardening plan](docs/local/plans/fleet-ci-cd-hardening.md).

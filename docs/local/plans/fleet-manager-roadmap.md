@@ -1,6 +1,6 @@
 # Fleet Manager — Implementation Roadmap
 
-Updated: 2026-11-23
+Updated: 2026-12-03 (CI/CD evidence and scope freeze)
 Status: IN PROGRESS — roadmap reflects source and test evidence checked on this date; checkpoint status is not a production-readiness claim.
 
 ## Purpose and scope
@@ -26,6 +26,14 @@ The Agent-side baseline was verified at telemetry-agent commit `1a7c15046bbf241f
 
 This proves tested Agent behavior with a fixture and real pinned Supervisor/Collector, not production Fleet/Core interoperability. Fleet checkpoint notes below distinguish implemented code from local and hosted evidence.
 
+### Release engineering baseline (2026-12-03)
+
+Fleet `dev` at `6dae2ae975df3a95060362e8dc22f8f2f93d133b` passed hosted [Go quality](https://github.com/AR-IMMS/fleet-manager/actions/runs/46623808774) and [Supervisor identity acceptance](https://github.com/AR-IMMS/fleet-manager/actions/runs/46623808808). The Mongo job uses a replica set, not standalone MongoDB. These results establish the existing CI baseline, not image security or GHCR release acceptance.
+
+Enrollment/identity/session work is frozen for release engineering. Configuration publication and observation ingestion remain deferred. The local Windows D03 system acceptance was previously reported as passing; clean published artifact regression and remote deployment remain open. Historical UAT notes below describe their original test environments and are not current limitations unless reproduced.
+
+Track new release engineering gates in [Fleet CI/CD hardening](fleet-ci-cd-hardening.md). Business checkpoint acceptance is not changed by this patch.
+
 ## Checkpoint summary
 
 | ID | Checkpoint | Dependency | Status |
@@ -50,7 +58,7 @@ This proves tested Agent behavior with a fixture and real pinned Supervisor/Coll
 
 Acceptance: service starts with valid settings, rejects invalid settings, reports dependency readiness correctly and shuts down without leaking listeners/workers. Persistence is confined to the Fleet database. Transaction-dependent behavior is tested against a supported MongoDB topology.
 
-**Current acceptance note (2026-11-22):** `cmd/fleet-manager` delegates to `Application.Run`. Startup opens Mongo, applies immutable `identity-installations-v1`, reconciles required indexes independently on every startup, then constructs the verifier and listeners. Migration checksum drift, unknown migration history, duplicate legacy values, and incompatible index definitions fail startup without deleting identity records. The local race-enabled Mongo integration suite passed for concurrent baseline starts, index recreation/options, conflict and duplicate-data failure, and binding/revocation behavior. The full local pinned-Supervisor plus Mongo integration suite passed for retained-state UID continuity, fresh-state conflict, application startup/readiness/authentication/UID binding/shutdown, listener-bind cleanup, and index-conflict startup failure. CI's workflow uses MongoDB 8.0 standalone; the updated hosted workflow has not run for this change. The minimum supported MongoDB version and production HA/backup/failover topology remain OPEN, so FM-01 remains IN PROGRESS. OpAMP remains disabled by default while credential provisioning/revocation authorization and C01/C04 security decisions remain open.
+**Current acceptance note (2026-11-22):** `cmd/fleet-manager` delegates to `Application.Run`. Startup opens Mongo, applies immutable `identity-installations-v1`, reconciles required indexes independently on every startup, then constructs the verifier and listeners. Migration checksum drift, unknown migration history, duplicate legacy values, and incompatible index definitions fail startup without deleting identity records. The local race-enabled Mongo integration suite passed for concurrent baseline starts, index recreation/options, conflict and duplicate-data failure, and binding/revocation behavior. The full local pinned-Supervisor plus Mongo integration suite passed for retained-state UID continuity, fresh-state conflict, application startup/readiness/authentication/UID binding/shutdown, listener-bind cleanup, and index-conflict startup failure. At the time of this historical note, CI used MongoDB 8.0 standalone; see the later replica-set CI evidence below. The minimum supported MongoDB version and production HA/backup/failover topology remain OPEN, so FM-01 remains IN PROGRESS. OpAMP remains disabled by default while credential provisioning/revocation authorization and C01/C04 security decisions remain open.
 
 ### Registration follow-up evidence (2026-11-23)
 

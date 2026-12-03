@@ -53,7 +53,7 @@ func TestAgentExchangeReturnsCredentialOnSuccessAndRedactsValidationError(t *tes
 	}
 	router := newEnrollmentRouter(handler)
 
-	request := httptest.NewRequest(http.MethodPost, "/v1/enrollment/exchanges", strings.NewReader(`{"enrollment_attempt_id":"attempt-1","agent_id":"agent-1","invitation_token":"invitation-secret-012345678901234567890123","recovery_proof":"recovery-secret-01234567890123456789012345"}`))
+	request := httptest.NewRequest(http.MethodPost, "/v1/enrollment/exchanges", strings.NewReader(`{"enrollment_attempt_id":"attempt-1","agent_id":"agent-1","invitation_token":"invitation-secret-012345678901234567890123","recovery_proof":"recovery-secret-01234567890123456789012345"}`)) // gitleaks:allow - synthetic test fixture
 	response := httptest.NewRecorder()
 	router.ServeHTTP(response, request)
 	if response.Code != http.StatusCreated {
@@ -97,7 +97,7 @@ func TestExpiredInvitationExchangeReturnsGoneProblem(t *testing.T) {
 	if err != nil {
 		t.Fatal("create handler", err)
 	}
-	request := httptest.NewRequest(http.MethodPost, "/v1/enrollment/exchanges", strings.NewReader(`{"enrollment_attempt_id":"attempt-expired","agent_id":"agent-1","invitation_token":"invitation-secret-012345678901234567890123","recovery_proof":"recovery-proof-012345678901234567890123456789"}`))
+	request := httptest.NewRequest(http.MethodPost, "/v1/enrollment/exchanges", strings.NewReader(`{"enrollment_attempt_id":"attempt-expired","agent_id":"agent-1","invitation_token":"invitation-secret-012345678901234567890123","recovery_proof":"recovery-proof-012345678901234567890123456789"}`)) // gitleaks:allow - synthetic test fixture
 	response := httptest.NewRecorder()
 	newEnrollmentRouter(handler).ServeHTTP(response, request)
 	if response.Code != http.StatusGone {
@@ -145,7 +145,7 @@ func TestCoreInvitationUsesVerifiedClientCertificateAndAuditActorHeader(t *testi
 	router := newEnrollmentRouter(handler)
 	request := httptest.NewRequest(http.MethodPost, "/internal/v1/enrollment/invitations", strings.NewReader(`{"schema_version":1,"operation_id":"op-2","node_id":"node-2","requested_ttl_seconds":1800}`))
 	request.Header.Set("X-ARIMMS-Operation-Id", "op-2")
-	request.Header.Set("Idempotency-Key", "idempotency-key-0002")
+	request.Header.Set("Idempotency-Key", "idempotency-key-0002") // gitleaks:allow - synthetic test fixture
 	request.Header.Set("X-ARIMMS-Actor-Id", "human-actor-2")
 	certificate := &x509.Certificate{Subject: pkix.Name{CommonName: "fleet-core"}}
 	request.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{certificate}, VerifiedChains: [][]*x509.Certificate{{certificate}}}
@@ -168,7 +168,7 @@ func TestCreateInvitationRequiresMatchingOperationAndIdempotencyHeaders(t *testi
 	certificate := &x509.Certificate{Subject: pkix.Name{CommonName: "fleet-core"}}
 	request.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{certificate}, VerifiedChains: [][]*x509.Certificate{{certificate}}}
 	request.Header.Set("X-ARIMMS-Operation-Id", "different-operation")
-	request.Header.Set("Idempotency-Key", "idempotency-key-1234")
+	request.Header.Set("Idempotency-Key", "idempotency-key-1234") // gitleaks:allow - synthetic test fixture
 	request.Header.Set("X-ARIMMS-Actor-Id", "human-actor")
 	response := httptest.NewRecorder()
 	router.ServeHTTP(response, request)
@@ -273,7 +273,7 @@ func TestEnrollmentResponsesMatchWireContractAndRedactSecrets(t *testing.T) {
 		t.Fatal("exact pending invitation replay must return the original token")
 	}
 
-	request = httptest.NewRequest(http.MethodPost, "/v1/enrollment/exchanges", strings.NewReader(`{"enrollment_attempt_id":"attempt-contract","agent_id":"agent-contract","invitation_token":"invitation-secret-012345678901234567890123","recovery_proof":"recovery-secret-01234567890123456789012345"}`))
+	request = httptest.NewRequest(http.MethodPost, "/v1/enrollment/exchanges", strings.NewReader(`{"enrollment_attempt_id":"attempt-contract","agent_id":"agent-contract","invitation_token":"invitation-secret-012345678901234567890123","recovery_proof":"recovery-secret-01234567890123456789012345"}`)) // gitleaks:allow - synthetic test fixture
 	response = httptest.NewRecorder()
 	router.ServeHTTP(response, request)
 	if response.Code != http.StatusCreated || response.Header().Get("Cache-Control") != "no-store" || response.Header().Get(httpapi.RequestIDHeader) == "" {

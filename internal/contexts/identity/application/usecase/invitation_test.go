@@ -20,7 +20,7 @@ func TestCreateInvitationReplaysSecretForIdenticalOperation(t *testing.T) {
 	command := CreateInvitationCommand{
 		OperationID:     "operation-1",
 		CorePrincipalID: "fleet-core-service",
-		IdempotencyKey:  "idempotency-1",
+		IdempotencyKey:  "idempotency-1", // gitleaks:allow - synthetic test fixture
 		ActorID:         "core-user-1",
 		NodeID:          "node-1",
 		RequestedTTL:    5 * time.Minute,
@@ -56,7 +56,7 @@ func TestCreateInvitationRejectsChangedRequestForSameOperation(t *testing.T) {
 		Entropy:   bytes.NewReader(bytes.Repeat([]byte{0x33}, 256)), Now: time.Now,
 	}
 	command := CreateInvitationCommand{
-		OperationID: "operation-2", CorePrincipalID: "fleet-core-service", IdempotencyKey: "idempotency-2",
+		OperationID: "operation-2", CorePrincipalID: "fleet-core-service", IdempotencyKey: "idempotency-2", // gitleaks:allow - synthetic test fixture
 		ActorID: "core-user-1", NodeID: "node-1", RequestedTTL: 5 * time.Minute,
 	}
 	if _, err := createUseCase.Execute(context.Background(), command); err != nil {

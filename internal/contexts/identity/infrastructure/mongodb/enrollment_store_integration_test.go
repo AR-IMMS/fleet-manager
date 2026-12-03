@@ -132,7 +132,7 @@ func TestEnrollmentExchangeRecoveryAndGateSerialization(t *testing.T) {
 	}
 	useCases := newTestEnrollmentUseCases(store, nil, usecase.EnrollmentLifetimes{DefaultInviteTTL: 10 * time.Minute, MaximumInviteTTL: time.Hour, RecoveryTTL: 24 * time.Hour}, "wss://fleet.example.test/v1/opamp")
 	invitation, err := useCases.Create.Execute(ctx, usecase.CreateInvitationCommand{
-		OperationID: "operation-enrollment-1", CorePrincipalID: "core-service", IdempotencyKey: "idempotency-enrollment-1",
+		OperationID: "operation-enrollment-1", CorePrincipalID: "core-service", IdempotencyKey: "idempotency-enrollment-1", // gitleaks:allow - synthetic test fixture
 		ActorID: "core-service", NodeID: "node-enrollment-1",
 	})
 	if err != nil {

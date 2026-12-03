@@ -276,7 +276,7 @@ func TestEnrollmentCancellationAndAgentCredentialRevocation(t *testing.T) {
 	if err := store.credentials.StoreActiveCredential(ctx, "agent-revoke", "credential-revoke", "token-revoke-012345678901234567890123456789"); err != nil {
 		t.Fatal(err)
 	}
-	otlpToken := "otlp-revoke-012345678901234567890123456789"
+	otlpToken := "otlp-revoke-012345678901234567890123456789" // gitleaks:allow - synthetic test fixture
 	if err := store.credentials.storeScopedCredentialForNode(ctx, "agent-revoke", "", "otlp-credential-revoke", otlpToken, "otlp.write"); err != nil {
 		t.Fatal(err)
 	}

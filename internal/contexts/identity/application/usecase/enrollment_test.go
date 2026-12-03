@@ -32,7 +32,7 @@ func TestExchangeReplayAndRecoveryReturnSameCredential(t *testing.T) {
 	command := ExchangeInvitationCommand{
 		AttemptID:       "attempt-1",
 		AgentID:         "agent-1",
-		InvitationToken: "invitation-secret-012345678901234567890123",
+		InvitationToken: "invitation-secret-012345678901234567890123", // gitleaks:allow - synthetic test fixture
 		RecoveryProof:   "recovery-secret-01234567890123456789012345",
 	}
 
@@ -90,7 +90,7 @@ func TestExchangeRejectsDifferentRecoveryProofForExistingAttempt(t *testing.T) {
 	}
 	command := ExchangeInvitationCommand{
 		AttemptID: "attempt-2", AgentID: "agent-2",
-		InvitationToken: "invitation-secret-012345678901234567890123",
+		InvitationToken: "invitation-secret-012345678901234567890123", // gitleaks:allow - synthetic test fixture
 		RecoveryProof:   "recovery-secret-01234567890123456789012345",
 	}
 	if _, err := exchangeUseCase.Execute(context.Background(), command); err != nil {
