@@ -1,0 +1,53 @@
+name: Build
+
+on:
+  workflow_call:
+    inputs:
+      publish:
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Build production image
+        run: docker build --pull --tag "fleet-ci:${GITHUB_SHA}" .
+      - name: Verify image user, entrypoint and binary
+        run: |
+          set -euo pipefail
+          image="fleet-ci:${GITHUB_SHA}"
+          test "$(docker image inspect --format '{{.Config.User}}' "$image")" = '65532:65532'
+          test "$(docker image inspect --format '{{json .Config.Entrypoint}}' "$image")" = '["/usr/local/bin/fleet-manager"]'
+          container=$(docker create "$image")
+          trap 'docker rm -f "$container" >/dev/null' EXIT
+          docker cp "$container:/usr/local/bin/fleet-manager" "$RUNNER_TEMP/fleet-manager"
+          test -s "$RUNNER_TEMP/fleet-manager"
+          go version -m "$RUNNER_TEMP/fleet-manager"
+      - name: Scan production image for HIGH and CRITICAL CVEs
+        run: |
+          docker save "fleet-ci:${GITHUB_SHA}" -o "$RUNNER_TEMP/fleet-image.tar"
+          docker run --rm -v "$RUNNER_TEMP/fleet-image.tar:/image.tar:ro" \
+            ghcr.io/aquasecurity/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c \
+            image --input /image.tar --scanners vuln --severity HIGH,CRITICAL --exit-code 1
+      - name: Export tested image
+        if: ${{ inputs.publish }}
+        run: gzip -c "$RUNNER_TEMP/fleet-image.tar" > fleet-image.tar.gz
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.publish }}
+        with:
+          name: fleet-image
+          path: fleet-image.tar.gz
+          retention-days: 1

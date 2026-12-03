@@ -1,0 +1,54 @@
+name: Release Fleet image
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fleet-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate-ref:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Allow reviewed release branches only
+        run: |
+          case "$GITHUB_REF" in
+            refs/heads/dev|refs/heads/main) ;;
+            *) echo 'Release requires dev or main' >&2; exit 1 ;;
+          esac
+  quality:
+    needs: validate-ref
+    uses: ./.github/workflows/ci.yml
+    with:
+      publish: true
+  publish:
+    needs: quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: fleet-image
+          path: artifacts
+      - name: Load tested image
+        run: gzip -dc artifacts/fleet-image.tar.gz | docker load
+      - name: Authenticate GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Publish and record immutable digest
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:sha-${GITHUB_SHA}"
+          docker tag "fleet-ci:${GITHUB_SHA}" "$image"
+          docker push "$image"
+          digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")
+          [[ "$digest" == "ghcr.io/${GITHUB_REPOSITORY,,}@sha256:"* ]]
+          printf "### Fleet release\n\n%s\n\n%s\n" "$image" "$digest" >> "$GITHUB_STEP_SUMMARY"
