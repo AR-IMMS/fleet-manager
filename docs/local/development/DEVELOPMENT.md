@@ -53,6 +53,8 @@ go test -race ./...
 go build ./...
 ```
 
+Run `make ci` for local checks (PowerShell 7, Docker, Go and golangci-lint required). Run `make test-integration` separately against a disposable local database. `make scan-image` builds and scans the production image. Hosted Supervisor acceptance remains mandatory; local checks do not replace it. The local audit uses the host build configuration; hosted audit uses Linux with CGO disabled.
+
 ## Local Git checks
 
 Install the repository hooks after installing Lefthook 2.2.2 and golangci-lint 2.15.0:
@@ -70,7 +72,7 @@ golangci-lint run ./...
 - Bind to `127.0.0.1` for unauthenticated development experiments only.
 - Never expose a demo `Accept: true` connection callback publicly.
 - Record in docs whether an endpoint is HTTP/WebSocket, whether TLS is enabled, and how the dev identity verifier works.
-- The current repository has no running Fleet server. Do not present bootstrap callback tests as enrollment, durable publication or production interoperability evidence.
+- Fleet has a configurable HTTP and authenticated OpAMP runtime. Do not present isolated callback tests as durable publication or production interoperability evidence.
 
 ## Debug checklist
 

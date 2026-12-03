@@ -1,6 +1,6 @@
 # AR-IMMS Fleet Management Server
 
-Go service for AR-IMMS fleet management. The accepted target architecture gives Fleet authority over installation registration and credentials, desired Collector configuration, revisions and publications, authenticated OpAMP sessions, observed outcomes, and fleet execution audit. **This repository currently contains a bootstrap slice, not that completed service.**
+Go service for AR-IMMS fleet management. The accepted target architecture gives Fleet authority over installation registration and credentials, desired Collector configuration, revisions and publications, authenticated OpAMP sessions, observed outcomes, and fleet execution audit. **The enrollment and authenticated identity/session baseline is implemented; remote configuration and observations remain deferred. Production acceptance is tracked separately.**
 
 ## System boundary
 
@@ -16,7 +16,7 @@ Fleet receives authorized management requests from Core, Agent enrollment and ob
 
 ## Current implementation
 
-The code provides runtime configuration and lifecycle wiring, a health/readiness listener, MongoDB connectivity, identity verification, an OpAMP callback/server adapter, and opt-in invitation/enrollment HTTP routes. The API is still a bootstrap slice; configuration publication, observation ingestion, and full production interoperability remain incomplete. Enrollment routes are disabled by default and their cross-repository wire details remain provisional. See the [implementation roadmap](docs/shared/integration/fleet-management/implementation-roadmap.md) for target checkpoints and decision gates.
+The code provides runtime configuration and lifecycle wiring, a health/readiness listener, MongoDB connectivity, identity verification, an OpAMP callback/server adapter, and opt-in invitation/enrollment HTTP routes. Configuration publication, observation ingestion, and full production interoperability remain incomplete. Enrollment routes are disabled by default and their cross-repository wire details remain provisional. See the [implementation roadmap](docs/shared/integration/fleet-management/implementation-roadmap.md) for target checkpoints and decision gates.
 
 ## API documentation for local UAT
 
@@ -45,7 +45,7 @@ human-authorized invitation and Core binding synchronization endpoints.
 
 ## Repository structure
 
-The [OpAMP server design](docs/local/architecture/opamp-server.md) describes the tested WS/WSS listener component and callback adapter. Runtime activation awaits a production identity verifier; `Application.Run` continues to serve HTTP health routes only.
+The [OpAMP server design](docs/local/architecture/opamp-server.md) describes the tested WS/WSS listener component and callback adapter. Runtime activation is configuration-gated; hosted Supervisor/Mongo tests exercise authenticated OpAMP startup, UID binding and shutdown.
 
 | Path | Responsibility |
 |---|---|
@@ -63,7 +63,7 @@ Domain and application dependencies point inward. Contexts remain isolated and c
 2. [Local system overview](docs/local/architecture/system-overview.md) and [flows](docs/local/architecture/flows.md) — this repository's interpretation and implementation status.
 3. [Clean architecture](docs/local/architecture/clean-architecture.md), [development guide](docs/local/development/DEVELOPMENT.md), [coding policy](docs/local/development/CODING_POLICY.md), and [quality gates](docs/local/development/QUALITY_GATES.md).
 
-## Verify the bootstrap slice
+## Verify the baseline
 
 ```bash
 lefthook install
@@ -75,6 +75,10 @@ go mod tidy -diff
 ```
 
 The official [OpAMP specification](https://opentelemetry.io/docs/specs/opamp/) governs protocol semantics. The shared C01–C04 contracts govern accepted AR-IMMS ownership; their proposed wire examples are not approved endpoints.
+
+## CI and release
+
+Run `make ci` for local checks (PowerShell 7 and Docker required), `make test-integration` for local integration, and `make scan-image` for production image scanning. The hosted aggregate `quality-gate` includes Windows/Linux tests and pinned Supervisor/Mongo acceptance. Release publishes the same tested image to GHCR, with its digest recorded for Infra. See [quality gates](docs/local/development/QUALITY_GATES.md) and [release hardening plan](docs/local/plans/fleet-ci-cd-hardening.md).
 
 ## Local Docker Compose
 
