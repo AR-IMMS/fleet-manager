@@ -46,9 +46,25 @@ jobs:
       - name: Publish and record immutable digest
         run: |
           set -euo pipefail
-          image="ghcr.io/${GITHUB_REPOSITORY,,}:sha-${GITHUB_SHA}"
+
+          repository="ghcr.io/${GITHUB_REPOSITORY,,}"
+          image="${repository}:sha-${GITHUB_SHA}"
+
           docker tag "fleet-ci:${GITHUB_SHA}" "$image"
           docker push "$image"
-          digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")
-          [[ "$digest" == "ghcr.io/${GITHUB_REPOSITORY,,}@sha256:"* ]]
-          printf "### Fleet release\n\n%s\n\n%s\n" "$image" "$digest" >> "$GITHUB_STEP_SUMMARY"
+
+          digest=$(docker buildx imagetools inspect \
+            "$image" --format '{{json .Manifest}}' \
+            | jq -er '.digest')
+
+          if [[ ! "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            echo "::error::Invalid registry manifest digest"
+            exit 1
+          fi
+
+          immutable="${repository}@${digest}"
+
+          printf "### Fleet release\n\n%s\n\n%s\n" \
+            "$image" "$immutable" >> "$GITHUB_STEP_SUMMARY"
+
+          echo "Published: $immutable"
