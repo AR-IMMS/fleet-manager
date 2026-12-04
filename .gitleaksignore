@@ -1,0 +1,24 @@
+# Reviewed historical false positives from the initial full-history release scan.
+# Only exact commit:path:rule:line fingerprints; no rule or path exclusions.
+# All findings are synthetic test fixtures, non-secret idempotency keys,
+# or the empty encryption-key assignment in .env.example.
+23527dd8af9a5eb1ac40ed3d7692d292a8236efd:internal/contexts/identity/infrastructure/mongodb/enrollment_store_integration_test.go:generic-api-key:109
+5ae175741721de984cf54243e8fdfa7a948e4a0b:internal/contexts/identity/application/enrollment_test.go:generic-api-key:132
+5ae175741721de984cf54243e8fdfa7a948e4a0b:internal/contexts/identity/application/enrollment_test.go:generic-api-key:25
+5ae175741721de984cf54243e8fdfa7a948e4a0b:internal/contexts/identity/application/enrollment_test.go:generic-api-key:61
+5ae175741721de984cf54243e8fdfa7a948e4a0b:internal/contexts/identity/application/enrollment_test.go:generic-api-key:90
+5ae175741721de984cf54243e8fdfa7a948e4a0b:internal/contexts/identity/delivery/http/enrollment_test.go:generic-api-key:50
+5ae175741721de984cf54243e8fdfa7a948e4a0b:internal/contexts/identity/infrastructure/mongodb/enrollment_store_integration_test.go:generic-api-key:38
+6a417851163ba1458d06e6d622a82907164a90f3:internal/contexts/identity/application/enrollment_test.go:generic-api-key:26
+6a417851163ba1458d06e6d622a82907164a90f3:internal/contexts/identity/application/enrollment_test.go:generic-api-key:65
+6a417851163ba1458d06e6d622a82907164a90f3:internal/contexts/identity/infrastructure/mongodb/enrollment_store_integration_test.go:generic-api-key:40
+79cc2683a014623e22546811ac510c64676200a3:internal/contexts/identity/delivery/http/enrollment_test.go:generic-api-key:104
+79cc2683a014623e22546811ac510c64676200a3:internal/contexts/identity/delivery/http/enrollment_test.go:generic-api-key:152
+79cc2683a014623e22546811ac510c64676200a3:internal/contexts/identity/delivery/http/enrollment_test.go:generic-api-key:175
+79cc2683a014623e22546811ac510c64676200a3:internal/contexts/identity/delivery/http/enrollment_test.go:generic-api-key:280
+89577e638ad121aa08631ab3f1a1f1897eb73b1e:internal/app/config_test.go:generic-api-key:129
+89577e638ad121aa08631ab3f1a1f1897eb73b1e:internal/app/config_test.go:generic-api-key:139
+e3ebb2a4eb91806f2452ec5671a35cb09687f008:.env.example:generic-api-key:21
+ef55ddba770732775c39e3f75ad8221fc8b142b0:internal/contexts/identity/application/usecase/invitation_test.go:generic-api-key:23
+ef55ddba770732775c39e3f75ad8221fc8b142b0:internal/contexts/identity/application/usecase/invitation_test.go:generic-api-key:59
+ef55ddba770732775c39e3f75ad8221fc8b142b0:internal/contexts/identity/infrastructure/mongodb/enrollment_lifecycle_integration_test.go:generic-api-key:279
