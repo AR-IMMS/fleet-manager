@@ -7,7 +7,7 @@ Updated: 2026-12-07 after `fleet-manager` G01.1 implementation and local/MongoDB
 | Business Analysis | 8/8 capabilities reported in prior plan | Product docs |
 | G01 planning | Draft ready (F04 clean-break aligned) | Parent `GOAL.md` / `PLAN.md` |
 | G01.1 Agent Identity | Fleet implementation complete; Core follow-up & remote CI pending | `goal-01-fleet-foundation/g01.1-agent-identity/` (`DESIGN.md` frozen for F01–F04) |
-| G01.2 Enrollment & Credential Lifecycle | P2 complete (Lifecycle, Restate v2, Event v2) | P1 & P2 committed on `feat/fleet-implement`; P3 targeted re-enrollment integration next |
+| G01.2 Enrollment & Credential Lifecycle | P3 complete (Targeted re-enrollment integration) | P1–P3 committed on `feat/fleet-implement`; P4 REST cutover & cleanup next |
 | G01.3 Session Management | Pending | — |
 | G01.4 Observation Management | Pending | — |
 | G01.5 Capability Resolution | Pending | — |
@@ -15,7 +15,7 @@ Updated: 2026-12-07 after `fleet-manager` G01.1 implementation and local/MongoDB
 | G01.7 Security & Regression | Pending | — |
 | G01.8 Release Verification | Pending | — |
 | Custom OTel Distribution | Planned, parallel | Parity verification |
-| Core Backend Follow-up | Required for cross-repo AC07 E2E | Add optional `target_agent_id` in `POST /fleet/invitations`, `RequestFleetInvitationUseCase`, and `FleetInvitationHttpAdapter` (`core-backend` baseline `824d8caf`) |
+| Core Backend Follow-up | Targeted invitation implemented on `feat/fleet-implement`; cross-repo AC07 E2E in P5 | Added optional canonical lowercase UUID `target_agent_id` in `api/v1/agent-enrollment.yaml`, `FleetInvitationController`, `RequestFleetInvitationUseCase` (+ `replayPendingCreate` & fingerprint), `MongoFleetEnrollmentOperationStore`, and `FleetInvitationGrpcAdapter` |
 
 ## G01.1 planning / acceptance
 
@@ -77,3 +77,6 @@ Baseline shared contract revision across `fleet-manager`, `core-backend`, and `t
 - **P2 — Lifecycle Alignment (PASS, local unit + MongoDB replica-set + cross-transport integration):**
   - `fleet-manager`: propagated immutable UUIDv4 `EnrollmentID` across `EnrollmentResult`, `EnrollmentStatusSummary`, `EnrollmentInstallation`, gRPC responses, gate snapshots (`snapshotGate`), and outbox `schema_version: 2` events (`data.fleet_binding_id = enrollment_id`, keeping HMAC prefix `fleet-enrollment-v1:`); removed credential joins on reads; updated `RevokeEnrollment` & `UnlinkInstallation` to resolve and fence directly by UUIDv4 `enrollment_id`; upgraded Restate `FleetIdentityLifecycle` handlers to `schema_version: 2` (rejecting v1, validating UUID/UUIDv4 and JS-safe fence versions); added `tests/integration/cross_transport_lifecycle_test.go`. Verified with `go test -race -count=1 ./...`, MongoDB replica-set `-race -tags=integration` (including `./tests/integration/...`), and `golangci-lint v2.15.0` (0 issues).
   - `core-backend`: upgraded `FleetIdentityLifecycle` workflow requests, `assertCloseResponse` UUID/UUIDv4 checks, `EnrollmentCompletedEvent`, and `decodeEnrollmentEvent` to `schema_version: 2` (rejecting v1 while preserving `fleet-enrollment-v1:` MAC); enforced canonical UUID/UUIDv4 validation in Fleet gRPC adapters (`typecheck`, `lint`, `format:check`, `jest src/modules/agent-management` 22 suites / 158 tests PASS).
+- **P3 — Targeted Enrollment Integration (PASS, local unit + MongoDB/gRPC integration):**
+  - `core-backend`: added optional canonical lowercase UUID `target_agent_id` across `api/v1/agent-enrollment.yaml`, `FleetInvitationController` (`nodeParamsSchema` rejects empty/whitespace/uppercase/malformed UUID with 400), `RequestFleetInvitationUseCase` (persists `targetAgentId` in `operations.begin` before Fleet create, differentiates ordinary vs targeted idempotency fingerprints, and reuses `targetAgentId` in `replayPendingCreate`), `MongoFleetEnrollmentOperationStore`, and `FleetInvitationGrpcAdapter` (`typecheck`, `lint`, `format:check`, `jest src/modules/agent-management` 22 suites / 161 tests PASS).
+  - `fleet-manager`: verified ordinary invite reuse rejection, cross-Node targeted `CreateInvitation` `FailedPrecondition` rejection, wrong-agent rejection, lost-response targeted gRPC replay, targeted re-enrollment, and invalid recovery proof rejection in `tests/integration/cross_transport_lifecycle_test.go` (`go test -race -count=1 ./...`, `-race -tags=integration`, `golangci-lint v2.15.0` 0 issues).

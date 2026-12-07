@@ -23,7 +23,9 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/status"
 )
 
 func createCrossTransportDatabase(t *testing.T, ctx context.Context) *driver.Database {
@@ -211,6 +213,34 @@ func TestCrossTransportGateReplayAndEnrollmentIDConsistency(t *testing.T) {
 		t.Fatalf("complete inverse close: %v", err)
 	}
 
+	// 4b. Ordinary invite cannot reuse existing agentID; cross-Node targeted invite conflicts; wrong target & wrong proof fail.
+	ordinaryAfterUnlink, err := client.CreateInvitation(ctx, &fleetv1.CreateInvitationRequest{
+		OperationId:    "op-ord-reuse",
+		NodeId:         nodeID,
+		ActorId:        "core-admin",
+		IdempotencyKey: "idem-ord-reuse-1234",
+	})
+	if err != nil {
+		t.Fatalf("gRPC ordinary invite: %v", err)
+	}
+	if _, err := exchangeUC.Execute(ctx, usecase.ExchangeInvitationCommand{
+		AttemptID: "attempt-ord-reuse", AgentID: agentID,
+		InvitationToken: ordinaryAfterUnlink.GetInvitationToken(),
+		RecoveryProof:   "proof-ord-012345678901234567890123456789",
+	}); err == nil {
+		t.Fatal("ordinary invitation reused existing agent_id")
+	}
+	crossTarget := agentID
+	if _, err := client.CreateInvitation(ctx, &fleetv1.CreateInvitationRequest{
+		OperationId:    "op-cross-node",
+		NodeId:         "node-other",
+		ActorId:        "core-admin",
+		IdempotencyKey: "idem-cross-node-1234",
+		TargetAgentId:  &crossTarget,
+	}); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("cross-Node targeted invite expected FailedPrecondition, got %v", err)
+	}
+
 	target := agentID
 	reEnrollInvite, err := client.CreateInvitation(ctx, &fleetv1.CreateInvitationRequest{
 		OperationId:    "op-create-2",
@@ -222,6 +252,25 @@ func TestCrossTransportGateReplayAndEnrollmentIDConsistency(t *testing.T) {
 	if err != nil {
 		t.Fatalf("gRPC targeted CreateInvitation: %v", err)
 	}
+	// Lost-response replay over gRPC preserves target_agent_id and original invitation.
+	replayTargetInvite, err := client.CreateInvitation(ctx, &fleetv1.CreateInvitationRequest{
+		OperationId:    "op-create-2",
+		NodeId:         nodeID,
+		ActorId:        "core-admin",
+		IdempotencyKey: "idem-cross-transport-2",
+		TargetAgentId:  &target,
+	})
+	if err != nil || replayTargetInvite.GetInvitationId() != reEnrollInvite.GetInvitationId() || replayTargetInvite.GetInvitationToken() != reEnrollInvite.GetInvitationToken() {
+		t.Fatalf("gRPC targeted replay mismatch: err=%v first=%+v replay=%+v", err, reEnrollInvite, replayTargetInvite)
+	}
+	// Wrong agent presenting targeted token must fail.
+	if _, err := exchangeUC.Execute(ctx, usecase.ExchangeInvitationCommand{
+		AttemptID: "attempt-wrong-target", AgentID: uuid.NewString(),
+		InvitationToken: reEnrollInvite.GetInvitationToken(),
+		RecoveryProof:   "proof-wrong-target-0123456789012345678901",
+	}); err == nil {
+		t.Fatal("wrong agent redeemed targeted invitation")
+	}
 	reEnrolled, err := exchangeUC.Execute(ctx, usecase.ExchangeInvitationCommand{
 		AttemptID:       "attempt-2",
 		AgentID:         agentID,
@@ -230,6 +279,11 @@ func TestCrossTransportGateReplayAndEnrollmentIDConsistency(t *testing.T) {
 	})
 	if err != nil || reEnrolled.EnrollmentID == enrolled.EnrollmentID {
 		t.Fatalf("targeted re-enroll failed or reused enrollment ID: err=%v first=%s second=%s", err, enrolled.EnrollmentID, reEnrolled.EnrollmentID)
+	}
+	if _, err := (usecase.RecoverEnrollmentUseCase{Store: store, Lifetimes: lifetimes}).Execute(
+		ctx, "attempt-2", agentID, "invalid-recovery-proof-01234567890123456789",
+	); err == nil {
+		t.Fatal("invalid recovery proof succeeded")
 	}
 
 	// Stale first operation must keep its original EnrollmentID while GetAgent reflects the new generation.
