@@ -58,7 +58,7 @@ func TestRecoveryCredentialLifecycle(t *testing.T) {
 	firstCommand, first := enroll("first", "")
 	assertRecovery(firstCommand, first, true)
 	if err := store.credentials.RevokeEnrollment(ctx, port.RevokeEnrollmentCommand{
-		AgentID: first.AgentID, NodeID: first.NodeID, ExpectedBindingID: first.CredentialID,
+		AgentID: first.AgentID, NodeID: first.NodeID, ExpectedBindingID: first.EnrollmentID,
 	}); err != nil {
 		t.Fatal("revoke", err)
 	}

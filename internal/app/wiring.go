@@ -84,24 +84,23 @@ func wireRuntime(
 			return runtime, fmt.Errorf("verify Mongo transaction support for enrollment: %w", transactionErr)
 		}
 		lifetimes := usecase.EnrollmentLifetimes{DefaultInviteTTL: cfg.Enrollment.DefaultInviteTTL, MaximumInviteTTL: cfg.Enrollment.MaximumInviteTTL, RecoveryTTL: cfg.Enrollment.RecoveryTTL}
-		enrollmentUseCases := &identityhttp.EnrollmentUseCases{
-			Create:   usecase.CreateInvitationUseCase{Store: enrollmentStore, Lifetimes: lifetimes},
-			Cancel:   usecase.CancelInvitationUseCase{Store: enrollmentStore, Lifetimes: lifetimes},
+		createUseCase := usecase.CreateInvitationUseCase{Store: enrollmentStore, Lifetimes: lifetimes}
+		cancelUseCase := usecase.CancelInvitationUseCase{Store: enrollmentStore, Lifetimes: lifetimes}
+		gateUseCase := usecase.ManageEnrollmentGateUseCase{Store: enrollmentStore, Lifetimes: lifetimes}
+		queriesUseCase := usecase.QueryEnrollmentUseCase{Reader: enrollmentStore, Lifetimes: lifetimes}
+		unlinkUseCase := usecase.UnlinkInstallationUseCase{Store: enrollmentStore}
+		routes, handlerErr := identityhttp.NewEnrollmentRoutes(&identityhttp.EnrollmentUseCases{
 			Exchange: usecase.ExchangeInvitationUseCase{Store: enrollmentStore, Lifetimes: lifetimes, OpAMPEndpoint: cfg.Enrollment.OpAMPEndpoint},
 			Recover:  usecase.RecoverEnrollmentUseCase{Store: enrollmentStore, Lifetimes: lifetimes},
-			Gate:     usecase.ManageEnrollmentGateUseCase{Store: enrollmentStore, Lifetimes: lifetimes},
-			Queries:  usecase.QueryEnrollmentUseCase{Reader: enrollmentStore, Lifetimes: lifetimes},
-			Unlink:   usecase.UnlinkInstallationUseCase{Store: enrollmentStore},
-		}
-		routes, handlerErr := identityhttp.NewEnrollmentRoutes(enrollmentUseCases, cfg.Enrollment.CoreClientCN)
+		})
 		if handlerErr != nil {
 			return runtime, fmt.Errorf("initialize enrollment HTTP adapter: %w", handlerErr)
 		}
 		grpcHandler, grpcErr := identitygrpc.NewHandler(identitygrpc.Dependencies{
-			Create:  enrollmentUseCases.Create,
-			Cancel:  enrollmentUseCases.Cancel,
-			Gate:    enrollmentUseCases.Gate,
-			Queries: enrollmentUseCases.Queries,
+			Create:  createUseCase,
+			Cancel:  cancelUseCase,
+			Gate:    gateUseCase,
+			Queries: queriesUseCase,
 		})
 		if grpcErr != nil {
 			return runtime, fmt.Errorf("initialize enrollment gRPC adapter: %w", grpcErr)
@@ -147,7 +146,7 @@ func wireRuntime(
 			})
 		}
 		if cfg.Restate.Enabled {
-			handler, err := identityrestate.NewIdentityLifecycleHandler(enrollmentUseCases.Gate, enrollmentUseCases.Unlink)
+			handler, err := identityrestate.NewIdentityLifecycleHandler(gateUseCase, unlinkUseCase)
 			if err != nil {
 				return runtime, err
 			}

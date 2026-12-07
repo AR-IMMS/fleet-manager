@@ -42,11 +42,11 @@ func TestGateCanonicalReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, err := store.CloseGate(ctx, node, "op-a")
-	if err != nil || a.ActiveBindingID != enrolled.CredentialID || a.PreviousState != domain.EnrollmentGateOpen || a.Version != 1 {
+	if err != nil || a.ActiveBindingID != enrolled.EnrollmentID || a.PreviousState != domain.EnrollmentGateOpen || a.Version != 1 {
 		t.Fatalf("acquire: %+v %v", a, err)
 	}
 	if err := store.credentials.RevokeEnrollment(ctx, port.RevokeEnrollmentCommand{
-		AgentID: agentID, NodeID: node, ExpectedBindingID: enrolled.CredentialID,
+		AgentID: agentID, NodeID: node, ExpectedBindingID: enrolled.EnrollmentID,
 	}); err != nil {
 		t.Fatal(err)
 	}

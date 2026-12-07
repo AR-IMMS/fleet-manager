@@ -141,23 +141,12 @@ Supervisor --> IdentityVerifier : verified Fleet credential
   requires explicit `target_agent_id` matching an existing inactive Agent's
   previous `node_id` (Core follow-up required to pass `target_agent_id`).
 
-## Provisional routes
+## Retained HTTP routes and Core gRPC/Restate cutover
 
-These routes are local implementation details for review, not approved Fleet
-contracts. All request bodies reject unknown fields, are size-limited, and
-responses/errors do not echo submitted secrets.
+Core administration and enrollment lifecycle operations have moved from internal REST to the private mTLS `arimms.fleet.v1.FleetService` gRPC server (8 unary RPCs) and the private native Restate v2 `FleetIdentityLifecycle` service. Only the Agent enrollment routes and dedicated OTLP Gateway introspection route remain on HTTP:
 
 | Route | Caller | Purpose |
 |---|---|---|
-| `POST /internal/v1/enrollment/invitations` | Core mTLS certificate with configured common name | Create or replay a pending invitation; body includes operation ID, idempotency key, Node ID, optional `target_agent_id`, optional TTL seconds. |
-| `POST /internal/v1/enrollment/invitations/{invitation_id}/cancel` | Core mTLS | Cancel only a pending invitation when the operation ID matches the original create. |
-| `POST /internal/v1/nodes/{node_id}/enrollment-gate/close` | Core mTLS | Close the gate and return version, prior state, and active binding snapshot. |
-| `PUT /internal/v1/nodes/{node_id}/enrollment-gate` | Core mTLS | Commit CLOSED or restore prior state with the exact operation ID/version. |
-| `POST /internal/v1/nodes/{node_id}/unlink` | Core mTLS | Atomically revoke the exact enrollment generation credentials, release technical binding, and cancel pending Node invitations under an acquired gate. |
-| `GET /internal/v1/enrollment/operations/{operation_id}` | Core mTLS | Return secret-free invitation/enrollment status for Core journal recovery. |
-| `GET /internal/v1/installations` | Core mTLS | List canonical Agent registry views with cursor pagination. |
-| `GET /internal/v1/installations/{agent_id}` | Core mTLS | Read canonical Agent registry view by `agent_id`. |
-| `GET /internal/v1/nodes/{node_id}/active-installation` | Core mTLS | Read the active Agent registry view for a Node. |
 | `POST /internal/v1/otlp/credentials/introspect` | Dedicated OTLP ingress mTLS | Introspect an `otlp.write` credential without caching. |
 | `POST /v1/enrollment/exchanges` | Agent over HTTPS | Exchange attempt ID, Agent ID, invitation token, and recovery proof for Fleet credentials and WSS endpoint. |
 | `POST /v1/enrollment/recoveries` | Agent over HTTPS | Recover the same credentials using attempt ID, Agent ID, and recovery proof before escrow expiry. |

@@ -1,9 +1,6 @@
 package http
 
 import (
-	"crypto/tls"
-	"crypto/x509"
-	"crypto/x509/pkix"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -14,40 +11,43 @@ import (
 	"github.com/AR-IMMS/fleet-manager/internal/platform/httpapi"
 )
 
-func TestCoreInvitationRequiresVerifiedClientCertificate(t *testing.T) {
+func TestRemovedCoreInternalRestRoutesReturnNotFound(t *testing.T) {
 	store := &httpEnrollmentStore{}
 	service := enrollmentTestUseCases(store)
-	handler, err := NewEnrollmentRoutes(&service, "fleet-core")
+	handler, err := NewEnrollmentRoutes(&service)
 	if err != nil {
 		t.Fatal("create handler", err)
 	}
 	router := newEnrollmentRouter(handler)
-	request := httptest.NewRequest(http.MethodPost, "/internal/v1/enrollment/invitations", strings.NewReader(`{"schema_version":1,"operation_id":"op-1","node_id":"node-1","requested_ttl_seconds":1800}`))
-	response := httptest.NewRecorder()
-	router.ServeHTTP(response, request)
-	if response.Code != http.StatusUnauthorized {
-		t.Fatalf("missing mTLS client identity should be rejected, got %d", response.Code)
-	}
-	if response.Header().Get("Content-Type") != "application/problem+json" {
-		t.Fatalf("unauthorized response content type = %q", response.Header().Get("Content-Type"))
-	}
-	var problem httpapi.Problem
-	if err := json.Unmarshal(response.Body.Bytes(), &problem); err != nil {
-		t.Fatal("decode unauthorized problem", err)
-	}
-	if problem.Status != response.Code || problem.Code != "INVALID_REQUEST" || problem.RequestID == "" ||
-		problem.RequestID != response.Header().Get(httpapi.RequestIDHeader) {
-		t.Fatalf("unauthorized problem does not match status/request ID: %+v header=%q", problem, response.Header().Get(httpapi.RequestIDHeader))
-	}
-	if store.createCalls != 0 {
-		t.Fatal("unauthenticated Core request reached enrollment application")
+	const testAgentID = "bfbfe8c8-2bf5-4b77-86b0-29071c9ca1e5"
+	for _, tc := range []struct {
+		method, path string
+	}{
+		{http.MethodPost, "/internal/v1/enrollment/invitations"},
+		{http.MethodPost, "/internal/v1/enrollment/invitations/invite-1/cancel"},
+		{http.MethodPost, "/internal/v1/nodes/node-1/unlink"},
+		{http.MethodPost, "/internal/v1/nodes/node-1/enrollment-gate/close"},
+		{http.MethodPut, "/internal/v1/nodes/node-1/enrollment-gate"},
+		{http.MethodGet, "/internal/v1/enrollment/operations/op-1"},
+		{http.MethodGet, "/internal/v1/installations"},
+		{http.MethodGet, "/internal/v1/installations/" + testAgentID},
+		{http.MethodGet, "/internal/v1/nodes/node-1/active-installation"},
+		{http.MethodPost, "/internal/v1/agents/" + testAgentID + "/revoke"},
+		{http.MethodPost, "/internal/v1/enrollment/nodes/node-1/gate"},
+	} {
+		request := httptest.NewRequest(tc.method, tc.path, strings.NewReader(`{}`))
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		if response.Code != http.StatusNotFound {
+			t.Fatalf("%s %s status=%d, want 404 (routes moved to FleetService gRPC and Restate v2)", tc.method, tc.path, response.Code)
+		}
 	}
 }
 
 func TestAgentExchangeReturnsCredentialOnSuccessAndRedactsValidationError(t *testing.T) {
 	store := &httpEnrollmentStore{}
 	service := enrollmentTestUseCases(store)
-	handler, err := NewEnrollmentRoutes(&service, "fleet-core")
+	handler, err := NewEnrollmentRoutes(&service)
 	if err != nil {
 		t.Fatal("create handler", err)
 	}
@@ -93,7 +93,7 @@ func TestAgentExchangeReturnsCredentialOnSuccessAndRedactsValidationError(t *tes
 func TestExpiredInvitationExchangeReturnsGoneProblem(t *testing.T) {
 	store := &httpEnrollmentStore{enrollErr: domain.ErrInvitationExpired}
 	service := enrollmentTestUseCases(store)
-	handler, err := NewEnrollmentRoutes(&service, "fleet-core")
+	handler, err := NewEnrollmentRoutes(&service)
 	if err != nil {
 		t.Fatal("create handler", err)
 	}
@@ -115,7 +115,7 @@ func TestExpiredInvitationExchangeReturnsGoneProblem(t *testing.T) {
 func TestEnrollmentRejectsOversizedRequestBody(t *testing.T) {
 	store := &httpEnrollmentStore{}
 	service := enrollmentTestUseCases(store)
-	handler, err := NewEnrollmentRoutes(&service, "fleet-core")
+	handler, err := NewEnrollmentRoutes(&service)
 	if err != nil {
 		t.Fatal("create handler", err)
 	}
@@ -135,146 +135,17 @@ func TestEnrollmentRejectsOversizedRequestBody(t *testing.T) {
 	}
 }
 
-func TestCoreInvitationUsesVerifiedClientCertificateAndAuditActorHeader(t *testing.T) {
+func TestAgentExchangeAndRecoveryResponsesMatchWireContract(t *testing.T) {
 	store := &httpEnrollmentStore{}
 	service := enrollmentTestUseCases(store)
-	handler, err := NewEnrollmentRoutes(&service, "fleet-core")
+	handler, err := NewEnrollmentRoutes(&service)
 	if err != nil {
 		t.Fatal("create handler", err)
 	}
 	router := newEnrollmentRouter(handler)
-	request := httptest.NewRequest(http.MethodPost, "/internal/v1/enrollment/invitations", strings.NewReader(`{"schema_version":1,"operation_id":"op-2","node_id":"node-2","requested_ttl_seconds":1800}`))
-	request.Header.Set("X-ARIMMS-Operation-Id", "op-2")
-	request.Header.Set("Idempotency-Key", "idempotency-key-0002") // gitleaks:allow - synthetic test fixture
-	request.Header.Set("X-ARIMMS-Actor-Id", "human-actor-2")
-	certificate := &x509.Certificate{Subject: pkix.Name{CommonName: "fleet-core"}}
-	request.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{certificate}, VerifiedChains: [][]*x509.Certificate{{certificate}}}
+
+	request := httptest.NewRequest(http.MethodPost, "/v1/enrollment/exchanges", strings.NewReader(`{"enrollment_attempt_id":"attempt-contract","agent_id":"bfbfe8c8-2bf5-4b77-86b0-29071c9ca1e5","invitation_token":"invitation-secret-012345678901234567890123","recovery_proof":"recovery-secret-01234567890123456789012345"}`)) // gitleaks:allow - synthetic test fixture
 	response := httptest.NewRecorder()
-	router.ServeHTTP(response, request)
-	if response.Code != http.StatusCreated || store.lastActor != "human-actor-2" {
-		t.Fatalf("verified Core request should preserve audit actor: status=%d actor=%q", response.Code, store.lastActor)
-	}
-}
-
-func TestCreateInvitationRequiresMatchingOperationAndIdempotencyHeaders(t *testing.T) {
-	store := &httpEnrollmentStore{}
-	service := enrollmentTestUseCases(store)
-	handler, err := NewEnrollmentRoutes(&service, "fleet-core")
-	if err != nil {
-		t.Fatal("create handler", err)
-	}
-	router := newEnrollmentRouter(handler)
-	request := httptest.NewRequest(http.MethodPost, "/internal/v1/enrollment/invitations", strings.NewReader(`{"schema_version":1,"operation_id":"op-header","node_id":"node-1","requested_ttl_seconds":1800}`))
-	certificate := &x509.Certificate{Subject: pkix.Name{CommonName: "fleet-core"}}
-	request.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{certificate}, VerifiedChains: [][]*x509.Certificate{{certificate}}}
-	request.Header.Set("X-ARIMMS-Operation-Id", "different-operation")
-	request.Header.Set("Idempotency-Key", "idempotency-key-1234") // gitleaks:allow - synthetic test fixture
-	request.Header.Set("X-ARIMMS-Actor-Id", "human-actor")
-	response := httptest.NewRecorder()
-	router.ServeHTTP(response, request)
-	if response.Code != http.StatusBadRequest {
-		t.Fatalf("mismatched operation ID should be rejected, got %d: %s", response.Code, response.Body.String())
-	}
-	if store.createCalls != 0 {
-		t.Fatal("invalid operation metadata reached the enrollment application")
-	}
-}
-
-func TestInvitationIdempotencyUsesCoreIdentityAndIgnoresAuditActorChanges(t *testing.T) {
-	store := &httpEnrollmentStore{}
-	service := enrollmentTestUseCases(store)
-	handler, err := NewEnrollmentRoutes(&service, "fleet-core")
-	if err != nil {
-		t.Fatal("create handler", err)
-	}
-	router := newEnrollmentRouter(handler)
-	post := func(coreCN, actor, operationID, nodeID string) *httptest.ResponseRecorder {
-		request := httptest.NewRequest(http.MethodPost, "/internal/v1/enrollment/invitations", strings.NewReader(`{"schema_version":1,"operation_id":"`+operationID+`","node_id":"`+nodeID+`","requested_ttl_seconds":1800}`))
-		certificate := &x509.Certificate{Subject: pkix.Name{CommonName: coreCN}}
-		request.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{certificate}, VerifiedChains: [][]*x509.Certificate{{certificate}}}
-		request.Header.Set("X-ARIMMS-Operation-Id", operationID)
-		request.Header.Set("Idempotency-Key", "shared-idempotency-key-12345")
-		request.Header.Set("X-ARIMMS-Actor-Id", actor)
-		response := httptest.NewRecorder()
-		router.ServeHTTP(response, request)
-		return response
-	}
-	first := post("fleet-core", "human-a", "op-scope-1", "node-scope-1")
-	if first.Code != http.StatusCreated {
-		t.Fatalf("initial create status = %d: %s", first.Code, first.Body.String())
-	}
-	var firstBody createInvitationResponse
-	if err := json.Unmarshal(first.Body.Bytes(), &firstBody); err != nil {
-		t.Fatal("decode initial invitation", err)
-	}
-	firstIdempotencyHash := store.lastIdempotencyHash
-
-	actorChanged := post("fleet-core", "human-b", "op-scope-1", "node-scope-1")
-	if actorChanged.Code != http.StatusOK {
-		t.Fatalf("same Core principal/key with changed audit actor should replay, got %d: %s", actorChanged.Code, actorChanged.Body.String())
-	}
-	var replayBody createInvitationResponse
-	if err := json.Unmarshal(actorChanged.Body.Bytes(), &replayBody); err != nil {
-		t.Fatal("decode replayed invitation", err)
-	}
-	if replayBody.Invitation != firstBody.Invitation {
-		t.Fatal("changed audit actor must not create a new invitation secret")
-	}
-
-	if stored, ok := store.invitations[firstIdempotencyHash]; !ok || stored.ActorID != "human-a" || stored.CorePrincipalID != "fleet-core" {
-		t.Fatalf("verified Core identity and original audit actor should be persisted separately: found=%v core=%q actor=%q", ok, stored.CorePrincipalID, stored.ActorID)
-	}
-}
-
-func TestEnrollmentResponsesMatchWireContractAndRedactSecrets(t *testing.T) {
-	store := &httpEnrollmentStore{}
-	service := enrollmentTestUseCases(store)
-	handler, err := NewEnrollmentRoutes(&service, "fleet-core")
-	if err != nil {
-		t.Fatal("create handler", err)
-	}
-	router := newEnrollmentRouter(handler)
-
-	request := httptest.NewRequest(http.MethodPost, "/internal/v1/enrollment/invitations", strings.NewReader(`{"schema_version":1,"operation_id":"op-contract","node_id":"node-1","requested_ttl_seconds":1800}`))
-	certificate := &x509.Certificate{Subject: pkix.Name{CommonName: "fleet-core"}}
-	request.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{certificate}, VerifiedChains: [][]*x509.Certificate{{certificate}}}
-	request.Header.Set("X-ARIMMS-Operation-Id", "op-contract")
-	request.Header.Set("Idempotency-Key", "idempotency-key-contract")
-	request.Header.Set("X-ARIMMS-Actor-Id", "human-actor")
-	response := httptest.NewRecorder()
-	router.ServeHTTP(response, request)
-	if response.Code != http.StatusCreated || response.Header().Get("Cache-Control") != "no-store" || response.Header().Get(httpapi.RequestIDHeader) == "" {
-		t.Fatalf("invitation response status/cache/request-ID headers = %d/%q/%q", response.Code, response.Header().Get("Cache-Control"), response.Header().Get(httpapi.RequestIDHeader))
-	}
-	var invitationBody map[string]any
-	if err := json.Unmarshal(response.Body.Bytes(), &invitationBody); err != nil {
-		t.Fatal("decode invitation response", err)
-	}
-	if invitationBody["schema_version"] != float64(1) || invitationBody["invitation_token"] == nil {
-		t.Fatalf("invitation response does not match proposal: %#v", invitationBody)
-	}
-	firstToken := invitationBody["invitation_token"]
-
-	retry := httptest.NewRequest(http.MethodPost, "/internal/v1/enrollment/invitations", strings.NewReader(`{"schema_version":1,"operation_id":"op-contract","node_id":"node-1","requested_ttl_seconds":1800}`))
-	retry.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{certificate}, VerifiedChains: [][]*x509.Certificate{{certificate}}}
-	retry.Header.Set("X-ARIMMS-Operation-Id", "op-contract")
-	retry.Header.Set("Idempotency-Key", "idempotency-key-contract")
-	retry.Header.Set("X-ARIMMS-Actor-Id", "human-actor")
-	retryResponse := httptest.NewRecorder()
-	router.ServeHTTP(retryResponse, retry)
-	if retryResponse.Code != http.StatusOK || retryResponse.Header().Get("Cache-Control") != "no-store" {
-		t.Fatalf("exact invitation replay status/cache headers = %d/%q", retryResponse.Code, retryResponse.Header().Get("Cache-Control"))
-	}
-	var replayBody map[string]any
-	if err := json.Unmarshal(retryResponse.Body.Bytes(), &replayBody); err != nil {
-		t.Fatal("decode replayed invitation", err)
-	}
-	if replayBody["invitation_token"] != firstToken {
-		t.Fatal("exact pending invitation replay must return the original token")
-	}
-
-	request = httptest.NewRequest(http.MethodPost, "/v1/enrollment/exchanges", strings.NewReader(`{"enrollment_attempt_id":"attempt-contract","agent_id":"bfbfe8c8-2bf5-4b77-86b0-29071c9ca1e5","invitation_token":"invitation-secret-012345678901234567890123","recovery_proof":"recovery-secret-01234567890123456789012345"}`)) // gitleaks:allow - synthetic test fixture
-	response = httptest.NewRecorder()
 	router.ServeHTTP(response, request)
 	if response.Code != http.StatusCreated || response.Header().Get("Cache-Control") != "no-store" || response.Header().Get(httpapi.RequestIDHeader) == "" {
 		t.Fatalf("exchange response status/cache/request-ID headers = %d/%q/%q", response.Code, response.Header().Get("Cache-Control"), response.Header().Get(httpapi.RequestIDHeader))
@@ -300,36 +171,5 @@ func TestEnrollmentResponsesMatchWireContractAndRedactSecrets(t *testing.T) {
 	}
 	if recoveryBody["credential_scope"] != "opamp.connect" || recoveryBody["credential_expires_at"] != nil {
 		t.Fatalf("recovery result does not match exchange result contract: %#v", recoveryBody)
-	}
-}
-
-func TestCoreTargetedInvitationValidatesUUIDAndPassesTargetAgentID(t *testing.T) {
-	store := &httpEnrollmentStore{}
-	service := enrollmentTestUseCases(store)
-	handler, err := NewEnrollmentRoutes(&service, "fleet-core")
-	if err != nil {
-		t.Fatal("create handler", err)
-	}
-	router := newEnrollmentRouter(handler)
-	certificate := &x509.Certificate{Subject: pkix.Name{CommonName: "fleet-core"}}
-	send := func(op, idem, target string) *httptest.ResponseRecorder {
-		request := httptest.NewRequest(http.MethodPost, "/internal/v1/enrollment/invitations", strings.NewReader(`{"schema_version":1,"operation_id":"`+op+`","node_id":"node-1","target_agent_id":"`+target+`","requested_ttl_seconds":1800}`))
-		request.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{certificate}, VerifiedChains: [][]*x509.Certificate{{certificate}}}
-		request.Header.Set("X-ARIMMS-Operation-Id", op)
-		request.Header.Set("Idempotency-Key", idem)
-		request.Header.Set("X-ARIMMS-Actor-Id", "human-actor")
-		response := httptest.NewRecorder()
-		router.ServeHTTP(response, request)
-		return response
-	}
-	if bad := send("op-bad", "idempotency-bad-1234", "not-a-uuid"); bad.Code != http.StatusBadRequest {
-		t.Fatalf("invalid target_agent_id status = %d, want 400: %s", bad.Code, bad.Body.String())
-	}
-	const targetUUID = "bfbfe8c8-2bf5-4b77-86b0-29071c9ca1e5"
-	if ok := send("op-good", "idempotency-good-1234", targetUUID); ok.Code != http.StatusCreated {
-		t.Fatalf("valid targeted invitation status = %d, want 201: %s", ok.Code, ok.Body.String())
-	}
-	if store.lastTargetAgentID != targetUUID {
-		t.Fatalf("stored target_agent_id = %q, want %q", store.lastTargetAgentID, targetUUID)
 	}
 }
