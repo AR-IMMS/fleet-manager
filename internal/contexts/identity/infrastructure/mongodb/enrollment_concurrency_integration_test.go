@@ -235,7 +235,7 @@ func TestFencedGateCloseRacingExchangeReportsWinningBinding(t *testing.T) {
 		t.Fatal("close racing gate", gateErr)
 	}
 	if exchangeErr == nil {
-		if gate.ActiveInstallationID == exchangeResult.AgentID && gate.ActiveBindingID == exchangeResult.CredentialID {
+		if gate.ActiveInstallationID == exchangeResult.AgentID && gate.ActiveBindingID == exchangeResult.EnrollmentID {
 			return
 		}
 		t.Fatalf("gate close missed exchange that committed first: gate=%+v", gate)

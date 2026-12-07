@@ -145,17 +145,17 @@ func TestFleetServiceAllEightRPCsAndValidation(t *testing.T) {
 			NodeID:       "node-1",
 			Status:       "EXCHANGED",
 			AgentID:      testAgentID,
-			CredentialID: testEnrollmentID,
+			EnrollmentID: testEnrollmentID,
 		},
 		agentResp: domain.EnrollmentInstallation{
 			InstallationID: testAgentID,
 			NodeID:         "node-1",
 			Status:         "ACTIVE",
-			CredentialID:   testEnrollmentID,
+			EnrollmentID:   testEnrollmentID,
 		},
 		pageResp: port.InstallationPage{
 			Items: []domain.EnrollmentInstallation{
-				{InstallationID: testAgentID, NodeID: "node-1", Status: "ACTIVE", CredentialID: testEnrollmentID},
+				{InstallationID: testAgentID, NodeID: "node-1", Status: "ACTIVE", EnrollmentID: testEnrollmentID},
 				{InstallationID: testSecondAgent, Status: "UNKNOWN"},
 			},
 			NextCursor: testSecondAgent,
@@ -164,7 +164,7 @@ func TestFleetServiceAllEightRPCsAndValidation(t *testing.T) {
 			InstallationID: testAgentID,
 			NodeID:         "node-1",
 			Status:         "ACTIVE",
-			CredentialID:   testEnrollmentID,
+			EnrollmentID:   testEnrollmentID,
 		},
 		closeResp: port.EnrollmentGateTransition{
 			NodeID:               "node-1",

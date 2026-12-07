@@ -82,7 +82,7 @@ func TestVerifierBindingAndRevocationFence(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		_ = verifier.RevokeEnrollment(ctx, port.RevokeEnrollmentCommand{
-			AgentID: third.AgentID().String(), NodeID: "node-seed-c", ExpectedBindingID: third.CredentialID(),
+			AgentID: third.AgentID().String(), NodeID: "node-seed-c", ExpectedBindingID: third.EnrollmentID(),
 		})
 	}()
 	wg.Wait()

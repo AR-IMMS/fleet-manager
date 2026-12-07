@@ -40,7 +40,7 @@ func (h *CoreEnrollmentHandler) listInstallations(w http.ResponseWriter, r *http
 	}
 	items := make([]installationResponse, 0, len(page.Items))
 	for _, item := range page.Items {
-		items = append(items, installationResponse{InstallationID: item.InstallationID, NodeID: item.NodeID, Status: item.Status, CredentialID: item.CredentialID})
+		items = append(items, installationResponse{InstallationID: item.InstallationID, NodeID: item.NodeID, Status: item.Status, CredentialID: item.EnrollmentID})
 	}
 	var next *string
 	if page.NextCursor != "" {

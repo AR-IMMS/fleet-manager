@@ -202,7 +202,7 @@ func (h *CoreEnrollmentHandler) getStatus(w http.ResponseWriter, r *http.Request
 	writeEnrollmentJSON(w, r, http.StatusOK, enrollmentStatusResponse{
 		SchemaVersion: 1, OperationID: status.OperationID, InvitationID: status.InvitationID,
 		NodeID: status.NodeID, Status: status.Status,
-		AgentID: status.AgentID, CredentialID: status.CredentialID,
+		AgentID: status.AgentID, CredentialID: status.EnrollmentID,
 	})
 }
 
@@ -217,7 +217,7 @@ func (h *CoreEnrollmentHandler) getInstallation(w http.ResponseWriter, r *http.R
 		return
 	}
 	writeEnrollmentJSON(w, r, http.StatusOK, installationResponse{
-		InstallationID: installation.InstallationID, NodeID: installation.NodeID, Status: installation.Status, CredentialID: installation.CredentialID,
+		InstallationID: installation.InstallationID, NodeID: installation.NodeID, Status: installation.Status, CredentialID: installation.EnrollmentID,
 	})
 }
 
@@ -232,7 +232,7 @@ func (h *CoreEnrollmentHandler) getActiveInstallation(w http.ResponseWriter, r *
 		return
 	}
 	writeEnrollmentJSON(w, r, http.StatusOK, installationResponse{
-		InstallationID: installation.InstallationID, NodeID: installation.NodeID, Status: installation.Status, CredentialID: installation.CredentialID,
+		InstallationID: installation.InstallationID, NodeID: installation.NodeID, Status: installation.Status, CredentialID: installation.EnrollmentID,
 	})
 }
 

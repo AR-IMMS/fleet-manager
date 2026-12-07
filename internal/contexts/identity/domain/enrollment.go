@@ -95,6 +95,7 @@ type OTLPCredential struct {
 type EnrollmentResult struct {
 	AgentID             string
 	NodeID              string
+	EnrollmentID        string
 	CredentialID        string
 	Credential          string
 	OpAMPEndpoint       string
@@ -109,13 +110,13 @@ type EnrollmentStatusSummary struct {
 	NodeID       string
 	Status       string
 	AgentID      string
-	CredentialID string
+	EnrollmentID string
 }
 
 // EnrollmentInstallation is a secret-free view of one Fleet Agent and its current
-// or latest enrollment credential binding.
+// or latest enrollment generation.
 type EnrollmentInstallation struct {
-	CredentialID   string
+	EnrollmentID   string
 	InstallationID string
 	NodeID         string
 	Status         string

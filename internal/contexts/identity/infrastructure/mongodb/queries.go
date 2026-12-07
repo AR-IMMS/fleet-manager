@@ -29,7 +29,7 @@ func (s *MongoEnrollmentStore) GetStatus(ctx context.Context, operationID string
 	if invitation.Status == string(domain.InvitationRedeemed) {
 		status.Status = "EXCHANGED"
 		status.AgentID = invitation.AgentID
-		status.CredentialID = invitation.CredentialID
+		status.EnrollmentID = invitation.EnrollmentID
 	}
 	return status, nil
 }
@@ -73,15 +73,11 @@ func (s *MongoEnrollmentStore) GetInstallationByAgentID(ctx context.Context, age
 	if len(matches) > 1 && selected.Status == string(domain.EnrollmentActive) && matches[1].Status == string(domain.EnrollmentActive) {
 		return domain.EnrollmentInstallation{}, domain.ErrEnrollmentConflict
 	}
-	credID, err := s.findEnrollmentOpAMPCredentialID(ctx, selected.ID, agentID.String())
-	if err != nil {
-		return domain.EnrollmentInstallation{}, err
-	}
 	return domain.EnrollmentInstallation{
 		InstallationID: agentID.String(),
 		NodeID:         selected.NodeID,
 		Status:         selected.Status,
-		CredentialID:   credID,
+		EnrollmentID:   selected.ID,
 	}, nil
 }
 
@@ -113,33 +109,13 @@ func (s *MongoEnrollmentStore) GetActiveInstallationByNode(ctx context.Context, 
 		if !exists {
 			return domain.EnrollmentInstallation{}, domain.ErrEnrollmentConflict
 		}
-		credID, err := s.findEnrollmentOpAMPCredentialID(ctx, found.ID, found.AgentID)
-		if err != nil {
-			return domain.EnrollmentInstallation{}, err
-		}
 		return domain.EnrollmentInstallation{
 			InstallationID: found.AgentID,
 			NodeID:         found.NodeID,
 			Status:         found.Status,
-			CredentialID:   credID,
+			EnrollmentID:   found.ID,
 		}, nil
 	default:
 		return domain.EnrollmentInstallation{}, domain.ErrEnrollmentConflict
 	}
-}
-
-func (s *MongoEnrollmentStore) findEnrollmentOpAMPCredentialID(ctx context.Context, enrollmentID, agentID string) (string, error) {
-	var opamp credentialRecord
-	err := s.credentials.collection.FindOne(ctx, bson.M{
-		"enrollment_id": enrollmentID,
-		"agent_id":      agentID,
-		"scope":         string(domain.ScopeOpAMPConnect),
-	}).Decode(&opamp)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return "", nil
-	}
-	if err != nil {
-		return "", errEnrollmentStoreUnavailable
-	}
-	return opamp.ID, nil
 }

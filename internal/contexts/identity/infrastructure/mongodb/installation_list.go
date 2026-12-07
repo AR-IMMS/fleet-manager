@@ -10,7 +10,7 @@ import (
 )
 
 // ListInstallations roots queries in identity_agents and composes each Agent's
-// active or latest revoked enrollment and its OpAMP credential ID.
+// active or latest revoked enrollment ID.
 func (s *MongoEnrollmentStore) ListInstallations(ctx context.Context, q port.InstallationListQuery) (port.InstallationPage, error) {
 	if q.Limit < 1 || q.Limit > 50 {
 		return port.InstallationPage{}, domain.ErrEnrollmentConflict
@@ -25,20 +25,6 @@ func (s *MongoEnrollmentStore) ListInstallations(ctx context.Context, q port.Ins
 		}},
 		{Key: "as", Value: "enrollments"},
 	}
-	credentialLookup := bson.D{
-		{Key: "from", Value: credentialsCollectionName},
-		{Key: "let", Value: bson.M{"eid": "$selected._id", "aid": "$_id"}},
-		{Key: "pipeline", Value: mongo.Pipeline{
-			{{Key: "$match", Value: bson.M{"$expr": bson.M{"$and": bson.A{
-				bson.M{"$eq": bson.A{"$enrollment_id", "$$eid"}},
-				bson.M{"$eq": bson.A{"$agent_id", "$$aid"}},
-				bson.M{"$eq": bson.A{"$scope", string(domain.ScopeOpAMPConnect)}},
-			}}}}},
-			{{Key: "$limit", Value: int64(1)}},
-			{{Key: "$project", Value: bson.M{"_id": 1}}},
-		}},
-		{Key: "as", Value: "credentials"},
-	}
 
 	pipeline := mongo.Pipeline{
 		{{Key: "$match", Value: bson.M{"_id": bson.M{"$gt": q.After}}}},
@@ -52,13 +38,12 @@ func (s *MongoEnrollmentStore) ListInstallations(ctx context.Context, q port.Ins
 				"cond":  bson.M{"$eq": bson.A{"$$e.status", string(domain.EnrollmentActive)}},
 			}}},
 		}}},
-		{{Key: "$lookup", Value: credentialLookup}},
 		{{Key: "$project", Value: bson.M{
 			"_id":             1,
 			"installation_id": "$_id",
 			"node_id":         bson.M{"$ifNull": bson.A{"$selected.node_id", ""}},
 			"status":          bson.M{"$ifNull": bson.A{"$selected.status", "UNKNOWN"}},
-			"credential_id":   bson.M{"$ifNull": bson.A{bson.M{"$arrayElemAt": bson.A{"$credentials._id", 0}}, ""}},
+			"enrollment_id":   bson.M{"$ifNull": bson.A{"$selected._id", ""}},
 			"active_count":    1,
 		}}},
 	}
@@ -83,7 +68,7 @@ func (s *MongoEnrollmentStore) ListInstallations(ctx context.Context, q port.Ins
 		InstallationID string `bson:"installation_id"`
 		NodeID         string `bson:"node_id"`
 		Status         string `bson:"status"`
-		CredentialID   string `bson:"credential_id"`
+		EnrollmentID   string `bson:"enrollment_id"`
 		ActiveCount    int    `bson:"active_count"`
 	}
 	if err = cursor.All(ctx, &rows); err != nil {
@@ -102,7 +87,7 @@ func (s *MongoEnrollmentStore) ListInstallations(ctx context.Context, q port.Ins
 			InstallationID: row.InstallationID,
 			NodeID:         row.NodeID,
 			Status:         row.Status,
-			CredentialID:   row.CredentialID,
+			EnrollmentID:   row.EnrollmentID,
 		})
 	}
 	return result, nil

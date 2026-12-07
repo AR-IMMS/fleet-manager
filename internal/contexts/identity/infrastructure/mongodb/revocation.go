@@ -46,12 +46,10 @@ func validRevocationTarget(command port.RevokeEnrollmentCommand) bool {
 	if _, err := domain.ParseAgentID(command.AgentID); err != nil {
 		return false
 	}
-	for _, value := range []string{command.NodeID, command.ExpectedBindingID} {
-		if value == "" || strings.TrimSpace(value) != value {
-			return false
-		}
+	if command.NodeID == "" || strings.TrimSpace(command.NodeID) != command.NodeID {
+		return false
 	}
-	return true
+	return domain.IsValidUUIDv4(command.ExpectedBindingID)
 }
 
 // revokeEnrollmentInTransaction requires a caller-owned MongoDB transaction.
@@ -60,22 +58,10 @@ func (v *MongoCredentialStore) revokeEnrollmentInTransaction(ctx context.Context
 	if !validRevocationTarget(command) {
 		return domain.ErrEnrollmentConflict
 	}
-	var anchor credentialRecord
-	err := v.collection.FindOne(ctx, bson.M{"_id": command.ExpectedBindingID}).Decode(&anchor)
+	var enrollment enrollmentRecord
+	err := v.enrollments.FindOne(ctx, bson.M{"_id": command.ExpectedBindingID}).Decode(&enrollment)
 	if errors.Is(err, mongo.ErrNoDocuments) {
 		return domain.ErrEnrollmentNotFound
-	}
-	if err != nil {
-		return err
-	}
-	if anchor.AgentID != command.AgentID || anchor.Scope != string(domain.ScopeOpAMPConnect) ||
-		anchor.EnrollmentID == "" || strings.TrimSpace(anchor.EnrollmentID) != anchor.EnrollmentID {
-		return domain.ErrEnrollmentConflict
-	}
-	var enrollment enrollmentRecord
-	err = v.enrollments.FindOne(ctx, bson.M{"_id": anchor.EnrollmentID}).Decode(&enrollment)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return domain.ErrEnrollmentConflict
 	}
 	if err != nil {
 		return err
@@ -111,7 +97,7 @@ func (v *MongoCredentialStore) revokeEnrollmentInTransaction(ctx context.Context
 			return domain.ErrEnrollmentConflict
 		}
 	}
-	if opamp == nil || otlp == nil || opamp.ID != command.ExpectedBindingID || opamp.ID == otlp.ID {
+	if opamp == nil || otlp == nil || opamp.ID == otlp.ID {
 		return domain.ErrEnrollmentConflict
 	}
 	if enrollment.Status == string(domain.EnrollmentRevoked) &&

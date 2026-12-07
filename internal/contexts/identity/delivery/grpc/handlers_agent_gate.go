@@ -213,10 +213,10 @@ func toAgentView(item domain.EnrollmentInstallation) (*fleetv1.AgentView, error)
 	if trust == fleetv1.TrustStatus_TRUST_STATUS_UNKNOWN {
 		return view, nil
 	}
-	if item.CredentialID == "" {
+	if item.EnrollmentID == "" {
 		return nil, domain.ErrEnrollmentConflict
 	}
-	enrollmentID := item.CredentialID
+	enrollmentID := item.EnrollmentID
 	view.EnrollmentId = &enrollmentID
 	if item.NodeID != "" {
 		nodeID := item.NodeID

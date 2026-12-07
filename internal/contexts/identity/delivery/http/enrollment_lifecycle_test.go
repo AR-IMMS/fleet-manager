@@ -206,13 +206,13 @@ func (*httpEnrollmentStore) CompleteGate(context.Context, string, string, int64,
 }
 
 func (*httpEnrollmentStore) GetStatus(_ context.Context, operationID string) (domain.EnrollmentStatusSummary, error) {
-	return domain.EnrollmentStatusSummary{OperationID: operationID, InvitationID: "inv-1", NodeID: "node-1", Status: "EXCHANGED", AgentID: "bfbfe8c8-2bf5-4b77-86b0-29071c9ca1e5", CredentialID: "credential-1"}, nil
+	return domain.EnrollmentStatusSummary{OperationID: operationID, InvitationID: "inv-1", NodeID: "node-1", Status: "EXCHANGED", AgentID: "bfbfe8c8-2bf5-4b77-86b0-29071c9ca1e5", EnrollmentID: "credential-1"}, nil
 }
 
 func (*httpEnrollmentStore) GetInstallationByAgentID(_ context.Context, agentID string) (domain.EnrollmentInstallation, error) {
-	return domain.EnrollmentInstallation{InstallationID: agentID, NodeID: "node-1", Status: "ACTIVE", CredentialID: "generation-1"}, nil
+	return domain.EnrollmentInstallation{InstallationID: agentID, NodeID: "node-1", Status: "ACTIVE", EnrollmentID: "generation-1"}, nil
 }
 
 func (*httpEnrollmentStore) GetActiveInstallationByNode(_ context.Context, nodeID string) (domain.EnrollmentInstallation, error) {
-	return domain.EnrollmentInstallation{InstallationID: "bfbfe8c8-2bf5-4b77-86b0-29071c9ca1e5", NodeID: nodeID, Status: "ACTIVE", CredentialID: "generation-1"}, nil
+	return domain.EnrollmentInstallation{InstallationID: "bfbfe8c8-2bf5-4b77-86b0-29071c9ca1e5", NodeID: nodeID, Status: "ACTIVE", EnrollmentID: "generation-1"}, nil
 }

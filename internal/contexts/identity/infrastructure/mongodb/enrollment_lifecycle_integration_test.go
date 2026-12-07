@@ -48,7 +48,7 @@ func TestEnrollmentGateCompensationIsVersionFenced(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if closed.PreviousState != domain.EnrollmentGateOpen || closed.Version != 1 || closed.ActiveInstallationID != agentID || closed.ActiveBindingID != enrolled.CredentialID {
+	if closed.PreviousState != domain.EnrollmentGateOpen || closed.Version != 1 || closed.ActiveInstallationID != agentID || closed.ActiveBindingID != enrolled.EnrollmentID {
 		t.Fatalf("close transition = %+v", closed)
 	}
 	replay, err := store.CloseGate(ctx, "node-compensate", "lifecycle-op")
@@ -109,7 +109,7 @@ func TestInstallationLookupsAreSecretFreeAndReflectRevocation(t *testing.T) {
 	if err != nil {
 		t.Fatal("get active installation by Node ID", err)
 	}
-	if byID.InstallationID != result.AgentID || byID.NodeID != result.NodeID || byID.Status != "ACTIVE" || byID.CredentialID != result.CredentialID || byNode != byID {
+	if byID.InstallationID != result.AgentID || byID.NodeID != result.NodeID || byID.Status != "ACTIVE" || byID.EnrollmentID != result.EnrollmentID || byNode != byID {
 		t.Fatalf("installation lookup returned inconsistent binding: byID=%+v byNode=%+v", byID, byNode)
 	}
 	encoded, err := bson.Marshal(byID)
@@ -120,12 +120,12 @@ func TestInstallationLookupsAreSecretFreeAndReflectRevocation(t *testing.T) {
 		t.Fatal("installation lookup value contains a credential or invitation secret")
 	}
 	if err := store.credentials.RevokeEnrollment(ctx, port.RevokeEnrollmentCommand{
-		NodeID: result.NodeID, AgentID: result.AgentID, ExpectedBindingID: result.CredentialID,
+		NodeID: result.NodeID, AgentID: result.AgentID, ExpectedBindingID: result.EnrollmentID,
 	}); err != nil {
 		t.Fatal("revoke credential", err)
 	}
 	revoked, err := useCases.Queries.GetInstallationByAgentID(ctx, result.AgentID)
-	if err != nil || revoked.Status != "REVOKED" || revoked.CredentialID != result.CredentialID {
+	if err != nil || revoked.Status != "REVOKED" || revoked.EnrollmentID != result.EnrollmentID {
 		t.Fatalf("installation lookup should reflect revocation: installation=%+v err=%v", revoked, err)
 	}
 	if _, err := useCases.Queries.GetActiveInstallationByNode(ctx, result.NodeID); !errors.Is(err, domain.ErrEnrollmentNotFound) {
@@ -172,7 +172,7 @@ func TestRevokedAgentCanReEnrollWithoutLosingCredentialHistory(t *testing.T) {
 		t.Fatal("bind first Supervisor UID", err)
 	}
 	if err := useCases.Revoke.Execute(ctx, port.RevokeEnrollmentCommand{
-		NodeID: nodeID, AgentID: agentID, ExpectedBindingID: first.CredentialID,
+		NodeID: nodeID, AgentID: agentID, ExpectedBindingID: firstEnrollmentID,
 	}); err != nil {
 		t.Fatal("revoke first credentials", err)
 	}
@@ -302,7 +302,7 @@ func TestEnrollmentCancellationAndAgentCredentialRevocation(t *testing.T) {
 	if _, err := store.credentials.VerifyOTLP(ctx, enrolled.OTLPCredential.Token); err != nil {
 		t.Fatalf("OTLP token before revocation: %v", err)
 	}
-	revokeCmd := port.RevokeEnrollmentCommand{NodeID: "node-revoke", AgentID: revokeAgentID, ExpectedBindingID: enrolled.CredentialID}
+	revokeCmd := port.RevokeEnrollmentCommand{NodeID: "node-revoke", AgentID: revokeAgentID, ExpectedBindingID: enrolled.EnrollmentID}
 	if err := useCases.Revoke.Execute(ctx, revokeCmd); err != nil {
 		t.Fatal(err)
 	}
@@ -361,7 +361,7 @@ func TestRegistryReadsRepresentNodeLessAndRevokedOnlyAgents(t *testing.T) {
 	activeRes := enrollAgent("active", "node-reg-active", activeAgentID)
 	revokedRes := enrollAgent("revoked", "node-reg-revoked", revokedAgentID)
 	if err := useCases.Revoke.Execute(ctx, port.RevokeEnrollmentCommand{
-		NodeID: "node-reg-revoked", AgentID: revokedAgentID, ExpectedBindingID: revokedRes.CredentialID,
+		NodeID: "node-reg-revoked", AgentID: revokedAgentID, ExpectedBindingID: revokedRes.EnrollmentID,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -379,21 +379,21 @@ func TestRegistryReadsRepresentNodeLessAndRevokedOnlyAgents(t *testing.T) {
 	}
 
 	for _, tc := range []struct {
-		agentID string
-		nodeID  string
-		status  string
-		credID  string
+		agentID      string
+		nodeID       string
+		status       string
+		enrollmentID string
 	}{
-		{activeAgentID, "node-reg-active", string(domain.EnrollmentActive), activeRes.CredentialID},
-		{revokedAgentID, "node-reg-revoked", string(domain.EnrollmentRevoked), revokedRes.CredentialID},
-		{nodeLessAgentID, "", string(domain.EnrollmentActive), nodeLessRes.CredentialID},
+		{activeAgentID, "node-reg-active", string(domain.EnrollmentActive), activeRes.EnrollmentID},
+		{revokedAgentID, "node-reg-revoked", string(domain.EnrollmentRevoked), revokedRes.EnrollmentID},
+		{nodeLessAgentID, "", string(domain.EnrollmentActive), nodeLessRes.EnrollmentID},
 	} {
 		got, lookupErr := store.GetInstallationByAgentID(ctx, tc.agentID)
 		if lookupErr != nil {
 			t.Fatalf("GetInstallationByAgentID(%s) err=%v", tc.agentID, lookupErr)
 		}
-		if got.InstallationID != tc.agentID || got.NodeID != tc.nodeID || got.Status != tc.status || got.CredentialID != tc.credID {
-			t.Fatalf("GetInstallationByAgentID(%s) = %+v, want node=%q status=%q cred=%q", tc.agentID, got, tc.nodeID, tc.status, tc.credID)
+		if got.InstallationID != tc.agentID || got.NodeID != tc.nodeID || got.Status != tc.status || got.EnrollmentID != tc.enrollmentID {
+			t.Fatalf("GetInstallationByAgentID(%s) = %+v, want node=%q status=%q enrollment=%q", tc.agentID, got, tc.nodeID, tc.status, tc.enrollmentID)
 		}
 	}
 

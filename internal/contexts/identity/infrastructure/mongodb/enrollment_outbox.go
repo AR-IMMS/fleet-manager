@@ -20,11 +20,11 @@ type enrollmentOutboxRecord struct {
 }
 
 // appendEnrollmentCompleted is called only inside the successful exchange transaction.
-func (s *MongoEnrollmentStore) appendEnrollmentCompleted(ctx context.Context, invite invitationRecord, agentID, credentialID string) error {
+func (s *MongoEnrollmentStore) appendEnrollmentCompleted(ctx context.Context, invite invitationRecord, agentID, enrollmentID string) error {
 	now := s.clock()
 	event := domain.EnrollmentCompleted{
-		EventID: "enrollment:" + invite.InvitationID, EventType: "fleet.enrollment.completed", SchemaVersion: 1, OccurredAt: now,
-		Data: domain.EnrollmentCompletedData{OperationID: invite.OperationID, InvitationID: invite.InvitationID, InstallationID: agentID, NodeID: invite.NodeID, FleetBindingID: credentialID},
+		EventID: "enrollment:" + invite.InvitationID, EventType: "fleet.enrollment.completed", SchemaVersion: 2, OccurredAt: now,
+		Data: domain.EnrollmentCompletedData{OperationID: invite.OperationID, InvitationID: invite.InvitationID, InstallationID: agentID, NodeID: invite.NodeID, FleetBindingID: enrollmentID},
 	}
 	_, err := s.database.Collection(enrollmentOutboxName).InsertOne(ctx, bson.M{"_id": event.EventID, "event": event, "available_at": now})
 	return err

@@ -124,7 +124,7 @@ func (h *Handler) GetEnrollmentOperation(ctx context.Context, req *fleetv1.GetEn
 		Status:       mappedStatus,
 	}
 	if mappedStatus == fleetv1.EnrollmentOperationStatus_ENROLLMENT_OPERATION_STATUS_EXCHANGED {
-		enrollmentID := summary.CredentialID
+		enrollmentID := summary.EnrollmentID
 		if summary.AgentID == "" || enrollmentID == "" {
 			return nil, status.Error(codes.FailedPrecondition, "exchanged operation is missing agent or enrollment identity")
 		}

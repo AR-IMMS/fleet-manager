@@ -24,10 +24,13 @@ func (s *MongoEnrollmentStore) UnlinkInstallation(ctx context.Context, cmd port.
 	if _, err := domain.ParseAgentID(cmd.AgentID); err != nil {
 		return domain.ErrEnrollmentConflict
 	}
-	for _, id := range []string{cmd.OperationID, cmd.NodeID, cmd.ExpectedBindingID} {
+	for _, id := range []string{cmd.OperationID, cmd.NodeID} {
 		if id == "" || strings.TrimSpace(id) != id {
 			return domain.ErrEnrollmentConflict
 		}
+	}
+	if !domain.IsValidUUIDv4(cmd.ExpectedBindingID) {
+		return domain.ErrEnrollmentConflict
 	}
 	if err := durabilityFault(ctx, s.database.Name(), cmd.OperationID, "unlink", "before-transaction"); err != nil {
 		return err
@@ -80,19 +83,22 @@ func (s *MongoEnrollmentStore) unlinkInTransaction(ctx context.Context, cmd port
 	if len(gate.BoundAgentIDs) != 1 || gate.BoundAgentIDs[0] != cmd.AgentID {
 		return domain.ErrEnrollmentConflict
 	}
-	var anchor credentialRecord
-	err = s.credentials.collection.FindOne(ctx, bson.M{"_id": cmd.ExpectedBindingID}).Decode(&anchor)
+	var enrollment enrollmentRecord
+	err = s.database.Collection(enrollmentsCollectionName).FindOne(ctx, bson.M{"_id": cmd.ExpectedBindingID}).Decode(&enrollment)
 	if errors.Is(err, mongo.ErrNoDocuments) {
 		return domain.ErrEnrollmentNotFound
 	}
 	if err != nil {
 		return err
 	}
+	if enrollment.AgentID != cmd.AgentID || enrollment.NodeID != cmd.NodeID {
+		return domain.ErrEnrollmentConflict
+	}
 	// An unexpected active enrollment means the snapshot no longer represents the
 	// Node. A previously revoked exact generation may still be safely released.
 	count, err := s.database.Collection(enrollmentsCollectionName).CountDocuments(
 		ctx,
-		bson.M{"node_id": cmd.NodeID, "status": string(domain.EnrollmentActive), "_id": bson.M{"$ne": anchor.EnrollmentID}},
+		bson.M{"node_id": cmd.NodeID, "status": string(domain.EnrollmentActive), "_id": bson.M{"$ne": enrollment.ID}},
 	)
 	if err != nil {
 		return err

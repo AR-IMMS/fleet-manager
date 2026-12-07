@@ -46,7 +46,7 @@ func TestFencedRevocationLifecycle(t *testing.T) {
 		return result, enrollmentID, command
 	}
 	first, firstEnrollmentID, attempt := enroll("first", "")
-	target := port.RevokeEnrollmentCommand{AgentID: first.AgentID, NodeID: first.NodeID, ExpectedBindingID: first.CredentialID}
+	target := port.RevokeEnrollmentCommand{AgentID: first.AgentID, NodeID: first.NodeID, ExpectedBindingID: firstEnrollmentID}
 	principal, err := store.credentials.Verify(ctx, first.Credential)
 	if err != nil {
 		t.Fatal(err)
@@ -65,7 +65,7 @@ func TestFencedRevocationLifecycle(t *testing.T) {
 		}
 	}
 	missing := target
-	missing.ExpectedBindingID = "missing"
+	missing.ExpectedBindingID = uuid.NewString()
 	if err := store.credentials.RevokeEnrollment(ctx, missing); !errors.Is(err, domain.ErrEnrollmentNotFound) {
 		t.Fatalf("missing target: %v", err)
 	}
@@ -135,7 +135,7 @@ func TestFencedRevocationRejectsInconsistentPairs(t *testing.T) {
 				t.Fatal(err)
 			}
 			err = store.credentials.RevokeEnrollment(ctx, port.RevokeEnrollmentCommand{
-				AgentID: seeded.agentID, NodeID: "node", ExpectedBindingID: seeded.opampID,
+				AgentID: seeded.agentID, NodeID: "node", ExpectedBindingID: seeded.enrollmentID,
 			})
 			want := string(domain.CredentialActive)
 			if scenario == "expired" {
@@ -168,7 +168,7 @@ func TestFencedRevocationRollback(t *testing.T) {
 	injected := errors.New("injected later unlink failure")
 	_, err = session.WithTransaction(ctx, func(txCtx context.Context) (any, error) {
 		if err := store.credentials.revokeEnrollmentInTransaction(txCtx, port.RevokeEnrollmentCommand{
-			AgentID: seeded.agentID, NodeID: "node", ExpectedBindingID: seeded.opampID,
+			AgentID: seeded.agentID, NodeID: "node", ExpectedBindingID: seeded.enrollmentID,
 		}); err != nil {
 			return nil, err
 		}

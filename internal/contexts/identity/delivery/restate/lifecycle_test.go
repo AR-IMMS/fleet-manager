@@ -36,7 +36,11 @@ func (s *lifecycleStore) UnlinkInstallation(_ context.Context, cmd port.UnlinkIn
 }
 
 func TestLifecycleDefinitionAndMapping(t *testing.T) {
-	store := &lifecycleStore{transition: port.EnrollmentGateTransition{Version: 5, PreviousState: domain.EnrollmentGateOpen, ActiveInstallationID: "agent", ActiveBindingID: "credential"}}
+	const (
+		agentUUID    = "11111111-1111-4111-8111-111111111111"
+		enrollmentID = "22222222-2222-4222-8222-222222222222"
+	)
+	store := &lifecycleStore{transition: port.EnrollmentGateTransition{Version: 5, PreviousState: domain.EnrollmentGateOpen, ActiveInstallationID: agentUUID, ActiveBindingID: enrollmentID}}
 	gate := usecase.ManageEnrollmentGateUseCase{Store: store, Lifetimes: usecase.EnrollmentLifetimes{DefaultInviteTTL: time.Minute, MaximumInviteTTL: time.Hour, RecoveryTTL: time.Hour}}
 	h, err := NewIdentityLifecycleHandler(gate, usecase.UnlinkInstallationUseCase{Store: store})
 	if err != nil {
@@ -52,19 +56,20 @@ func TestLifecycleDefinitionAndMapping(t *testing.T) {
 		}
 	}
 	ctx := context.Background()
-	r, err := h.close(ctx, CloseGateRequest{SchemaVersion: 1, NodeID: "node", OperationID: "operation"})
-	if err != nil || r.ActiveBinding == nil || r.ActiveBinding.BindingID != "credential" || r.Version != 5 {
+	r, err := h.close(ctx, CloseGateRequest{SchemaVersion: 2, NodeID: "node", OperationID: "operation"})
+	if err != nil || r.ActiveBinding == nil || r.ActiveBinding.BindingID != enrollmentID || r.Version != 5 {
 		t.Fatalf("bad snapshot: %+v %v", r, err)
 	}
 	raw, err := json.Marshal(r)
-	if err != nil || string(raw) != `{"node_id":"node","operation_id":"operation","version":5,"previous_state":"OPEN","active_binding":{"installation_id":"agent","binding_id":"credential"}}` {
+	want := `{"node_id":"node","operation_id":"operation","version":5,"previous_state":"OPEN","active_binding":{"installation_id":"` + agentUUID + `","binding_id":"` + enrollmentID + `"}}`
+	if err != nil || string(raw) != want {
 		t.Fatalf("unexpected JSON: %s", raw)
 	}
-	out, err := h.executeUnlink(ctx, UnlinkRequest{SchemaVersion: 1, NodeID: "node", OperationID: "operation", AgentID: "agent", ExpectedBindingID: "credential", GateVersion: 5})
-	if err != nil || !out.Completed || store.unlink.ExpectedBindingID != "credential" || store.unlink.GateVersion != 5 || store.unlink.OperationID != "operation" {
+	out, err := h.executeUnlink(ctx, UnlinkRequest{SchemaVersion: 2, NodeID: "node", OperationID: "operation", AgentID: agentUUID, ExpectedBindingID: enrollmentID, GateVersion: 5})
+	if err != nil || !out.Completed || store.unlink.ExpectedBindingID != enrollmentID || store.unlink.GateVersion != 5 || store.unlink.OperationID != "operation" {
 		t.Fatal("unlink mapping failed")
 	}
-	out, err = h.complete(ctx, CompleteGateRequest{SchemaVersion: 1, NodeID: "node", OperationID: "operation", Version: 5, State: "OPEN"})
+	out, err = h.complete(ctx, CompleteGateRequest{SchemaVersion: 2, NodeID: "node", OperationID: "operation", Version: 5, State: "OPEN"})
 	if err != nil || !out.Completed || store.completion.State != "OPEN" || store.completion.Version != 5 {
 		t.Fatal("completion mapping failed")
 	}
@@ -72,18 +77,41 @@ func TestLifecycleDefinitionAndMapping(t *testing.T) {
 	if _, err := h.close(ctx, CloseGateRequest{NodeID: "node", OperationID: "operation"}); !sdk.IsTerminalError(err) {
 		t.Fatal("partial binding accepted")
 	}
+	store.transition.ActiveBindingID = "not-a-uuidv4"
+	if _, err := h.close(ctx, CloseGateRequest{SchemaVersion: 2, NodeID: "node", OperationID: "operation"}); !sdk.IsTerminalError(err) {
+		t.Fatal("non-UUIDv4 binding accepted")
+	}
 }
 
 func TestLifecycleValidationAndErrorClassification(t *testing.T) {
+	const (
+		agentUUID    = "11111111-1111-4111-8111-111111111111"
+		enrollmentID = "22222222-2222-4222-8222-222222222222"
+	)
 	h := &IdentityLifecycleHandler{}
 	if _, err := h.CloseEnrollmentGate(nil, CloseGateRequest{}); !sdk.IsTerminalError(err) {
 		t.Fatal("bad close accepted")
 	}
-	if _, err := h.UnlinkInstallation(nil, UnlinkRequest{SchemaVersion: 1, NodeID: "node", OperationID: "op", AgentID: "agent", ExpectedBindingID: "binding"}); !sdk.IsTerminalError(err) {
+	if _, err := h.CloseEnrollmentGate(nil, CloseGateRequest{SchemaVersion: 1, NodeID: "node", OperationID: "op"}); !sdk.IsTerminalError(err) {
+		t.Fatal("v1 close accepted")
+	}
+	if _, err := h.UnlinkInstallation(nil, UnlinkRequest{SchemaVersion: 2, NodeID: "node", OperationID: "op", AgentID: agentUUID, ExpectedBindingID: enrollmentID}); !sdk.IsTerminalError(err) {
 		t.Fatal("bad fence accepted")
 	}
-	if _, err := h.CompleteEnrollmentGate(nil, CompleteGateRequest{SchemaVersion: 1, NodeID: "node", OperationID: "op", Version: 1, State: "bad"}); !sdk.IsTerminalError(err) {
+	if _, err := h.UnlinkInstallation(nil, UnlinkRequest{SchemaVersion: 1, NodeID: "node", OperationID: "op", AgentID: agentUUID, ExpectedBindingID: enrollmentID, GateVersion: 1}); !sdk.IsTerminalError(err) {
+		t.Fatal("v1 unlink accepted")
+	}
+	if _, err := h.UnlinkInstallation(nil, UnlinkRequest{SchemaVersion: 2, NodeID: "node", OperationID: "op", AgentID: agentUUID, ExpectedBindingID: "credential-id", GateVersion: 1}); !sdk.IsTerminalError(err) {
+		t.Fatal("non-UUIDv4 binding accepted")
+	}
+	if _, err := h.CompleteEnrollmentGate(nil, CompleteGateRequest{SchemaVersion: 2, NodeID: "node", OperationID: "op", Version: 1, State: "bad"}); !sdk.IsTerminalError(err) {
 		t.Fatal("bad state accepted")
+	}
+	if _, err := h.CompleteEnrollmentGate(nil, CompleteGateRequest{SchemaVersion: 1, NodeID: "node", OperationID: "op", Version: 1, State: "OPEN"}); !sdk.IsTerminalError(err) {
+		t.Fatal("v1 complete accepted")
+	}
+	if _, err := h.CompleteEnrollmentGate(nil, CompleteGateRequest{SchemaVersion: 2, NodeID: "node", OperationID: "op", Version: maxSafeJSInteger + 1, State: "OPEN"}); !sdk.IsTerminalError(err) {
+		t.Fatal("unsafe gate version accepted")
 	}
 	for _, err := range []error{domain.ErrEnrollmentConflict, domain.ErrEnrollmentNotFound} {
 		if !sdk.IsTerminalError(mapError(err)) {
