@@ -115,6 +115,9 @@ func validVerifier(_ context.Context, credential string) (domain.Principal, erro
 	if credential == "unavailable" {
 		return domain.Principal{}, port.ErrVerifierUnavailable
 	}
+	if credential == "agent2" {
+		return domain.NewPrincipal("bfbfe8c8-2bf5-4b77-86b0-29071c9ca1e6", "enrollment-002", "credential-002")
+	}
 	return domain.NewPrincipal("bfbfe8c8-2bf5-4b77-86b0-29071c9ca1e5", "enrollment-001", "credential-001")
 }
 
@@ -238,7 +241,7 @@ func TestWebSocketAuthenticationAndProtocol(t *testing.T) {
 			t.Fatalf("unexpected auth result: response=%v err=%v", response, err)
 		}
 	}
-	// Reconnects are authenticated independently; this slice does not bind UID ownership.
+	// Reconnects authenticate independently; the fake authorizer allows each test UID.
 	for i := 0; i < 2; i++ {
 		conn, response, err := dialer.Dial(url, http.Header{"Authorization": []string{"Bearer valid"}})
 		if response != nil {

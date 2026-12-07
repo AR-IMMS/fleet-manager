@@ -74,6 +74,18 @@ func wireRuntime(
 	if err != nil {
 		return runtime, fmt.Errorf("initialize identity authenticator: %w", err)
 	}
+	var callbacks *identityopamp.CallbackAdapter
+	if cfg.Enabled {
+		var callbackErr error
+		callbacks, callbackErr = identityopamp.NewCallbackAdapter(
+			runtime.authenticator,
+			usecase.AuthorizeSupervisorSessionUseCase{Authorizer: runtime.credentialStore},
+			logger,
+		)
+		if callbackErr != nil {
+			return runtime, fmt.Errorf("initialize OpAMP callbacks: %w", callbackErr)
+		}
+	}
 	var enrollmentRoutes []*identityhttp.EnrollmentRoutes
 	if cfg.Enrollment.Enabled {
 		enrollmentStore, storeErr := identitymongo.NewMongoEnrollmentStore(db.Handle(), cfg.Enrollment.EncryptionKey)
@@ -89,6 +101,9 @@ func wireRuntime(
 		gateUseCase := usecase.ManageEnrollmentGateUseCase{Store: enrollmentStore, Lifetimes: lifetimes}
 		queriesUseCase := usecase.QueryEnrollmentUseCase{Reader: enrollmentStore, Lifetimes: lifetimes}
 		unlinkUseCase := usecase.UnlinkInstallationUseCase{Store: enrollmentStore}
+		if callbacks != nil {
+			unlinkUseCase.Sessions = callbacks.Sessions()
+		}
 		routes, handlerErr := identityhttp.NewEnrollmentRoutes(&identityhttp.EnrollmentUseCases{
 			Exchange: usecase.ExchangeInvitationUseCase{Store: enrollmentStore, Lifetimes: lifetimes, OpAMPEndpoint: cfg.Enrollment.OpAMPEndpoint},
 			Recover:  usecase.RecoverEnrollmentUseCase{Store: enrollmentStore, Lifetimes: lifetimes},
@@ -162,14 +177,6 @@ func wireRuntime(
 	}
 
 	if cfg.Enabled {
-		callbacks, callbackErr := identityopamp.NewCallbackAdapter(
-			runtime.authenticator,
-			usecase.AuthorizeSupervisorSessionUseCase{Authorizer: runtime.credentialStore},
-			logger,
-		)
-		if callbackErr != nil {
-			return runtime, fmt.Errorf("initialize OpAMP callbacks: %w", callbackErr)
-		}
 		runtime.opamp, err = identityopamp.NewServer(cfg.OpAMPConfig, callbacks, logger)
 		if err != nil {
 			return runtime, fmt.Errorf("initialize OpAMP server: %w", err)

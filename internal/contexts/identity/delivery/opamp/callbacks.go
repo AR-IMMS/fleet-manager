@@ -8,8 +8,10 @@ import (
 	"net/http"
 	"reflect"
 	"strings"
+	"time"
 
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port"
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/session"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 	"github.com/open-telemetry/opamp-go/protobufs"
 	"github.com/open-telemetry/opamp-go/server/types"
@@ -34,6 +36,7 @@ type CallbackAdapter struct {
 	authenticator ConnectionAuthenticator
 	authorizer    SupervisorSessionAuthorizer
 	logger        *slog.Logger
+	registry      *session.Registry
 }
 
 // NewCallbackAdapter constructs an OpAMP callback adapter.
@@ -60,6 +63,7 @@ func NewCallbackAdapter(
 		authenticator: authenticator,
 		authorizer:    authorizer,
 		logger:        logger,
+		registry:      session.NewRegistry(),
 	}, nil
 }
 
@@ -108,14 +112,30 @@ func (h *CallbackAdapter) onConnecting(r *http.Request) types.ConnectionResponse
 // connectionCallbacks creates handlers bound to one authenticated identity.
 //
 // The principal is captured directly rather than recovered from client-reported
-// metadata. Connection callbacks do not establish global session ownership yet.
+// metadata. A socket becomes the current owner only after UID authorization.
 func (h *CallbackAdapter) connectionCallbacks(
 	principal domain.Principal,
 ) types.ConnectionCallbacks {
 	logger := h.logger.With("agent_id", principal.AgentID().String())
+	var lease *session.Lease
+	closeConn := func(conn types.Connection) {
+		h.registry.Close(lease, time.Now().UTC())
+		if err := conn.Disconnect(); err != nil {
+			logger.Debug("OpAMP connection close returned an error")
+		}
+	}
 
 	return types.ConnectionCallbacks{
-		OnConnected: func(ctx context.Context, _ types.Connection) {
+		OnConnected: func(ctx context.Context, conn types.Connection) {
+			lease = h.registry.Open(principal, func() {
+				if err := conn.Disconnect(); err != nil {
+					logger.Debug("OpAMP connection close returned an error")
+				}
+			})
+			if lease == nil {
+				closeConn(conn)
+				return
+			}
 			logger.InfoContext(ctx, "OpAMP connection established")
 		},
 
@@ -124,14 +144,16 @@ func (h *CallbackAdapter) connectionCallbacks(
 			conn types.Connection,
 			message *protobufs.AgentToServer,
 		) *protobufs.ServerToAgent {
+			if lease == nil || ctx.Err() != nil {
+				closeConn(conn)
+				return nil
+			}
 			// OpAMP instance identifiers contain exactly 16 bytes. An invalid
 			// identifier cannot be used to correlate a protocol response.
 			if message == nil || len(message.InstanceUid) != 16 {
 				logger.WarnContext(ctx, "OpAMP message rejected: invalid instance UID")
 
-				if err := conn.Disconnect(); err != nil {
-					logger.DebugContext(ctx, "OpAMP connection close returned an error")
-				}
+				closeConn(conn)
 
 				return nil
 			}
@@ -141,12 +163,14 @@ func (h *CallbackAdapter) connectionCallbacks(
 				} else {
 					logger.WarnContext(ctx, "OpAMP message rejected: identity store unavailable")
 				}
-				if disconnectErr := conn.Disconnect(); disconnectErr != nil {
-					logger.DebugContext(ctx, "OpAMP connection close returned an error")
-				}
+				closeConn(conn)
 				return nil
 			}
 
+			if ctx.Err() != nil || !h.registry.Accept(lease, time.Now().UTC()) {
+				closeConn(conn)
+				return nil
+			}
 			// This bootstrap response advertises no server capabilities.
 			// Status acceptance and remote configuration are introduced only
 			// when their application behavior and tests exist.
@@ -156,6 +180,7 @@ func (h *CallbackAdapter) connectionCallbacks(
 		},
 
 		OnConnectionClose: func(_ types.Connection) {
+			h.registry.Close(lease, time.Now().UTC())
 			logger.Info("OpAMP connection closed")
 		},
 
@@ -213,3 +238,6 @@ func unauthorized() types.ConnectionResponse {
 		},
 	}
 }
+
+// Sessions exposes process-local evidence and exact-enrollment invalidation.
+func (h *CallbackAdapter) Sessions() *session.Registry { return h.registry }

@@ -9,7 +9,10 @@ import (
 
 // UnlinkInstallationUseCase releases the exact technical binding under a gate
 // acquired by the caller. Business finalization and gate completion stay external.
-type UnlinkInstallationUseCase struct{ Store port.UnlinkStore }
+type UnlinkInstallationUseCase struct {
+	Store    port.UnlinkStore
+	Sessions port.EnrollmentSessionInvalidator
+}
 
 // Execute rejects incomplete fences before delegating the atomic transition.
 func (u UnlinkInstallationUseCase) Execute(ctx context.Context, cmd port.UnlinkInstallationCommand) error {
@@ -24,5 +27,14 @@ func (u UnlinkInstallationUseCase) Execute(ctx context.Context, cmd port.UnlinkI
 	if u.Store == nil {
 		return domain.ErrEnrollmentUnavailable
 	}
-	return u.Store.UnlinkInstallation(ctx, cmd)
+	if err := u.Store.UnlinkInstallation(ctx, cmd); err != nil {
+		return err
+	}
+	if u.Sessions != nil {
+		agentID, err := domain.ParseAgentID(cmd.AgentID)
+		if err == nil {
+			u.Sessions.InvalidateEnrollment(agentID, cmd.ExpectedBindingID)
+		}
+	}
+	return nil
 }
