@@ -12,41 +12,55 @@ import (
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/usecase"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
+	"github.com/google/uuid"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 // TestTechnicalUnlinkLifecycle proves concurrent retries, token invalidation,
-// exact binding release, and historical replay after another Agent enrolls.
+// exact binding release, retained Agent identity, and historical replay after
+// another Agent enrolls.
 func TestTechnicalUnlinkLifecycle(t *testing.T) {
 	ctx, db := newMigrationTestDatabase(t)
 	store := pairingTestStore(t, ctx, db)
 	lifetimes := usecase.EnrollmentLifetimes{DefaultInviteTTL: time.Minute, MaximumInviteTTL: time.Hour, RecoveryTTL: time.Hour}
 	create := usecase.CreateInvitationUseCase{Store: store, Lifetimes: lifetimes}
 	exchange := usecase.ExchangeInvitationUseCase{Store: store, Lifetimes: lifetimes, OpAMPEndpoint: "wss://fleet.example.test/v1/opamp"}
-	invite := func(suffix string) usecase.InvitationResult {
+	invite := func(suffix, targetAgentID string) usecase.InvitationResult {
 		t.Helper()
-		got, err := create.Execute(ctx, usecase.CreateInvitationCommand{OperationID: "invite-" + suffix, CorePrincipalID: "core", IdempotencyKey: "key-" + suffix, ActorID: "operator", NodeID: "node"})
+		got, err := create.Execute(ctx, usecase.CreateInvitationCommand{
+			OperationID: "invite-" + suffix, CorePrincipalID: "core", IdempotencyKey: "key-" + suffix,
+			ActorID: "operator", NodeID: "node", TargetAgentID: targetAgentID,
+		})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return got
 	}
-	enroll := func(i usecase.InvitationResult, agent, suffix string) (domain.EnrollmentResult, error) {
-		return exchange.Execute(ctx, usecase.ExchangeInvitationCommand{AttemptID: "attempt-" + suffix, AgentID: agent, InvitationToken: i.Secret, RecoveryProof: "recovery-proof-012345678901234567890123456789"})
+	enroll := func(i usecase.InvitationResult, agent, suffix string) (domain.EnrollmentResult, string, error) {
+		res, err := exchange.Execute(ctx, usecase.ExchangeInvitationCommand{
+			AttemptID: "attempt-" + suffix, AgentID: agent, InvitationToken: i.Secret,
+			RecoveryProof: "recovery-proof-012345678901234567890123456789",
+		})
+		if err != nil {
+			return res, "", err
+		}
+		return res, lookupInvitationEnrollmentID(t, ctx, db, i.InvitationID), nil
 	}
-	firstInvite := invite("first")
-	first, err := enroll(firstInvite, "agent-a", "first")
+	agentA := uuid.NewString()
+	agentB := uuid.NewString()
+	firstInvite := invite("first", "")
+	first, firstEnrollmentID, err := enroll(firstInvite, agentA, "first")
 	if err != nil {
 		t.Fatal(err)
 	}
-	stale := invite("stale")
+	stale := invite("stale", "")
 	gate, err := store.CloseGate(ctx, "node", "unlink-a")
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := port.UnlinkInstallationCommand{OperationID: "unlink-a", NodeID: "node", AgentID: "agent-a", ExpectedBindingID: first.CredentialID, GateVersion: gate.Version}
+	cmd := port.UnlinkInstallationCommand{OperationID: "unlink-a", NodeID: "node", AgentID: agentA, ExpectedBindingID: first.CredentialID, GateVersion: gate.Version}
 	var wg sync.WaitGroup
 	errs := make(chan error, 8)
 	for range 8 {
@@ -60,7 +74,10 @@ func TestTechnicalUnlinkLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	assertCredentialPair(t, ctx, db, firstInvite.InvitationID, first, "REVOKED")
+	assertCredentialPair(t, ctx, db, firstEnrollmentID, first, string(domain.EnrollmentRevoked))
+	if agentCount, err := db.Collection(agentsCollectionName).CountDocuments(ctx, bson.M{"_id": agentA}); err != nil || agentCount != 1 {
+		t.Fatalf("unlinked Agent must stay in identity_agents: count=%d err=%v", agentCount, err)
+	}
 	if _, err := store.credentials.Verify(ctx, first.Credential); !errors.Is(err, domain.ErrCredentialRejected) {
 		t.Fatalf("revoked OpAMP: %v", err)
 	}
@@ -71,7 +88,7 @@ func TestTechnicalUnlinkLifecycle(t *testing.T) {
 		t.Fatalf("active binding: %v", err)
 	}
 	recoverEnrollment := usecase.RecoverEnrollmentUseCase{Store: store, Lifetimes: lifetimes}
-	if _, err := recoverEnrollment.Execute(ctx, "attempt-first", "agent-a", "recovery-proof-012345678901234567890123456789"); !errors.Is(err, domain.ErrEnrollmentRecoveryRejected) {
+	if _, err := recoverEnrollment.Execute(ctx, "attempt-first", agentA, "recovery-proof-012345678901234567890123456789"); !errors.Is(err, domain.ErrEnrollmentRecoveryRejected) {
 		t.Fatalf("revoked recovery: %v", err)
 	}
 	var current gateRecord
@@ -81,21 +98,21 @@ func TestTechnicalUnlinkLifecycle(t *testing.T) {
 	if err := store.CompleteGate(ctx, "node", cmd.OperationID, cmd.GateVersion, domain.EnrollmentGateOpen); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := enroll(stale, "agent-b", "stale"); err == nil {
+	if _, _, err := enroll(stale, agentB, "stale"); err == nil {
 		t.Fatal("stale invitation accepted")
 	}
 	if err := db.Collection(invitationEscrowName).FindOne(ctx, bson.M{"_id": stale.InvitationID}).Err(); !errors.Is(err, mongo.ErrNoDocuments) {
 		t.Fatalf("stale escrow: %v", err)
 	}
-	secondInvite := invite("second")
-	second, err := enroll(secondInvite, "agent-b", "second")
+	secondInvite := invite("second", "")
+	second, secondEnrollmentID, err := enroll(secondInvite, agentB, "second")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := store.UnlinkInstallation(ctx, cmd); err != nil {
 		t.Fatal(err)
 	}
-	assertCredentialPair(t, ctx, db, secondInvite.InvitationID, second, "ACTIVE")
+	assertCredentialPair(t, ctx, db, secondEnrollmentID, second, string(domain.EnrollmentActive))
 	// A newer acquisition must remain owned even when the old unlink is retried.
 	newer, err := store.CloseGate(ctx, "node", "unlink-b")
 	if err != nil {
@@ -107,23 +124,23 @@ func TestTechnicalUnlinkLifecycle(t *testing.T) {
 	if err := db.Collection(gatesCollectionName).FindOne(ctx, bson.M{"_id": "node"}).Decode(&current); err != nil || current.PendingOperationID != "unlink-b" || current.Version != newer.Version {
 		t.Fatalf("new gate: %+v %v", current, err)
 	}
-	next := port.UnlinkInstallationCommand{OperationID: "unlink-b", NodeID: "node", AgentID: "agent-b", ExpectedBindingID: second.CredentialID, GateVersion: newer.Version}
+	next := port.UnlinkInstallationCommand{OperationID: "unlink-b", NodeID: "node", AgentID: agentB, ExpectedBindingID: second.CredentialID, GateVersion: newer.Version}
 	if err := store.UnlinkInstallation(ctx, next); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.CompleteGate(ctx, "node", next.OperationID, next.GateVersion, domain.EnrollmentGateOpen); err != nil {
 		t.Fatal(err)
 	}
-	thirdInvite := invite("third")
-	third, err := enroll(thirdInvite, "agent-b", "third")
+	thirdInvite := invite("third", agentB)
+	third, thirdEnrollmentID, err := enroll(thirdInvite, agentB, "third")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := store.UnlinkInstallation(ctx, next); err != nil {
 		t.Fatal(err)
 	}
-	assertCredentialPair(t, ctx, db, thirdInvite.InvitationID, third, "ACTIVE")
-	cmd.AgentID = "agent-b"
+	assertCredentialPair(t, ctx, db, thirdEnrollmentID, third, string(domain.EnrollmentActive))
+	cmd.AgentID = agentB
 	if err := store.UnlinkInstallation(ctx, cmd); !errors.Is(err, domain.ErrEnrollmentConflict) {
 		t.Fatalf("changed replay: %v", err)
 	}
@@ -134,7 +151,7 @@ func TestTechnicalUnlinkLifecycle(t *testing.T) {
 func TestTechnicalUnlinkRollback(t *testing.T) {
 	ctx, db := newMigrationTestDatabase(t)
 	store := pairingTestStore(t, ctx, db)
-	cmd := seedUnlinkTarget(t, ctx, store)
+	seeded, cmd := seedUnlinkTarget(t, ctx, db, store)
 	// Seed a pending invitation and escrow before the injected failure. Both must
 	// survive an aborted transaction, as must credentials and gate ownership.
 	if _, err := db.Collection(invitationsCollectionName).InsertOne(ctx, invitationRecord{ID: "pending", InvitationID: "pending", NodeID: "node", Status: string(domain.InvitationPending), CorePrincipalID: "core", IdempotencyHash: "pending", TokenHash: "pending"}); err != nil {
@@ -152,7 +169,7 @@ func TestTechnicalUnlinkRollback(t *testing.T) {
 	if err := store.UnlinkInstallation(ctx, cmd); !errors.Is(err, domain.ErrEnrollmentUnavailable) {
 		t.Fatalf("expected rollback: %v", err)
 	}
-	assertUnlinkUnchanged(t, ctx, store, cmd)
+	assertUnlinkUnchanged(t, ctx, store, seeded, cmd)
 	var pending invitationRecord
 	if err := db.Collection(invitationsCollectionName).FindOne(ctx, bson.M{"_id": "pending"}).Decode(&pending); err != nil || pending.Status != string(domain.InvitationPending) {
 		t.Fatalf("invitation rollback: %v %s", err, pending.Status)
@@ -167,9 +184,12 @@ func TestTechnicalUnlinkRollback(t *testing.T) {
 func TestTechnicalUnlinkFences(t *testing.T) {
 	ctx, db := newMigrationTestDatabase(t)
 	store := pairingTestStore(t, ctx, db)
-	cmd := seedUnlinkTarget(t, ctx, store)
+	seeded, cmd := seedUnlinkTarget(t, ctx, db, store)
 	for _, mutate := range []func(*port.UnlinkInstallationCommand){
-		func(c *port.UnlinkInstallationCommand) { c.NodeID = "other" }, func(c *port.UnlinkInstallationCommand) { c.AgentID = "other" }, func(c *port.UnlinkInstallationCommand) { c.ExpectedBindingID = "other" }, func(c *port.UnlinkInstallationCommand) { c.GateVersion++ },
+		func(c *port.UnlinkInstallationCommand) { c.NodeID = "other" },
+		func(c *port.UnlinkInstallationCommand) { c.AgentID = uuid.NewString() },
+		func(c *port.UnlinkInstallationCommand) { c.ExpectedBindingID = "other" },
+		func(c *port.UnlinkInstallationCommand) { c.GateVersion++ },
 	} {
 		bad := cmd
 		mutate(&bad)
@@ -177,14 +197,14 @@ func TestTechnicalUnlinkFences(t *testing.T) {
 			t.Fatalf("invalid fence: %v", err)
 		}
 	}
-	assertUnlinkUnchanged(t, ctx, store, cmd)
-	if _, err := db.Collection(gatesCollectionName).UpdateOne(ctx, bson.M{"_id": "node"}, bson.M{"$push": bson.M{"bound_agent_ids": "other"}}); err != nil {
+	assertUnlinkUnchanged(t, ctx, store, seeded, cmd)
+	if _, err := db.Collection(gatesCollectionName).UpdateOne(ctx, bson.M{"_id": "node"}, bson.M{"$push": bson.M{"bound_agent_ids": uuid.NewString()}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.UnlinkInstallation(ctx, cmd); !errors.Is(err, domain.ErrEnrollmentConflict) {
 		t.Fatalf("ambiguous binding: %v", err)
 	}
-	if _, err := db.Collection(gatesCollectionName).UpdateOne(ctx, bson.M{"_id": "node"}, bson.M{"$pull": bson.M{"bound_agent_ids": "other"}}); err != nil {
+	if _, err := db.Collection(gatesCollectionName).UpdateOne(ctx, bson.M{"_id": "node"}, bson.M{"$set": bson.M{"bound_agent_ids": []string{seeded.agentID}}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.CompleteGate(ctx, "node", cmd.OperationID, cmd.GateVersion, domain.EnrollmentGateOpen); err != nil {
@@ -193,30 +213,32 @@ func TestTechnicalUnlinkFences(t *testing.T) {
 	if err := store.UnlinkInstallation(ctx, cmd); !errors.Is(err, domain.ErrEnrollmentConflict) {
 		t.Fatalf("completed gate: %v", err)
 	}
-	count, err := db.Collection(collectionName).CountDocuments(ctx, bson.M{"enrollment_id": "generation", "status": "ACTIVE"})
+	count, err := db.Collection(credentialsCollectionName).CountDocuments(ctx, bson.M{"enrollment_id": seeded.enrollmentID, "status": string(domain.CredentialActive)})
 	if err != nil || count != 2 {
 		t.Fatalf("unexpected revocation: %d %v", count, err)
 	}
 }
 
 // seedUnlinkTarget creates an exact paired binding and acquires its gate.
-func seedUnlinkTarget(t *testing.T, ctx context.Context, store *MongoEnrollmentStore) port.UnlinkInstallationCommand {
+func seedUnlinkTarget(t *testing.T, ctx context.Context, db *mongo.Database, store *MongoEnrollmentStore) (seededRevocationTarget, port.UnlinkInstallationCommand) {
 	t.Helper()
-	seedRevocationPair(t, ctx, store.credentials)
-	if _, err := store.database.Collection(gatesCollectionName).InsertOne(ctx, gateRecord{NodeID: "node", Status: "OPEN", BoundAgentIDs: []string{"agent"}}); err != nil {
+	seeded := seedRevocationPair(t, ctx, db, store.credentials)
+	if _, err := store.database.Collection(gatesCollectionName).InsertOne(ctx, gateRecord{NodeID: "node", Status: "OPEN", BoundAgentIDs: []string{seeded.agentID}}); err != nil {
 		t.Fatal(err)
 	}
 	gate, err := store.CloseGate(ctx, "node", "unlink")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return port.UnlinkInstallationCommand{OperationID: "unlink", NodeID: "node", AgentID: "agent", ExpectedBindingID: "opamp", GateVersion: gate.Version}
+	return seeded, port.UnlinkInstallationCommand{
+		OperationID: "unlink", NodeID: "node", AgentID: seeded.agentID, ExpectedBindingID: seeded.opampID, GateVersion: gate.Version,
+	}
 }
 
 // assertUnlinkUnchanged verifies the transaction left all critical state intact.
-func assertUnlinkUnchanged(t *testing.T, ctx context.Context, store *MongoEnrollmentStore, cmd port.UnlinkInstallationCommand) {
+func assertUnlinkUnchanged(t *testing.T, ctx context.Context, store *MongoEnrollmentStore, seeded seededRevocationTarget, cmd port.UnlinkInstallationCommand) {
 	t.Helper()
-	count, err := store.database.Collection(collectionName).CountDocuments(ctx, bson.M{"enrollment_id": "generation", "status": "ACTIVE"})
+	count, err := store.database.Collection(credentialsCollectionName).CountDocuments(ctx, bson.M{"enrollment_id": seeded.enrollmentID, "status": string(domain.CredentialActive)})
 	if err != nil || count != 2 {
 		t.Fatalf("credentials: %d %v", count, err)
 	}
@@ -233,26 +255,28 @@ func assertUnlinkUnchanged(t *testing.T, ctx context.Context, store *MongoEnroll
 // TestTechnicalUnlinkInconsistentState rejects malformed credential generations
 // and missing or stale gate ownership without releasing the technical binding.
 func TestTechnicalUnlinkInconsistentState(t *testing.T) {
-	for _, scenario := range []string{"missing-pair", "legacy-pair", "partial-pair", "missing-owner", "missing-operation", "revoked-pair"} {
+	for _, scenario := range []string{"missing-pair", "mismatch-pair", "partial-pair", "missing-owner", "missing-operation", "revoked-pair"} {
 		t.Run(scenario, func(t *testing.T) {
 			ctx, db := newMigrationTestDatabase(t)
 			store := pairingTestStore(t, ctx, db)
-			cmd := seedUnlinkTarget(t, ctx, store)
-			creds := db.Collection(collectionName)
+			seeded, cmd := seedUnlinkTarget(t, ctx, db, store)
+			creds := db.Collection(credentialsCollectionName)
 			var err error
 			switch scenario {
 			case "missing-pair":
-				_, err = creds.DeleteOne(ctx, bson.M{"credential_id": "otlp"})
-			case "legacy-pair":
-				_, err = creds.UpdateMany(ctx, bson.M{}, bson.M{"$unset": bson.M{"enrollment_id": ""}})
+				_, err = creds.DeleteOne(ctx, bson.M{"_id": seeded.otlpID})
+			case "mismatch-pair":
+				_, err = creds.UpdateOne(ctx, bson.M{"_id": seeded.otlpID}, bson.M{"$set": bson.M{"enrollment_id": "other"}})
 			case "partial-pair":
-				_, err = creds.UpdateOne(ctx, bson.M{"credential_id": "otlp"}, bson.M{"$set": bson.M{"status": "REVOKED"}})
+				_, err = creds.UpdateOne(ctx, bson.M{"_id": seeded.otlpID}, bson.M{"$set": bson.M{"status": string(domain.CredentialRevoked)}})
 			case "missing-owner":
 				_, err = db.Collection(gatesCollectionName).UpdateOne(ctx, bson.M{"_id": "node"}, bson.M{"$unset": bson.M{"pending_operation_id": ""}})
 			case "missing-operation":
 				cmd.OperationID = "missing"
 			case "revoked-pair":
-				err = store.credentials.RevokeEnrollment(ctx, port.RevokeEnrollmentCommand{NodeID: "node", AgentID: "agent", ExpectedBindingID: "opamp"})
+				err = store.credentials.RevokeEnrollment(ctx, port.RevokeEnrollmentCommand{
+					NodeID: "node", AgentID: seeded.agentID, ExpectedBindingID: seeded.opampID,
+				})
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -277,7 +301,7 @@ func TestTechnicalUnlinkInconsistentState(t *testing.T) {
 				if len(gate.BoundAgentIDs) != 0 {
 					t.Fatal("binding not released")
 				}
-			} else if len(gate.BoundAgentIDs) != 1 || gate.BoundAgentIDs[0] != "agent" {
+			} else if len(gate.BoundAgentIDs) != 1 || gate.BoundAgentIDs[0] != seeded.agentID {
 				t.Fatal("invalid operation released binding")
 			}
 			if gate.Status != "CLOSED" {
@@ -293,7 +317,7 @@ func TestTechnicalUnlinkInconsistentState(t *testing.T) {
 func TestTechnicalUnlinkRacesGateCompletion(t *testing.T) {
 	ctx, db := newMigrationTestDatabase(t)
 	store := pairingTestStore(t, ctx, db)
-	cmd := seedUnlinkTarget(t, ctx, store)
+	seeded, cmd := seedUnlinkTarget(t, ctx, db, store)
 	start := make(chan struct{})
 	unlinkDone := make(chan error, 1)
 	completeDone := make(chan error, 1)
@@ -324,11 +348,11 @@ func TestTechnicalUnlinkRacesGateCompletion(t *testing.T) {
 	if op.Completion == nil || op.Unlinked != (unlinkErr == nil) {
 		t.Fatalf("unexpected operation outcome: %+v", op)
 	}
-	wantStatus, wantBindings := "ACTIVE", 1
+	wantStatus, wantBindings := string(domain.CredentialActive), 1
 	if unlinkErr == nil {
-		wantStatus, wantBindings = "REVOKED", 0
+		wantStatus, wantBindings = string(domain.CredentialRevoked), 0
 	}
-	count, err := db.Collection(collectionName).CountDocuments(ctx, bson.M{"enrollment_id": "generation", "status": wantStatus})
+	count, err := db.Collection(credentialsCollectionName).CountDocuments(ctx, bson.M{"enrollment_id": seeded.enrollmentID, "status": wantStatus})
 	if err != nil || count != 2 || len(gate.BoundAgentIDs) != wantBindings {
 		t.Fatalf("partial effects: count=%d gate=%+v err=%v", count, gate, err)
 	}

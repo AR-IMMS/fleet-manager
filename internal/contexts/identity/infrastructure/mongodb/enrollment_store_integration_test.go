@@ -11,9 +11,8 @@ import (
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/usecase"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
+	"github.com/google/uuid"
 	"go.mongodb.org/mongo-driver/v2/bson"
-	driver "go.mongodb.org/mongo-driver/v2/mongo"
-	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 func sameOTLPCredential(left, right *domain.OTLPCredential) bool {
@@ -28,11 +27,8 @@ func sameOTLPCredential(left, right *domain.OTLPCredential) bool {
 
 func TestExpiredInvitationExchangeReturnsExpiredError(t *testing.T) {
 	ctx, database := newMigrationTestDatabase(t)
-	if err := Migrate(ctx, database); err != nil {
-		t.Fatal("apply enrollment schema migration", err)
-	}
-	if err := EnsureIndexes(ctx, database); err != nil {
-		t.Fatal("reconcile enrollment indexes", err)
+	if err := InitializeSchema(ctx, database); err != nil {
+		t.Fatal("initialize enrollment schema", err)
 	}
 	store, err := NewMongoEnrollmentStore(database, []byte("0123456789abcdef0123456789abcdef"))
 	if err != nil {
@@ -48,7 +44,7 @@ func TestExpiredInvitationExchangeReturnsExpiredError(t *testing.T) {
 	}
 	store.clock = func() time.Time { return invitation.ExpiresAt.Add(time.Second) }
 	_, err = useCases.Exchange.Execute(ctx, usecase.ExchangeInvitationCommand{
-		AttemptID: "attempt-expired-invitation", AgentID: "agent-expired-invitation",
+		AttemptID: "attempt-expired-invitation", AgentID: uuid.NewString(),
 		InvitationToken: invitation.Secret,
 		RecoveryProof:   "recovery-proof-expired-invitation-012345678901234567890123",
 	})
@@ -59,18 +55,8 @@ func TestExpiredInvitationExchangeReturnsExpiredError(t *testing.T) {
 
 func TestInvitationIdempotencyUsesCorePrincipalNotForwardedActor(t *testing.T) {
 	ctx, database := newMigrationTestDatabase(t)
-	if err := Migrate(ctx, database); err != nil {
-		t.Fatal("apply identity schema migration", err)
-	}
-	legacyIndex := "actor_id_1_idempotency_hash_1"
-	if _, err := database.Collection(invitationsCollectionName).Indexes().CreateOne(ctx, driver.IndexModel{
-		Keys:    bson.D{{Key: "actor_id", Value: 1}, {Key: "idempotency_hash", Value: 1}},
-		Options: options.Index().SetName(legacyIndex).SetUnique(true),
-	}); err != nil {
-		t.Fatal("create legacy actor-scoped idempotency index", err)
-	}
-	if err := EnsureIndexes(ctx, database); err != nil {
-		t.Fatal("reconcile identity indexes", err)
+	if err := InitializeSchema(ctx, database); err != nil {
+		t.Fatal("initialize identity schema", err)
 	}
 	assertIndexNames(t, ctx, database.Collection(invitationsCollectionName), []string{
 		"_id_", "core_principal_id_1_idempotency_hash_1", "invitation_id_1", "operation_id_1", "token_hash_1",
@@ -116,11 +102,8 @@ func TestInvitationIdempotencyUsesCorePrincipalNotForwardedActor(t *testing.T) {
 
 func TestEnrollmentExchangeRecoveryAndGateSerialization(t *testing.T) {
 	ctx, database := newMigrationTestDatabase(t)
-	if err := Migrate(ctx, database); err != nil {
-		t.Fatal("apply enrollment schema migration", err)
-	}
-	if err := EnsureIndexes(ctx, database); err != nil {
-		t.Fatal("reconcile enrollment indexes", err)
+	if err := InitializeSchema(ctx, database); err != nil {
+		t.Fatal("initialize enrollment schema", err)
 	}
 	key := []byte("0123456789abcdef0123456789abcdef")
 	store, err := NewMongoEnrollmentStore(database, key)
@@ -139,7 +122,7 @@ func TestEnrollmentExchangeRecoveryAndGateSerialization(t *testing.T) {
 		t.Fatal("create enrollment invitation", err)
 	}
 	command := usecase.ExchangeInvitationCommand{
-		AttemptID: "attempt-enrollment-1", AgentID: "agent-enrollment-1",
+		AttemptID: "attempt-enrollment-1", AgentID: uuid.NewString(),
 		InvitationToken: invitation.Secret, RecoveryProof: "recovery-proof-enrollment-1-012345678901234567890",
 	}
 	first, err := useCases.Exchange.Execute(ctx, command)
@@ -170,7 +153,7 @@ func TestEnrollmentExchangeRecoveryAndGateSerialization(t *testing.T) {
 	if err != nil || identity.AgentID != command.AgentID || identity.Scope != "otlp.write" || identity.ExpiresAt == nil || !identity.ExpiresAt.After(time.Now()) {
 		t.Fatalf("OTLP credential verification identity=%+v err=%v", identity, err)
 	}
-	if _, err := database.Collection(collectionName).UpdateOne(ctx, bson.M{"credential_id": first.OTLPCredential.ID}, bson.M{"$set": bson.M{"expires_at": time.Now().Add(-time.Second)}}); err != nil {
+	if _, err := database.Collection(credentialsCollectionName).UpdateOne(ctx, bson.M{"_id": first.OTLPCredential.ID}, bson.M{"$set": bson.M{"expires_at": time.Now().Add(-time.Second)}}); err != nil {
 		t.Fatal("expire OTLP credential fixture", err)
 	}
 	if _, err := store.credentials.VerifyOTLP(ctx, first.OTLPCredential.Token); !errors.Is(err, domain.ErrCredentialRejected) {
@@ -186,7 +169,7 @@ func TestEnrollmentExchangeRecoveryAndGateSerialization(t *testing.T) {
 	if _, err := useCases.Exchange.Execute(ctx, command); !errors.Is(err, domain.ErrEnrollmentRecoveryRejected) {
 		t.Fatalf("expired credential replay must be rejected: %v", err)
 	}
-	if _, err := database.Collection(collectionName).UpdateOne(ctx, bson.M{"credential_id": first.OTLPCredential.ID}, bson.M{"$set": bson.M{"expires_at": first.OTLPCredential.ExpiresAt}}); err != nil {
+	if _, err := database.Collection(credentialsCollectionName).UpdateOne(ctx, bson.M{"_id": first.OTLPCredential.ID}, bson.M{"$set": bson.M{"expires_at": first.OTLPCredential.ExpiresAt}}); err != nil {
 		t.Fatal("restore OTLP expiry for restart recovery fixture", err)
 	}
 
@@ -262,37 +245,153 @@ func TestEnrollmentExchangeRecoveryAndGateSerialization(t *testing.T) {
 		t.Fatal("create second invitation for Node policy test", err)
 	}
 	if _, err := useCases.Exchange.Execute(ctx, usecase.ExchangeInvitationCommand{
-		AttemptID: "attempt-second-agent", AgentID: "agent-second", InvitationToken: secondInvitation.Secret,
+		AttemptID: "attempt-second-agent", AgentID: uuid.NewString(), InvitationToken: secondInvitation.Secret,
 		RecoveryProof: "recovery-proof-second-agent-012345678901234567890123456789",
 	}); !errors.Is(err, domain.ErrEnrollmentConflict) {
 		t.Fatalf("Node already bound to another Agent should conflict, got %v", err)
 	}
 
-	gate, err := useCases.Gate.Change(ctx, port.ChangeEnrollmentGateCommand{
-		OperationID: "gate-close-enrollment-1", NodeID: "node-enrollment-1", Status: domain.EnrollmentGateClosed,
-	})
+	transition, err := useCases.Gate.Close(ctx, "node-enrollment-1", "gate-close-enrollment-1")
 	if err != nil {
 		t.Fatal("close enrollment gate", err)
 	}
-	if gate.Status != domain.EnrollmentGateClosed || len(gate.BoundAgentIDs) != 1 || gate.BoundAgentIDs[0] != command.AgentID {
-		t.Fatalf("gate response lost enrolled binding: %+v", gate)
+	if transition.ActiveInstallationID != command.AgentID || transition.ActiveBindingID != first.CredentialID {
+		t.Fatalf("gate transition lost enrolled binding: %+v", transition)
 	}
-	gateReplay, err := useCases.Gate.Change(ctx, port.ChangeEnrollmentGateCommand{
-		OperationID: "gate-close-enrollment-1", NodeID: "node-enrollment-1", Status: domain.EnrollmentGateClosed,
-	})
-	if err != nil || gateReplay.Version != gate.Version {
-		t.Fatalf("gate operation retry should return its original version: replay=%+v err=%v", gateReplay, err)
+	replay, err := useCases.Gate.Close(ctx, "node-enrollment-1", "gate-close-enrollment-1")
+	if err != nil || replay.Version != transition.Version {
+		t.Fatalf("gate close retry should return its original version: replay=%+v err=%v", replay, err)
 	}
-	if _, err := useCases.Gate.Change(ctx, port.ChangeEnrollmentGateCommand{
-		OperationID: "gate-close-enrollment-1", NodeID: "node-enrollment-1", Status: domain.EnrollmentGateOpen,
-	}); !errors.Is(err, domain.ErrEnrollmentConflict) {
-		t.Fatalf("changed request for same gate operation should conflict, got %v", err)
+	if err := useCases.Gate.Complete(ctx, "node-enrollment-1", "gate-close-enrollment-1", transition.Version, domain.EnrollmentGateClosed); err != nil {
+		t.Fatalf("complete closed gate: %v", err)
 	}
 	if _, err := useCases.Create.Execute(ctx, usecase.CreateInvitationCommand{
 		OperationID: "operation-after-close", CorePrincipalID: "core-service", IdempotencyKey: "idempotency-after-close",
 		ActorID: "core-service", NodeID: "node-enrollment-1",
 	}); !errors.Is(err, domain.ErrInvitationRejected) {
 		t.Fatalf("closed gate should reject new invitations, got %v", err)
+	}
+}
+
+func TestTargetedReEnrollmentAndOrdinaryReuseRejection(t *testing.T) {
+	ctx, database := newMigrationTestDatabase(t)
+	if err := InitializeSchema(ctx, database); err != nil {
+		t.Fatal("initialize enrollment schema", err)
+	}
+	store, err := NewMongoEnrollmentStore(database, []byte("0123456789abcdef0123456789abcdef"))
+	if err != nil {
+		t.Fatal("create enrollment store", err)
+	}
+	useCases := newTestEnrollmentUseCases(store, store.credentials, usecase.EnrollmentLifetimes{
+		DefaultInviteTTL: 10 * time.Minute, MaximumInviteTTL: time.Hour, RecoveryTTL: 24 * time.Hour,
+	}, "wss://fleet.example.test/v1/opamp")
+
+	agentID := uuid.NewString()
+	const primaryNode = "node-target-primary"
+	const otherNode = "node-target-other"
+
+	// Creating a targeted invitation for an unknown agent must fail closed.
+	if _, err := useCases.Create.Execute(ctx, usecase.CreateInvitationCommand{
+		OperationID: "op-target-missing", CorePrincipalID: "core", IdempotencyKey: "key-target-missing",
+		ActorID: "operator", NodeID: primaryNode, TargetAgentID: agentID,
+	}); !errors.Is(err, domain.ErrEnrollmentNotFound) {
+		t.Fatalf("targeted invite for missing agent must fail, got %v", err)
+	}
+
+	firstInvite, err := useCases.Create.Execute(ctx, usecase.CreateInvitationCommand{
+		OperationID: "op-origin", CorePrincipalID: "core", IdempotencyKey: "key-origin",
+		ActorID: "operator", NodeID: primaryNode,
+	})
+	if err != nil {
+		t.Fatal("create initial invite", err)
+	}
+	first, err := useCases.Exchange.Execute(ctx, usecase.ExchangeInvitationCommand{
+		AttemptID: "attempt-origin", AgentID: agentID, InvitationToken: firstInvite.Secret,
+		RecoveryProof: "recovery-proof-origin-012345678901234567890123456789",
+	})
+	if err != nil {
+		t.Fatal("exchange initial invite", err)
+	}
+
+	// Ordinary invitation must reject an existing active AgentID.
+	ordinaryActiveInvite, err := useCases.Create.Execute(ctx, usecase.CreateInvitationCommand{
+		OperationID: "op-ord-active", CorePrincipalID: "core", IdempotencyKey: "key-ord-active",
+		ActorID: "operator", NodeID: otherNode,
+	})
+	if err != nil {
+		t.Fatal("create ordinary invite while active", err)
+	}
+	if _, err := useCases.Exchange.Execute(ctx, usecase.ExchangeInvitationCommand{
+		AttemptID: "attempt-ord-active", AgentID: agentID, InvitationToken: ordinaryActiveInvite.Secret,
+		RecoveryProof: "recovery-proof-ord-active-0123456789012345678901",
+	}); !errors.Is(err, domain.ErrEnrollmentConflict) {
+		t.Fatalf("ordinary invite must reject active AgentID, got %v", err)
+	}
+
+	// Targeted invitation must reject while the Agent still has an ACTIVE enrollment.
+	if _, err := useCases.Create.Execute(ctx, usecase.CreateInvitationCommand{
+		OperationID: "op-target-while-active", CorePrincipalID: "core", IdempotencyKey: "key-target-while-active",
+		ActorID: "operator", NodeID: primaryNode, TargetAgentID: agentID,
+	}); !errors.Is(err, domain.ErrEnrollmentConflict) {
+		t.Fatalf("targeted invite for active agent must conflict, got %v", err)
+	}
+
+	// Revoke first enrollment via exact generation; Agent identity persists as REVOKED.
+	if err := useCases.Revoke.Execute(ctx, port.RevokeEnrollmentCommand{
+		NodeID: primaryNode, AgentID: agentID, ExpectedBindingID: first.CredentialID,
+	}); err != nil {
+		t.Fatal("revoke active enrollment", err)
+	}
+
+	// Ordinary invitation must reject an existing revoked AgentID too (AC07).
+	ordinaryRevokedInvite, err := useCases.Create.Execute(ctx, usecase.CreateInvitationCommand{
+		OperationID: "op-ord-revoked", CorePrincipalID: "core", IdempotencyKey: "key-ord-revoked",
+		ActorID: "operator", NodeID: primaryNode,
+	})
+	if err != nil {
+		t.Fatal("create ordinary invite while revoked", err)
+	}
+	if _, err := useCases.Exchange.Execute(ctx, usecase.ExchangeInvitationCommand{
+		AttemptID: "attempt-ord-revoked", AgentID: agentID, InvitationToken: ordinaryRevokedInvite.Secret,
+		RecoveryProof: "recovery-proof-ord-revoked-012345678901234567890",
+	}); !errors.Is(err, domain.ErrEnrollmentConflict) {
+		t.Fatalf("ordinary invite must reject revoked AgentID, got %v", err)
+	}
+
+	// Cross-Node targeted re-enrollment is out of scope and must conflict.
+	if _, err := useCases.Create.Execute(ctx, usecase.CreateInvitationCommand{
+		OperationID: "op-target-cross-node", CorePrincipalID: "core", IdempotencyKey: "key-target-cross-node",
+		ActorID: "operator", NodeID: otherNode, TargetAgentID: agentID,
+	}); !errors.Is(err, domain.ErrEnrollmentConflict) {
+		t.Fatalf("cross-Node targeted invite must conflict, got %v", err)
+	}
+
+	// Targeted invitation on previous Node succeeds; wrong AgentID is rejected.
+	targetedInvite, err := useCases.Create.Execute(ctx, usecase.CreateInvitationCommand{
+		OperationID: "op-target-valid", CorePrincipalID: "core", IdempotencyKey: "key-target-valid",
+		ActorID: "operator", NodeID: primaryNode, TargetAgentID: agentID,
+	})
+	if err != nil {
+		t.Fatal("create targeted invite", err)
+	}
+	if _, err := useCases.Exchange.Execute(ctx, usecase.ExchangeInvitationCommand{
+		AttemptID: "attempt-wrong-agent", AgentID: uuid.NewString(), InvitationToken: targetedInvite.Secret,
+		RecoveryProof: "recovery-proof-wrong-agent-012345678901234567890",
+	}); !errors.Is(err, domain.ErrInvitationRejected) {
+		t.Fatalf("targeted invite must reject wrong AgentID, got %v", err)
+	}
+	second, err := useCases.Exchange.Execute(ctx, usecase.ExchangeInvitationCommand{
+		AttemptID: "attempt-target-valid", AgentID: agentID, InvitationToken: targetedInvite.Secret,
+		RecoveryProof: "recovery-proof-target-valid-01234567890123456789",
+	})
+	if err != nil {
+		t.Fatalf("valid targeted re-enrollment failed: %v", err)
+	}
+	if second.AgentID != agentID || second.CredentialID == first.CredentialID {
+		t.Fatalf("unexpected targeted re-enrollment result: first=%+v second=%+v", first, second)
+	}
+	if _, err := useCases.Recover.Execute(ctx, "attempt-target-valid", agentID, "wrong-recovery-proof-0123456789012345678901234567"); !errors.Is(err, domain.ErrEnrollmentRecoveryRejected) {
+		t.Fatalf("wrong recovery proof must be rejected, got %v", err)
 	}
 }
 
@@ -313,10 +412,10 @@ type testEnrollmentUseCases struct {
 	Recover  usecase.RecoverEnrollmentUseCase
 	Gate     usecase.ManageEnrollmentGateUseCase
 	Queries  usecase.QueryEnrollmentUseCase
-	Revoke   usecase.RevokeAgentCredentialsUseCase
+	Revoke   usecase.RevokeEnrollmentCredentialsUseCase
 }
 
-func newTestEnrollmentUseCases(store *MongoEnrollmentStore, revoker port.CredentialRevoker, lifetimes usecase.EnrollmentLifetimes, endpoint string) testEnrollmentUseCases {
+func newTestEnrollmentUseCases(store *MongoEnrollmentStore, revoker port.EnrollmentCredentialRevoker, lifetimes usecase.EnrollmentLifetimes, endpoint string) testEnrollmentUseCases {
 	return testEnrollmentUseCases{
 		Create:   usecase.CreateInvitationUseCase{Store: store, Lifetimes: lifetimes},
 		Cancel:   usecase.CancelInvitationUseCase{Store: store, Lifetimes: lifetimes},
@@ -324,6 +423,6 @@ func newTestEnrollmentUseCases(store *MongoEnrollmentStore, revoker port.Credent
 		Recover:  usecase.RecoverEnrollmentUseCase{Store: store, Lifetimes: lifetimes},
 		Gate:     usecase.ManageEnrollmentGateUseCase{Store: store, Lifetimes: lifetimes},
 		Queries:  usecase.QueryEnrollmentUseCase{Reader: store, Lifetimes: lifetimes},
-		Revoke:   usecase.RevokeAgentCredentialsUseCase{Revoker: revoker},
+		Revoke:   usecase.RevokeEnrollmentCredentialsUseCase{Revoker: revoker},
 	}
 }

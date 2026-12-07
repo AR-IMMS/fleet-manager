@@ -74,11 +74,37 @@ func TestCreateInvitationRejectsLifetimeBelowContractMinimum(t *testing.T) {
 		Store:     store,
 		Lifetimes: EnrollmentLifetimes{DefaultInviteTTL: 10 * time.Minute, MaximumInviteTTL: time.Hour, RecoveryTTL: 24 * time.Hour},
 	}
-	_, err := createUseCase.Execute(context.Background(), CreateInvitationCommand{
+	if _, err := createUseCase.Execute(context.Background(), CreateInvitationCommand{
 		OperationID: "operation-short-ttl", CorePrincipalID: "fleet-core-service", IdempotencyKey: "idempotency-short-ttl",
 		ActorID: "core-user", NodeID: "node-short-ttl", RequestedTTL: time.Second * 59,
-	})
-	if err == nil {
+	}); err == nil {
 		t.Fatal("invitation lifetime below the 60-second contract minimum should fail")
+	}
+}
+
+func TestCreateInvitationSupportsTargetedAgentAndBindsFingerprint(t *testing.T) {
+	store := &memoryEnrollmentStore{invitations: make(map[string]domain.EnrollmentInvitation)}
+	createUseCase := CreateInvitationUseCase{
+		Store:     store,
+		Lifetimes: EnrollmentLifetimes{DefaultInviteTTL: 10 * time.Minute, MaximumInviteTTL: time.Hour, RecoveryTTL: 24 * time.Hour},
+		Entropy:   bytes.NewReader(bytes.Repeat([]byte{0x44}, 256)), Now: time.Now,
+	}
+	target := "bfbfe8c8-2bf5-4b77-86b0-29071c9ca1e5"
+	if _, err := createUseCase.Execute(context.Background(), CreateInvitationCommand{
+		OperationID: "op-bad-target", CorePrincipalID: "fleet-core-service", IdempotencyKey: "idem-bad-target",
+		ActorID: "core-user", NodeID: "node-1", TargetAgentID: "not-a-uuid",
+	}); !errors.Is(err, domain.ErrInvalidAgentID) {
+		t.Fatalf("invalid target_agent_id must be rejected with ErrInvalidAgentID, got %v", err)
+	}
+	cmd := CreateInvitationCommand{
+		OperationID: "op-target", CorePrincipalID: "fleet-core-service", IdempotencyKey: "idem-target",
+		ActorID: "core-user", NodeID: "node-1", TargetAgentID: target, RequestedTTL: 5 * time.Minute,
+	}
+	if _, err := createUseCase.Execute(context.Background(), cmd); err != nil {
+		t.Fatalf("targeted invitation failed: %v", err)
+	}
+	cmd.TargetAgentID = "11111111-2222-4333-8444-555555555555"
+	if _, err := createUseCase.Execute(context.Background(), cmd); !errors.Is(err, domain.ErrEnrollmentConflict) {
+		t.Fatalf("changed target_agent_id for same operation must conflict, got %v", err)
 	}
 }

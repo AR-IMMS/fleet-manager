@@ -28,8 +28,9 @@ func TestCoreInstallationLookupsRequireVerifiedCertificateAndNeverReturnSecrets(
 	}
 	router := newEnrollmentRouter(handler)
 
+	const testAgentID = "bfbfe8c8-2bf5-4b77-86b0-29071c9ca1e5"
 	for _, path := range []string{
-		"/internal/v1/installations/agent-1",
+		"/internal/v1/installations/" + testAgentID,
 		"/internal/v1/nodes/node-1/active-installation",
 	} {
 		request := httptest.NewRequest(http.MethodGet, path, nil)
@@ -40,7 +41,7 @@ func TestCoreInstallationLookupsRequireVerifiedCertificateAndNeverReturnSecrets(
 		}
 	}
 
-	request := httptest.NewRequest(http.MethodGet, "/internal/v1/installations/agent-1", nil)
+	request := httptest.NewRequest(http.MethodGet, "/internal/v1/installations/"+testAgentID, nil)
 	certificate := &x509.Certificate{Subject: pkix.Name{CommonName: "fleet-core"}}
 	request.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{certificate}, VerifiedChains: [][]*x509.Certificate{{certificate}}}
 	response := httptest.NewRecorder()
@@ -52,7 +53,7 @@ func TestCoreInstallationLookupsRequireVerifiedCertificateAndNeverReturnSecrets(
 	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 		t.Fatal("decode installation response", err)
 	}
-	if body["installation_id"] != "agent-1" || body["node_id"] != "node-1" || body["status"] != "ACTIVE" || body["credential_id"] != "generation-1" {
+	if body["installation_id"] != testAgentID || body["node_id"] != "node-1" || body["status"] != "ACTIVE" || body["credential_id"] != "generation-1" {
 		t.Fatalf("unexpected installation response: %#v", body)
 	}
 	for _, secret := range []string{"credential", "credential_hash", "invitation_token"} {
@@ -65,7 +66,7 @@ func TestCoreInstallationLookupsRequireVerifiedCertificateAndNeverReturnSecrets(
 	request.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{certificate}, VerifiedChains: [][]*x509.Certificate{{certificate}}}
 	response = httptest.NewRecorder()
 	router.ServeHTTP(response, request)
-	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"installation_id":"agent-1"`) || !strings.Contains(response.Body.String(), `"credential_id":"generation-1"`) {
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"installation_id":"`+testAgentID+`"`) || !strings.Contains(response.Body.String(), `"credential_id":"generation-1"`) {
 		t.Fatalf("active installation by Node response = %d: %s", response.Code, response.Body.String())
 	}
 
@@ -113,9 +114,14 @@ func TestCoreLifecycleRoutesSupportCancellationGateCompensationAndRejectLegacyRe
 	}
 
 	response = httptest.NewRecorder()
-	router.ServeHTTP(response, newRequest(http.MethodPost, "/internal/v1/agents/agent-1/revoke", ""))
-	if response.Code != http.StatusNotFound || store.revokedID != "" {
-		t.Fatalf("revoke response=%d revoked=%q", response.Code, store.revokedID)
+	router.ServeHTTP(response, newRequest(http.MethodPost, "/internal/v1/agents/bfbfe8c8-2bf5-4b77-86b0-29071c9ca1e5/revoke", ""))
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("legacy revoke response=%d", response.Code)
+	}
+	response = httptest.NewRecorder()
+	router.ServeHTTP(response, newRequest(http.MethodPost, "/internal/v1/enrollment/nodes/node-1/gate", `{"operation_id":"op-legacy","status":"CLOSED"}`))
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("legacy ChangeGate route should be removed, got %d", response.Code)
 	}
 }
 
@@ -148,18 +154,14 @@ type httpEnrollmentStore struct {
 	createCalls         int
 	lastActor           string
 	lastIdempotencyHash string
+	lastTargetAgentID   string
 	invitations         map[string]domain.EnrollmentInvitation
 	enrollErr           error
 	cancelledID         string
-	revokedID           string
 }
 
 func (s *httpEnrollmentStore) CancelInvitation(_ context.Context, id, _ string) error {
 	s.cancelledID = id
-	return nil
-}
-func (s *httpEnrollmentStore) RevokeAgent(_ context.Context, id string) error {
-	s.revokedID = id
 	return nil
 }
 
@@ -167,6 +169,7 @@ func (s *httpEnrollmentStore) CreateInvitation(_ context.Context, invitation dom
 	s.createCalls++
 	s.lastActor = invitation.ActorID
 	s.lastIdempotencyHash = invitation.IdempotencyHash
+	s.lastTargetAgentID = invitation.TargetAgentID.String()
 	if s.invitations == nil {
 		s.invitations = make(map[string]domain.EnrollmentInvitation)
 	}
@@ -192,22 +195,18 @@ func (s *httpEnrollmentStore) Enroll(_ context.Context, attempt domain.Enrollmen
 }
 
 func (*httpEnrollmentStore) Recover(context.Context, string, string, string) (domain.EnrollmentResult, error) {
-	return domain.EnrollmentResult{AgentID: "agent-1", CredentialID: "credential-1", Credential: "generated-credential-for-test", OpAMPEndpoint: "wss://fleet.example.test/v1/opamp"}, nil
+	return domain.EnrollmentResult{AgentID: "bfbfe8c8-2bf5-4b77-86b0-29071c9ca1e5", CredentialID: "credential-1", Credential: "generated-credential-for-test", OpAMPEndpoint: "wss://fleet.example.test/v1/opamp"}, nil
 }
 
 func (*httpEnrollmentStore) CloseGate(_ context.Context, nodeID, operationID string) (port.EnrollmentGateTransition, error) {
-	return port.EnrollmentGateTransition{NodeID: nodeID, OperationID: operationID, Version: 1, PreviousState: domain.EnrollmentGateOpen, ActiveInstallationID: "agent-1", ActiveBindingID: "credential-1"}, nil
+	return port.EnrollmentGateTransition{NodeID: nodeID, OperationID: operationID, Version: 1, PreviousState: domain.EnrollmentGateOpen, ActiveInstallationID: "bfbfe8c8-2bf5-4b77-86b0-29071c9ca1e5", ActiveBindingID: "credential-1"}, nil
 }
 func (*httpEnrollmentStore) CompleteGate(context.Context, string, string, int64, domain.EnrollmentGateStatus) error {
 	return nil
 }
 
-func (*httpEnrollmentStore) ChangeGate(_ context.Context, command port.ChangeEnrollmentGateCommand) (domain.EnrollmentGate, error) {
-	return domain.EnrollmentGate{NodeID: command.NodeID, Status: command.Status, OperationID: command.OperationID, Version: 1}, nil
-}
-
-func (*httpEnrollmentStore) GetStatus(_ context.Context, operationID string) (domain.EnrollmentStatus, error) {
-	return domain.EnrollmentStatus{OperationID: operationID, InvitationID: "inv-1", NodeID: "node-1", Status: "EXCHANGED", AgentID: "agent-1", CredentialID: "credential-1"}, nil
+func (*httpEnrollmentStore) GetStatus(_ context.Context, operationID string) (domain.EnrollmentStatusSummary, error) {
+	return domain.EnrollmentStatusSummary{OperationID: operationID, InvitationID: "inv-1", NodeID: "node-1", Status: "EXCHANGED", AgentID: "bfbfe8c8-2bf5-4b77-86b0-29071c9ca1e5", CredentialID: "credential-1"}, nil
 }
 
 func (*httpEnrollmentStore) GetInstallationByAgentID(_ context.Context, agentID string) (domain.EnrollmentInstallation, error) {
@@ -215,5 +214,5 @@ func (*httpEnrollmentStore) GetInstallationByAgentID(_ context.Context, agentID 
 }
 
 func (*httpEnrollmentStore) GetActiveInstallationByNode(_ context.Context, nodeID string) (domain.EnrollmentInstallation, error) {
-	return domain.EnrollmentInstallation{InstallationID: "agent-1", NodeID: nodeID, Status: "ACTIVE", CredentialID: "generation-1"}, nil
+	return domain.EnrollmentInstallation{InstallationID: "bfbfe8c8-2bf5-4b77-86b0-29071c9ca1e5", NodeID: nodeID, Status: "ACTIVE", CredentialID: "generation-1"}, nil
 }

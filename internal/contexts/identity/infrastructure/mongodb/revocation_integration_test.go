@@ -12,11 +12,14 @@ import (
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/usecase"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
+	"github.com/google/uuid"
 	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
 // TestFencedRevocationLifecycle exercises real enrollment, authentication and
-// recovery, including a delayed command after a replacement enrollment.
+// recovery, including a delayed command after a replacement enrollment, while
+// retaining the Agent identity in identity_agents.
 func TestFencedRevocationLifecycle(t *testing.T) {
 	ctx, db := newMigrationTestDatabase(t)
 	store := pairingTestStore(t, ctx, db)
@@ -24,20 +27,25 @@ func TestFencedRevocationLifecycle(t *testing.T) {
 	create := usecase.CreateInvitationUseCase{Store: store, Lifetimes: lifetimes}
 	exchange := usecase.ExchangeInvitationUseCase{Store: store, Lifetimes: lifetimes, OpAMPEndpoint: "wss://fleet.example.test/v1/opamp"}
 	recoverEnrollment := usecase.RecoverEnrollmentUseCase{Store: store, Lifetimes: lifetimes}
-	enroll := func(suffix string) (domain.EnrollmentResult, string, usecase.ExchangeInvitationCommand) {
+	agentID := uuid.NewString()
+	enroll := func(suffix, targetAgentID string) (domain.EnrollmentResult, string, usecase.ExchangeInvitationCommand) {
 		t.Helper()
-		invite, err := create.Execute(ctx, usecase.CreateInvitationCommand{OperationID: "op-" + suffix, CorePrincipalID: "core", IdempotencyKey: "key-" + suffix, ActorID: "operator", NodeID: "node-fenced"})
+		invite, err := create.Execute(ctx, usecase.CreateInvitationCommand{
+			OperationID: "op-" + suffix, CorePrincipalID: "core", IdempotencyKey: "key-" + suffix,
+			ActorID: "operator", NodeID: "node-fenced", TargetAgentID: targetAgentID,
+		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		command := usecase.ExchangeInvitationCommand{AttemptID: "attempt-" + suffix, AgentID: "agent-fenced", InvitationToken: invite.Secret, RecoveryProof: "proof-012345678901234567890123456789"}
+		command := usecase.ExchangeInvitationCommand{AttemptID: "attempt-" + suffix, AgentID: agentID, InvitationToken: invite.Secret, RecoveryProof: "proof-012345678901234567890123456789"}
 		result, err := exchange.Execute(ctx, command)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return result, invite.InvitationID, command
+		enrollmentID := lookupInvitationEnrollmentID(t, ctx, db, invite.InvitationID)
+		return result, enrollmentID, command
 	}
-	first, firstID, attempt := enroll("first")
+	first, firstEnrollmentID, attempt := enroll("first", "")
 	target := port.RevokeEnrollmentCommand{AgentID: first.AgentID, NodeID: first.NodeID, ExpectedBindingID: first.CredentialID}
 	principal, err := store.credentials.Verify(ctx, first.Credential)
 	if err != nil {
@@ -48,7 +56,7 @@ func TestFencedRevocationLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, bad := range []port.RevokeEnrollmentCommand{
-		{AgentID: "wrong", NodeID: target.NodeID, ExpectedBindingID: target.ExpectedBindingID},
+		{AgentID: uuid.NewString(), NodeID: target.NodeID, ExpectedBindingID: target.ExpectedBindingID},
 		{AgentID: target.AgentID, NodeID: "wrong", ExpectedBindingID: target.ExpectedBindingID},
 		{AgentID: target.AgentID, NodeID: target.NodeID, ExpectedBindingID: first.OTLPCredential.ID},
 	} {
@@ -61,11 +69,11 @@ func TestFencedRevocationLifecycle(t *testing.T) {
 	if err := store.credentials.RevokeEnrollment(ctx, missing); !errors.Is(err, domain.ErrEnrollmentNotFound) {
 		t.Fatalf("missing target: %v", err)
 	}
-	assertCredentialPair(t, ctx, db, firstID, first, "ACTIVE")
+	assertCredentialPair(t, ctx, db, firstEnrollmentID, first, string(domain.EnrollmentActive))
 	// Concurrent callers must converge on the same terminal pair.
 	var wg sync.WaitGroup
 	errs := make(chan error, 8)
-	for i := 0; i < 8; i++ {
+	for range 8 {
 		wg.Add(1)
 		go func() { defer wg.Done(); errs <- store.credentials.RevokeEnrollment(ctx, target) }()
 	}
@@ -76,7 +84,10 @@ func TestFencedRevocationLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	assertCredentialPair(t, ctx, db, firstID, first, "REVOKED")
+	assertCredentialPair(t, ctx, db, firstEnrollmentID, first, string(domain.EnrollmentRevoked))
+	if agentCount, err := db.Collection(agentsCollectionName).CountDocuments(ctx, bson.M{"_id": agentID}); err != nil || agentCount != 1 {
+		t.Fatalf("revoked Agent identity must remain in identity_agents: count=%d err=%v", agentCount, err)
+	}
 	if _, err := store.credentials.Verify(ctx, first.Credential); !errors.Is(err, domain.ErrCredentialRejected) {
 		t.Fatalf("OpAMP: %v", err)
 	}
@@ -89,12 +100,12 @@ func TestFencedRevocationLifecycle(t *testing.T) {
 	if _, err := recoverEnrollment.Execute(ctx, attempt.AttemptID, attempt.AgentID, attempt.RecoveryProof); !errors.Is(err, domain.ErrEnrollmentRecoveryRejected) {
 		t.Fatalf("recovery: %v", err)
 	}
-	second, secondID, _ := enroll("second")
+	second, secondEnrollmentID, _ := enroll("second", agentID)
 	if err := store.credentials.RevokeEnrollment(ctx, target); err != nil {
 		t.Fatal(err)
 	}
-	assertCredentialPair(t, ctx, db, firstID, first, "REVOKED")
-	assertCredentialPair(t, ctx, db, secondID, second, "ACTIVE")
+	assertCredentialPair(t, ctx, db, firstEnrollmentID, first, string(domain.EnrollmentRevoked))
+	assertCredentialPair(t, ctx, db, secondEnrollmentID, second, string(domain.EnrollmentActive))
 	if _, err := store.credentials.VerifyOTLP(ctx, second.OTLPCredential.Token); err != nil {
 		t.Fatal(err)
 	}
@@ -103,40 +114,40 @@ func TestFencedRevocationLifecycle(t *testing.T) {
 // TestFencedRevocationRejectsInconsistentPairs verifies that no ambiguous
 // generation is repaired implicitly, and that expiry does not prevent revoke.
 func TestFencedRevocationRejectsInconsistentPairs(t *testing.T) {
-	for _, scenario := range []string{"missing", "mismatch", "legacy", "partial", "expired"} {
+	for _, scenario := range []string{"missing", "mismatch", "partial", "expired"} {
 		t.Run(scenario, func(t *testing.T) {
 			ctx, db := newMigrationTestDatabase(t)
 			store := pairingTestStore(t, ctx, db)
-			seedRevocationPair(t, ctx, store.credentials)
-			collection := db.Collection(collectionName)
+			seeded := seedRevocationPair(t, ctx, db, store.credentials)
+			collection := db.Collection(credentialsCollectionName)
 			var err error
 			switch scenario {
 			case "missing":
-				_, err = collection.DeleteOne(ctx, bson.M{"credential_id": "otlp"})
+				_, err = collection.DeleteOne(ctx, bson.M{"_id": seeded.otlpID})
 			case "mismatch":
-				_, err = collection.UpdateOne(ctx, bson.M{"credential_id": "otlp"}, bson.M{"$set": bson.M{"enrollment_id": "other"}})
-			case "legacy":
-				_, err = collection.UpdateMany(ctx, bson.M{}, bson.M{"$unset": bson.M{"enrollment_id": ""}})
+				_, err = collection.UpdateOne(ctx, bson.M{"_id": seeded.otlpID}, bson.M{"$set": bson.M{"enrollment_id": "other"}})
 			case "partial":
-				_, err = collection.UpdateOne(ctx, bson.M{"credential_id": "otlp"}, bson.M{"$set": bson.M{"status": "REVOKED"}})
+				_, err = collection.UpdateOne(ctx, bson.M{"_id": seeded.otlpID}, bson.M{"$set": bson.M{"status": string(domain.CredentialRevoked)}})
 			case "expired":
-				_, err = collection.UpdateOne(ctx, bson.M{"credential_id": "otlp"}, bson.M{"$set": bson.M{"expires_at": time.Now().Add(-time.Hour)}})
+				_, err = collection.UpdateOne(ctx, bson.M{"_id": seeded.otlpID}, bson.M{"$set": bson.M{"expires_at": time.Now().Add(-time.Hour)}})
 			}
 			if err != nil {
 				t.Fatal(err)
 			}
-			err = store.credentials.RevokeEnrollment(ctx, port.RevokeEnrollmentCommand{AgentID: "agent", NodeID: "node", ExpectedBindingID: "opamp"})
-			want := "ACTIVE"
+			err = store.credentials.RevokeEnrollment(ctx, port.RevokeEnrollmentCommand{
+				AgentID: seeded.agentID, NodeID: "node", ExpectedBindingID: seeded.opampID,
+			})
+			want := string(domain.CredentialActive)
 			if scenario == "expired" {
 				if err != nil {
 					t.Fatal(err)
 				}
-				want = "REVOKED"
+				want = string(domain.CredentialRevoked)
 			} else if !errors.Is(err, domain.ErrEnrollmentConflict) {
 				t.Fatalf("expected conflict: %v", err)
 			}
-			var anchor record
-			if err := collection.FindOne(ctx, bson.M{"credential_id": "opamp"}).Decode(&anchor); err != nil || anchor.Status != want {
+			var anchor credentialRecord
+			if err := collection.FindOne(ctx, bson.M{"_id": seeded.opampID}).Decode(&anchor); err != nil || anchor.Status != want {
 				t.Fatalf("anchor state: %s, %v", anchor.Status, err)
 			}
 		})
@@ -148,7 +159,7 @@ func TestFencedRevocationRejectsInconsistentPairs(t *testing.T) {
 func TestFencedRevocationRollback(t *testing.T) {
 	ctx, db := newMigrationTestDatabase(t)
 	store := pairingTestStore(t, ctx, db)
-	seedRevocationPair(t, ctx, store.credentials)
+	seeded := seedRevocationPair(t, ctx, db, store.credentials)
 	session, err := db.Client().StartSession()
 	if err != nil {
 		t.Fatal(err)
@@ -156,7 +167,9 @@ func TestFencedRevocationRollback(t *testing.T) {
 	defer session.EndSession(ctx)
 	injected := errors.New("injected later unlink failure")
 	_, err = session.WithTransaction(ctx, func(txCtx context.Context) (any, error) {
-		if err := store.credentials.revokeEnrollmentInTransaction(txCtx, port.RevokeEnrollmentCommand{AgentID: "agent", NodeID: "node", ExpectedBindingID: "opamp"}); err != nil {
+		if err := store.credentials.revokeEnrollmentInTransaction(txCtx, port.RevokeEnrollmentCommand{
+			AgentID: seeded.agentID, NodeID: "node", ExpectedBindingID: seeded.opampID,
+		}); err != nil {
 			return nil, err
 		}
 		return nil, injected
@@ -164,18 +177,49 @@ func TestFencedRevocationRollback(t *testing.T) {
 	if !errors.Is(err, injected) {
 		t.Fatal(err)
 	}
-	count, err := db.Collection(collectionName).CountDocuments(ctx, bson.M{"enrollment_id": "generation", "status": "ACTIVE"})
+	count, err := db.Collection(credentialsCollectionName).CountDocuments(ctx, bson.M{"enrollment_id": seeded.enrollmentID, "status": string(domain.CredentialActive)})
 	if err != nil || count != 2 {
 		t.Fatalf("rollback failed: %d %v", count, err)
 	}
 }
 
+type seededRevocationTarget struct {
+	agentID      string
+	enrollmentID string
+	opampID      string
+	otlpID       string
+}
+
 // seedRevocationPair creates exact test identities without involving escrow.
-func seedRevocationPair(t *testing.T, ctx context.Context, store *MongoCredentialStore) {
+func seedRevocationPair(t *testing.T, ctx context.Context, db *mongo.Database, store *MongoCredentialStore) seededRevocationTarget {
 	t.Helper()
-	for _, item := range []struct{ id, node, scope string }{{"opamp", "node", "opamp.connect"}, {"otlp", "", "otlp.write"}} {
-		if err := store.storeEnrollmentCredential(ctx, "agent", item.node, item.id, item.id+"-012345678901234567890123456789012345", item.scope, "generation", nil); err != nil {
+	target := seededRevocationTarget{
+		agentID:      uuid.NewString(),
+		enrollmentID: uuid.NewString(),
+		opampID:      "opamp-" + uuid.NewString(),
+		otlpID:       "otlp-" + uuid.NewString(),
+	}
+	parsedID, err := domain.ParseAgentID(target.agentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	if _, err := db.Collection(agentsCollectionName).InsertOne(ctx, agentRecord{ID: target.agentID, RegisteredAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Collection(enrollmentsCollectionName).InsertOne(ctx, enrollmentRecord{
+		ID: target.enrollmentID, AgentID: target.agentID, InvitationID: uuid.NewString(),
+		NodeID: "node", Status: string(domain.EnrollmentActive), EnrolledAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range []struct {
+		id    string
+		scope domain.CredentialScope
+	}{{target.opampID, domain.ScopeOpAMPConnect}, {target.otlpID, domain.ScopeOTLPWrite}} {
+		if err := store.insertEnrollmentCredential(ctx, target.enrollmentID, parsedID, item.id, item.id+"-012345678901234567890123456789", item.scope, now, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
+	return target
 }

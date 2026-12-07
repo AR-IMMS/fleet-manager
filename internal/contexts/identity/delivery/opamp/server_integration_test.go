@@ -115,7 +115,7 @@ func validVerifier(_ context.Context, credential string) (domain.Principal, erro
 	if credential == "unavailable" {
 		return domain.Principal{}, port.ErrVerifierUnavailable
 	}
-	return domain.NewPrincipal(credential, "credential-001")
+	return domain.NewPrincipal("bfbfe8c8-2bf5-4b77-86b0-29071c9ca1e5", "enrollment-001", "credential-001")
 }
 
 func testTLS(t *testing.T, cfg *platformconfig.OpAMPConfig) *tls.Config {

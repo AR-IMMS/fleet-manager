@@ -31,7 +31,8 @@ import (
 
 const (
 	testCredential       = "supervisor-integration-token-012345678901234567890"
-	testAgentID          = "supervisor-uid-continuity-agent"
+	testAgentID          = "00000000-0000-4000-8000-000000000001"
+	testEnrollmentID     = "00000000-0000-4000-8000-000000000002"
 	testCredentialID     = "supervisor-uid-continuity-credential"
 	messageLimit         = 1 << 20
 	supervisorStartLimit = 30 * time.Second
@@ -48,7 +49,7 @@ func (acceptingVerifier) Verify(_ context.Context, credential string) (domain.Pr
 	if credential != testCredential {
 		return domain.Principal{}, domain.ErrCredentialRejected
 	}
-	return domain.NewPrincipal(testAgentID, testCredentialID)
+	return domain.NewPrincipal(testAgentID, testEnrollmentID, testCredentialID)
 }
 
 type acceptingAuthorizer struct{ events chan<- uidEvent }
@@ -112,13 +113,18 @@ func requireIntegrationDependency(t *testing.T, message string) {
 
 func (h *opampHarness) server(t *testing.T, authorizer port.SessionAuthorizer) (*opamp.OpAMPServer, <-chan uidEvent) {
 	t.Helper()
+	return h.serverWithVerifier(t, acceptingVerifier{}, authorizer)
+}
+
+func (h *opampHarness) serverWithVerifier(t *testing.T, verifier port.IdentityVerifier, authorizer port.SessionAuthorizer) (*opamp.OpAMPServer, <-chan uidEvent) {
+	t.Helper()
 	events := make(chan uidEvent, 1024)
 	if authorizer == nil {
 		authorizer = acceptingAuthorizer{events: events}
 	} else {
 		authorizer = eventAuthorizer{delegate: authorizer, events: events}
 	}
-	authenticator, err := usecase.NewAuthenticateCredentialUseCase(acceptingVerifier{}, 5*time.Second)
+	authenticator, err := usecase.NewAuthenticateCredentialUseCase(verifier, 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

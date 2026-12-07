@@ -8,7 +8,8 @@ import (
 func TestNewPrincipal(t *testing.T) {
 	t.Parallel()
 
-	principal, err := NewPrincipal("installation-001", "credential-001")
+	agentID := "bfbfe8c8-2bf5-4b77-86b0-29071c9ca1e5"
+	principal, err := NewPrincipal(agentID, "enrollment-001", "credential-001")
 	if err != nil {
 		t.Fatalf("NewPrincipal() error: %v", err)
 	}
@@ -17,8 +18,11 @@ func TestNewPrincipal(t *testing.T) {
 		t.Fatal("expected a valid principal")
 	}
 
-	if principal.InstallationID() != "installation-001" {
-		t.Errorf("unexpected installation identity: %q", principal.InstallationID())
+	if principal.AgentID().String() != agentID {
+		t.Errorf("unexpected agent identity: %q", principal.AgentID())
+	}
+	if principal.EnrollmentID() != "enrollment-001" {
+		t.Errorf("unexpected enrollment identity: %q", principal.EnrollmentID())
 	}
 	if principal.CredentialID() != "credential-001" {
 		t.Errorf("unexpected credential identity: %q", principal.CredentialID())
@@ -29,11 +33,11 @@ func TestNewPrincipal(t *testing.T) {
 func TestNewPrincipalRejectsInvalidIdentity(t *testing.T) {
 	t.Parallel()
 
-	for _, identity := range []string{"", " ", " installation-001", "installation-001\n"} {
+	for _, identity := range []string{"", " ", "installation-001", "BFBFE8C8-2BF5-4B77-86B0-29071C9CA1E5", " bfbfe8c8-2bf5-4b77-86b0-29071c9ca1e5"} {
 		t.Run(identity, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := NewPrincipal(identity, "credential-001")
+			_, err := NewPrincipal(identity, "enrollment-001", "credential-001")
 			if !errors.Is(err, ErrInvalidPrincipal) {
 				t.Fatalf("expected ErrInvalidPrincipal, got %v", err)
 			}
@@ -41,10 +45,14 @@ func TestNewPrincipalRejectsInvalidIdentity(t *testing.T) {
 	}
 }
 
-func TestNewPrincipalRequiresCredentialID(t *testing.T) {
+func TestNewPrincipalRequiresEnrollmentAndCredentialID(t *testing.T) {
 	t.Parallel()
-	if _, err := NewPrincipal("installation-001", ""); !errors.Is(err, ErrInvalidPrincipal) {
-		t.Fatalf("expected ErrInvalidPrincipal, got %v", err)
+	agentID := "bfbfe8c8-2bf5-4b77-86b0-29071c9ca1e5"
+	if _, err := NewPrincipal(agentID, "", "credential-001"); !errors.Is(err, ErrInvalidPrincipal) {
+		t.Fatalf("expected ErrInvalidPrincipal for missing enrollment ID, got %v", err)
+	}
+	if _, err := NewPrincipal(agentID, "enrollment-001", ""); !errors.Is(err, ErrInvalidPrincipal) {
+		t.Fatalf("expected ErrInvalidPrincipal for missing credential ID, got %v", err)
 	}
 }
 
@@ -53,6 +61,6 @@ func TestZeroPrincipalIsInvalid(t *testing.T) {
 
 	var principal Principal
 	if principal.Valid() {
-		t.Fatal("zero-value principal must not authenticate an installation")
+		t.Fatal("zero-value principal must not authenticate an Agent")
 	}
 }

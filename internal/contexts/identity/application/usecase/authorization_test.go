@@ -11,13 +11,14 @@ import (
 
 func TestAuthorizeSupervisorMessageValidatesAndCopiesUID(t *testing.T) {
 	t.Parallel()
-	principal, err := domain.NewPrincipal("agent-1", "credential-1")
+	const testAgentID = "bfbfe8c8-2bf5-4b77-86b0-29071c9ca1e5"
+	principal, err := domain.NewPrincipal(testAgentID, "enrollment-1", "credential-1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	var received []byte
 	authorizer := sessionAuthorizerFunc(func(_ context.Context, got domain.Principal, uid []byte) error {
-		if got.InstallationID() != "agent-1" || got.CredentialID() != "credential-1" {
+		if got.AgentID() != testAgentID || got.EnrollmentID() != "enrollment-1" || got.CredentialID() != "credential-1" {
 			t.Fatalf("unexpected principal: %#v", got)
 		}
 		received = uid
@@ -35,7 +36,7 @@ func TestAuthorizeSupervisorMessageValidatesAndCopiesUID(t *testing.T) {
 
 func TestAuthorizeSupervisorMessageRejectsInvalidUIDAndRevocation(t *testing.T) {
 	t.Parallel()
-	principal, _ := domain.NewPrincipal("agent-1", "credential-1")
+	principal, _ := domain.NewPrincipal("bfbfe8c8-2bf5-4b77-86b0-29071c9ca1e5", "enrollment-1", "credential-1")
 	called := false
 	authorizer := sessionAuthorizerFunc(func(context.Context, domain.Principal, []byte) error {
 		called = true

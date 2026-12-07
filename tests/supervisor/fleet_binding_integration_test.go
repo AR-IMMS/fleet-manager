@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	identityusecase "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/usecase"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 	identitymongo "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/infrastructure/mongodb"
 	"github.com/google/uuid"
@@ -42,26 +43,51 @@ func TestSupervisorFleetUIDBindingAndFreshStateConflict(t *testing.T) {
 			t.Errorf("disconnect MongoDB test client: %v", err)
 		}
 	})
-	if err := identitymongo.Migrate(ctx, database); err != nil {
-		t.Fatal("migrate test identity database", err)
+	if err := identitymongo.InitializeSchema(ctx, database); err != nil {
+		t.Fatal("initialize test identity database", err)
 	}
-	if err := identitymongo.EnsureIndexes(ctx, database); err != nil {
-		t.Fatal("reconcile test identity indexes", err)
+	store, err := identitymongo.NewMongoEnrollmentStore(database, []byte("0123456789abcdef0123456789abcdef"))
+	if err != nil {
+		t.Fatal("create enrollment store", err)
+	}
+	if err := store.VerifyTransactionSupport(ctx); err != nil {
+		t.Fatal("verify enrollment transaction support", err)
+	}
+	lifetimes := identityusecase.EnrollmentLifetimes{
+		DefaultInviteTTL: 10 * time.Minute, MaximumInviteTTL: time.Hour, RecoveryTTL: 24 * time.Hour,
+	}
+	invitation, err := (identityusecase.CreateInvitationUseCase{Store: store, Lifetimes: lifetimes}).Execute(ctx, identityusecase.CreateInvitationCommand{
+		OperationID:     "supervisor-binding-op-" + uuid.NewString(),
+		CorePrincipalID: "fleet-binding-integration",
+		IdempotencyKey:  "supervisor-binding-key-" + uuid.NewString(),
+		ActorID:         "core-service",
+		NodeID:          "supervisor-binding-node-" + uuid.NewString(),
+	})
+	if err != nil {
+		t.Fatal("create test enrollment invitation", err)
+	}
+	issued, err := (identityusecase.ExchangeInvitationUseCase{
+		Store: store, Lifetimes: lifetimes, OpAMPEndpoint: "wss://fleet.example.test/v1/opamp",
+	}).Execute(ctx, identityusecase.ExchangeInvitationCommand{
+		AttemptID:       "supervisor-binding-attempt-" + uuid.NewString(),
+		AgentID:         testAgentID,
+		InvitationToken: invitation.Secret,
+		RecoveryProof:   "supervisor-binding-recovery-proof-01234567890123456789",
+	})
+	if err != nil {
+		t.Fatal("exchange test enrollment invitation", err)
 	}
 	verifier, err := identitymongo.NewMongoCredentialStore(database)
 	if err != nil {
 		t.Fatal("create Mongo identity verifier", err)
 	}
-	if err := verifier.StoreActiveCredential(ctx, testAgentID, testCredentialID, testCredential); err != nil {
-		t.Fatal("store test-only Fleet credential", err)
-	}
-	principal, err := verifier.Verify(ctx, testCredential)
+	principal, err := verifier.Verify(ctx, issued.Credential)
 	if err != nil {
-		t.Fatal("verify test-only Fleet credential", err)
+		t.Fatal("verify enrolled Fleet credential", err)
 	}
-	server, events := h.server(t, verifier)
+	server, events := h.serverWithVerifier(t, verifier, verifier)
 	retainedDir := filepath.Join(h.root, "fleet-retained-state")
-	firstProcess := h.start(t, h.endpoint(server), retainedDir)
+	firstProcess := h.startWithCredential(t, h.endpoint(server), retainedDir, issued.Credential)
 	first := h.waitUID(events)
 	if first.err != nil {
 		t.Fatalf("Fleet rejected first authenticated UID: %v", first.err)
@@ -69,7 +95,7 @@ func TestSupervisorFleetUIDBindingAndFreshStateConflict(t *testing.T) {
 	firstProcess.stop()
 	drainUIDEvents(events)
 
-	secondProcess := h.start(t, h.endpoint(server), retainedDir)
+	secondProcess := h.startWithCredential(t, h.endpoint(server), retainedDir, issued.Credential)
 	second := h.waitUID(events)
 	if second.err != nil || !bytes.Equal(first.uid, second.uid) {
 		t.Fatalf("Fleet did not accept same-state reconnect (first=%x second=%x error=%v)", first.uid, second.uid, second.err)
@@ -77,7 +103,7 @@ func TestSupervisorFleetUIDBindingAndFreshStateConflict(t *testing.T) {
 	secondProcess.stop()
 	drainUIDEvents(events)
 
-	thirdProcess := h.start(t, h.endpoint(server), filepath.Join(h.root, "fleet-fresh-state"))
+	thirdProcess := h.startWithCredential(t, h.endpoint(server), filepath.Join(h.root, "fleet-fresh-state"), issued.Credential)
 	third := h.waitUID(events)
 	if bytes.Equal(first.uid, third.uid) {
 		t.Fatalf("fresh Supervisor state did not produce a new UID: %x", first.uid)

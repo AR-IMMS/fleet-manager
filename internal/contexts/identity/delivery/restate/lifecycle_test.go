@@ -21,9 +21,6 @@ type lifecycleStore struct {
 	err        error
 }
 
-func (s *lifecycleStore) ChangeGate(context.Context, port.ChangeEnrollmentGateCommand) (domain.EnrollmentGate, error) {
-	return domain.EnrollmentGate{}, errors.New("unexpected ChangeGate")
-}
 func (s *lifecycleStore) CloseGate(_ context.Context, node, operation string) (port.EnrollmentGateTransition, error) {
 	s.transition.NodeID = node
 	s.transition.OperationID = operation

@@ -53,7 +53,7 @@ func TestAgentExchangeReturnsCredentialOnSuccessAndRedactsValidationError(t *tes
 	}
 	router := newEnrollmentRouter(handler)
 
-	request := httptest.NewRequest(http.MethodPost, "/v1/enrollment/exchanges", strings.NewReader(`{"enrollment_attempt_id":"attempt-1","agent_id":"agent-1","invitation_token":"invitation-secret-012345678901234567890123","recovery_proof":"recovery-secret-01234567890123456789012345"}`)) // gitleaks:allow - synthetic test fixture
+	request := httptest.NewRequest(http.MethodPost, "/v1/enrollment/exchanges", strings.NewReader(`{"enrollment_attempt_id":"attempt-1","agent_id":"bfbfe8c8-2bf5-4b77-86b0-29071c9ca1e5","invitation_token":"invitation-secret-012345678901234567890123","recovery_proof":"recovery-secret-01234567890123456789012345"}`)) // gitleaks:allow - synthetic test fixture
 	response := httptest.NewRecorder()
 	router.ServeHTTP(response, request)
 	if response.Code != http.StatusCreated {
@@ -97,7 +97,7 @@ func TestExpiredInvitationExchangeReturnsGoneProblem(t *testing.T) {
 	if err != nil {
 		t.Fatal("create handler", err)
 	}
-	request := httptest.NewRequest(http.MethodPost, "/v1/enrollment/exchanges", strings.NewReader(`{"enrollment_attempt_id":"attempt-expired","agent_id":"agent-1","invitation_token":"invitation-secret-012345678901234567890123","recovery_proof":"recovery-proof-012345678901234567890123456789"}`)) // gitleaks:allow - synthetic test fixture
+	request := httptest.NewRequest(http.MethodPost, "/v1/enrollment/exchanges", strings.NewReader(`{"enrollment_attempt_id":"attempt-expired","agent_id":"bfbfe8c8-2bf5-4b77-86b0-29071c9ca1e5","invitation_token":"invitation-secret-012345678901234567890123","recovery_proof":"recovery-proof-012345678901234567890123456789"}`)) // gitleaks:allow - synthetic test fixture
 	response := httptest.NewRecorder()
 	newEnrollmentRouter(handler).ServeHTTP(response, request)
 	if response.Code != http.StatusGone {
@@ -120,7 +120,7 @@ func TestEnrollmentRejectsOversizedRequestBody(t *testing.T) {
 		t.Fatal("create handler", err)
 	}
 	secret := strings.Repeat("s", maxEnrollmentRequestBytes+1)
-	body := `{"enrollment_attempt_id":"attempt-oversized","agent_id":"agent-1","invitation_token":"` + secret + `","recovery_proof":"recovery-proof-012345678901234567890123456789"}`
+	body := `{"enrollment_attempt_id":"attempt-oversized","agent_id":"bfbfe8c8-2bf5-4b77-86b0-29071c9ca1e5","invitation_token":"` + secret + `","recovery_proof":"recovery-proof-012345678901234567890123456789"}`
 	request := httptest.NewRequest(http.MethodPost, "/v1/enrollment/exchanges", strings.NewReader(body))
 	response := httptest.NewRecorder()
 	newEnrollmentRouter(handler).ServeHTTP(response, request)
@@ -273,7 +273,7 @@ func TestEnrollmentResponsesMatchWireContractAndRedactSecrets(t *testing.T) {
 		t.Fatal("exact pending invitation replay must return the original token")
 	}
 
-	request = httptest.NewRequest(http.MethodPost, "/v1/enrollment/exchanges", strings.NewReader(`{"enrollment_attempt_id":"attempt-contract","agent_id":"agent-contract","invitation_token":"invitation-secret-012345678901234567890123","recovery_proof":"recovery-secret-01234567890123456789012345"}`)) // gitleaks:allow - synthetic test fixture
+	request = httptest.NewRequest(http.MethodPost, "/v1/enrollment/exchanges", strings.NewReader(`{"enrollment_attempt_id":"attempt-contract","agent_id":"bfbfe8c8-2bf5-4b77-86b0-29071c9ca1e5","invitation_token":"invitation-secret-012345678901234567890123","recovery_proof":"recovery-secret-01234567890123456789012345"}`)) // gitleaks:allow - synthetic test fixture
 	response = httptest.NewRecorder()
 	router.ServeHTTP(response, request)
 	if response.Code != http.StatusCreated || response.Header().Get("Cache-Control") != "no-store" || response.Header().Get(httpapi.RequestIDHeader) == "" {
@@ -287,7 +287,7 @@ func TestEnrollmentResponsesMatchWireContractAndRedactSecrets(t *testing.T) {
 		t.Fatalf("exchange response does not match proposal: %#v", exchangeBody)
 	}
 
-	request = httptest.NewRequest(http.MethodPost, "/v1/enrollment/recoveries", strings.NewReader(`{"enrollment_attempt_id":"attempt-contract","agent_id":"agent-1","recovery_proof":"recovery-proof-012345678901234567890123456789"}`))
+	request = httptest.NewRequest(http.MethodPost, "/v1/enrollment/recoveries", strings.NewReader(`{"enrollment_attempt_id":"attempt-contract","agent_id":"bfbfe8c8-2bf5-4b77-86b0-29071c9ca1e5","recovery_proof":"recovery-proof-012345678901234567890123456789"}`))
 	response = httptest.NewRecorder()
 	router.ServeHTTP(response, request)
 	if response.Code != http.StatusOK || response.Header().Get("Cache-Control") != "no-store" ||
@@ -300,5 +300,36 @@ func TestEnrollmentResponsesMatchWireContractAndRedactSecrets(t *testing.T) {
 	}
 	if recoveryBody["credential_scope"] != "opamp.connect" || recoveryBody["credential_expires_at"] != nil {
 		t.Fatalf("recovery result does not match exchange result contract: %#v", recoveryBody)
+	}
+}
+
+func TestCoreTargetedInvitationValidatesUUIDAndPassesTargetAgentID(t *testing.T) {
+	store := &httpEnrollmentStore{}
+	service := enrollmentTestUseCases(store)
+	handler, err := NewEnrollmentRoutes(&service, "fleet-core")
+	if err != nil {
+		t.Fatal("create handler", err)
+	}
+	router := newEnrollmentRouter(handler)
+	certificate := &x509.Certificate{Subject: pkix.Name{CommonName: "fleet-core"}}
+	send := func(op, idem, target string) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(http.MethodPost, "/internal/v1/enrollment/invitations", strings.NewReader(`{"schema_version":1,"operation_id":"`+op+`","node_id":"node-1","target_agent_id":"`+target+`","requested_ttl_seconds":1800}`))
+		request.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{certificate}, VerifiedChains: [][]*x509.Certificate{{certificate}}}
+		request.Header.Set("X-ARIMMS-Operation-Id", op)
+		request.Header.Set("Idempotency-Key", idem)
+		request.Header.Set("X-ARIMMS-Actor-Id", "human-actor")
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		return response
+	}
+	if bad := send("op-bad", "idempotency-bad-1234", "not-a-uuid"); bad.Code != http.StatusBadRequest {
+		t.Fatalf("invalid target_agent_id status = %d, want 400: %s", bad.Code, bad.Body.String())
+	}
+	const targetUUID = "bfbfe8c8-2bf5-4b77-86b0-29071c9ca1e5"
+	if ok := send("op-good", "idempotency-good-1234", targetUUID); ok.Code != http.StatusCreated {
+		t.Fatalf("valid targeted invitation status = %d, want 201: %s", ok.Code, ok.Body.String())
+	}
+	if store.lastTargetAgentID != targetUUID {
+		t.Fatalf("stored target_agent_id = %q, want %q", store.lastTargetAgentID, targetUUID)
 	}
 }

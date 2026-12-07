@@ -11,16 +11,14 @@ import (
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/usecase"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
+	"github.com/google/uuid"
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 func TestConcurrentCreateInvitationReplaysCanonicalResult(t *testing.T) {
 	ctx, database := newMigrationTestDatabase(t)
-	if err := Migrate(ctx, database); err != nil {
-		t.Fatal("apply identity schema migration", err)
-	}
-	if err := EnsureIndexes(ctx, database); err != nil {
-		t.Fatal("reconcile identity indexes", err)
+	if err := InitializeSchema(ctx, database); err != nil {
+		t.Fatal("initialize identity schema", err)
 	}
 	store, err := NewMongoEnrollmentStore(database, []byte("0123456789abcdef0123456789abcdef"))
 	if err != nil {
@@ -77,11 +75,8 @@ func TestConcurrentCreateInvitationReplaysCanonicalResult(t *testing.T) {
 
 func TestInvitationExpiringBeforeConditionalConsumeDoesNotEnroll(t *testing.T) {
 	ctx, database := newMigrationTestDatabase(t)
-	if err := Migrate(ctx, database); err != nil {
-		t.Fatal("apply enrollment schema migration", err)
-	}
-	if err := EnsureIndexes(ctx, database); err != nil {
-		t.Fatal("reconcile enrollment indexes", err)
+	if err := InitializeSchema(ctx, database); err != nil {
+		t.Fatal("initialize enrollment schema", err)
 	}
 	store, err := NewMongoEnrollmentStore(database, []byte("0123456789abcdef0123456789abcdef"))
 	if err != nil {
@@ -103,8 +98,9 @@ func TestInvitationExpiringBeforeConditionalConsumeDoesNotEnroll(t *testing.T) {
 		}
 		return invitation.ExpiresAt.Add(-time.Second)
 	}
+	agentID := uuid.NewString()
 	_, err = useCases.Exchange.Execute(ctx, usecase.ExchangeInvitationCommand{
-		AttemptID: "attempt-expiry-race", AgentID: "agent-expiry-race",
+		AttemptID: "attempt-expiry-race", AgentID: agentID,
 		InvitationToken: invitation.Secret,
 		RecoveryProof:   "recovery-proof-expiry-race-012345678901234567890123",
 	})
@@ -114,7 +110,7 @@ func TestInvitationExpiringBeforeConditionalConsumeDoesNotEnroll(t *testing.T) {
 	if clockCalls < 3 {
 		t.Fatalf("test did not advance the clock before conditional consume: calls=%d", clockCalls)
 	}
-	if count, err := database.Collection(collectionName).CountDocuments(ctx, bson.M{"agent_id": "agent-expiry-race"}); err != nil || count != 0 {
+	if count, err := database.Collection(credentialsCollectionName).CountDocuments(ctx, bson.M{"agent_id": agentID}); err != nil || count != 0 {
 		t.Fatalf("expired invitation must not create an identity credential: count=%d err=%v", count, err)
 	}
 	if count, err := database.Collection(attemptsCollectionName).CountDocuments(ctx, bson.M{"attempt_id": "attempt-expiry-race"}); err != nil || count != 0 {
@@ -132,71 +128,10 @@ func TestInvitationExpiringBeforeConditionalConsumeDoesNotEnroll(t *testing.T) {
 	}
 }
 
-func TestEnrollmentGateCloseRacingExchangeReportsWinningBinding(t *testing.T) {
-	ctx, database := newMigrationTestDatabase(t)
-	if err := Migrate(ctx, database); err != nil {
-		t.Fatal("apply enrollment schema migration", err)
-	}
-	if err := EnsureIndexes(ctx, database); err != nil {
-		t.Fatal("reconcile enrollment indexes", err)
-	}
-	store, err := NewMongoEnrollmentStore(database, []byte("0123456789abcdef0123456789abcdef"))
-	if err != nil {
-		t.Fatal("create enrollment store", err)
-	}
-	useCases := newTestEnrollmentUseCases(store, nil, usecase.EnrollmentLifetimes{DefaultInviteTTL: 10 * time.Minute, MaximumInviteTTL: time.Hour, RecoveryTTL: 24 * time.Hour}, "wss://fleet.example.test/v1/opamp")
-	invitation, err := useCases.Create.Execute(ctx, usecase.CreateInvitationCommand{
-		OperationID: "operation-race", CorePrincipalID: "core-service", IdempotencyKey: "idempotency-race", ActorID: "core-service", NodeID: "node-race",
-	})
-	if err != nil {
-		t.Fatal("create invitation before race", err)
-	}
-	start := make(chan struct{})
-	var wait sync.WaitGroup
-	var exchangeResult domain.EnrollmentResult
-	var exchangeErr error
-	var gate domain.EnrollmentGate
-	var gateErr error
-	wait.Add(2)
-	go func() {
-		defer wait.Done()
-		<-start
-		exchangeResult, exchangeErr = useCases.Exchange.Execute(ctx, usecase.ExchangeInvitationCommand{
-			AttemptID: "attempt-race", AgentID: "agent-race", InvitationToken: invitation.Secret,
-			RecoveryProof: "recovery-proof-race-012345678901234567890123456789",
-		})
-	}()
-	go func() {
-		defer wait.Done()
-		<-start
-		gate, gateErr = useCases.Gate.Change(ctx, port.ChangeEnrollmentGateCommand{
-			OperationID: "gate-close-race", NodeID: "node-race", Status: domain.EnrollmentGateClosed,
-		})
-	}()
-	close(start)
-	wait.Wait()
-	if gateErr != nil {
-		t.Fatal("close racing gate", gateErr)
-	}
-	if exchangeErr == nil {
-		for _, agentID := range gate.BoundAgentIDs {
-			if agentID == exchangeResult.AgentID {
-				return
-			}
-		}
-		t.Fatalf("gate close missed exchange that committed first: gate=%+v", gate)
-	}
-	if !errors.Is(exchangeErr, domain.ErrInvitationRejected) {
-		t.Fatalf("exchange lost race with closed gate for unexpected reason: %v", exchangeErr)
-	}
-}
 func TestConcurrentExchangeReplaysOneCredential(t *testing.T) {
 	ctx, database := newMigrationTestDatabase(t)
-	if err := Migrate(ctx, database); err != nil {
-		t.Fatal("apply enrollment schema migration", err)
-	}
-	if err := EnsureIndexes(ctx, database); err != nil {
-		t.Fatal("reconcile enrollment indexes", err)
+	if err := InitializeSchema(ctx, database); err != nil {
+		t.Fatal("initialize enrollment schema", err)
 	}
 	store, err := NewMongoEnrollmentStore(database, []byte("0123456789abcdef0123456789abcdef"))
 	if err != nil {
@@ -230,7 +165,7 @@ func TestConcurrentExchangeReplaysOneCredential(t *testing.T) {
 		t.Fatal("concurrent idempotent invitation requests must return one canonical result")
 	}
 	exchange := usecase.ExchangeInvitationCommand{
-		AttemptID: "attempt-concurrent", AgentID: "agent-concurrent", InvitationToken: invitations[0].Secret,
+		AttemptID: "attempt-concurrent", AgentID: uuid.NewString(), InvitationToken: invitations[0].Secret,
 		RecoveryProof: "recovery-proof-concurrent-012345678901234567890123456789",
 	}
 	var results [2]domain.EnrollmentResult
@@ -260,11 +195,8 @@ func TestConcurrentExchangeReplaysOneCredential(t *testing.T) {
 // ownership-acquiring transition against an invitation exchange.
 func TestFencedGateCloseRacingExchangeReportsWinningBinding(t *testing.T) {
 	ctx, database := newMigrationTestDatabase(t)
-	if err := Migrate(ctx, database); err != nil {
-		t.Fatal("apply enrollment schema migration", err)
-	}
-	if err := EnsureIndexes(ctx, database); err != nil {
-		t.Fatal("reconcile enrollment indexes", err)
+	if err := InitializeSchema(ctx, database); err != nil {
+		t.Fatal("initialize enrollment schema", err)
 	}
 	store, err := NewMongoEnrollmentStore(database, []byte("0123456789abcdef0123456789abcdef"))
 	if err != nil {
@@ -288,7 +220,7 @@ func TestFencedGateCloseRacingExchangeReportsWinningBinding(t *testing.T) {
 		defer wait.Done()
 		<-start
 		exchangeResult, exchangeErr = useCases.Exchange.Execute(ctx, usecase.ExchangeInvitationCommand{
-			AttemptID: "attempt-race", AgentID: "agent-race", InvitationToken: invitation.Secret,
+			AttemptID: "attempt-race", AgentID: uuid.NewString(), InvitationToken: invitation.Secret,
 			RecoveryProof: "recovery-proof-race-012345678901234567890123456789",
 		})
 	}()
@@ -313,5 +245,80 @@ func TestFencedGateCloseRacingExchangeReportsWinningBinding(t *testing.T) {
 	}
 	if !errors.Is(exchangeErr, domain.ErrInvitationRejected) {
 		t.Fatalf("exchange lost race with closed gate for unexpected reason: %v", exchangeErr)
+	}
+}
+
+func TestConcurrentOrdinaryExchangesRejectDuplicateAgentID(t *testing.T) {
+	ctx, database := newMigrationTestDatabase(t)
+	if err := InitializeSchema(ctx, database); err != nil {
+		t.Fatal("initialize enrollment schema", err)
+	}
+	store, err := NewMongoEnrollmentStore(database, []byte("0123456789abcdef0123456789abcdef"))
+	if err != nil {
+		t.Fatal("create enrollment store", err)
+	}
+	useCases := newTestEnrollmentUseCases(store, nil, usecase.EnrollmentLifetimes{DefaultInviteTTL: 10 * time.Minute, MaximumInviteTTL: time.Hour, RecoveryTTL: 24 * time.Hour}, "wss://fleet.example.test/v1/opamp")
+	firstInvite, err := useCases.Create.Execute(ctx, usecase.CreateInvitationCommand{
+		OperationID: "operation-dup-1", CorePrincipalID: "core-service",
+		IdempotencyKey: "idempotency-dup-1", ActorID: "core-service", NodeID: "node-dup-1",
+	})
+	if err != nil {
+		t.Fatal("create first invitation", err)
+	}
+	secondInvite, err := useCases.Create.Execute(ctx, usecase.CreateInvitationCommand{
+		OperationID: "operation-dup-2", CorePrincipalID: "core-service",
+		IdempotencyKey: "idempotency-dup-2", ActorID: "core-service", NodeID: "node-dup-2",
+	})
+	if err != nil {
+		t.Fatal("create second invitation", err)
+	}
+	sharedAgentID := uuid.NewString()
+	start := make(chan struct{})
+	var wait sync.WaitGroup
+	var errs [2]error
+	var results [2]domain.EnrollmentResult
+	invites := [2]usecase.InvitationResult{firstInvite, secondInvite}
+	for index := range invites {
+		wait.Add(1)
+		go func(index int) {
+			defer wait.Done()
+			<-start
+			results[index], errs[index] = useCases.Exchange.Execute(ctx, usecase.ExchangeInvitationCommand{
+				AttemptID:       uuid.NewString(),
+				AgentID:         sharedAgentID,
+				InvitationToken: invites[index].Secret,
+				RecoveryProof:   "recovery-proof-dup-" + uuid.NewString(),
+			})
+		}(index)
+	}
+	close(start)
+	wait.Wait()
+
+	successCount := 0
+	conflictCount := 0
+	for index, err := range errs {
+		if err == nil {
+			successCount++
+			if results[index].AgentID != sharedAgentID {
+				t.Fatalf("winner agent_id mismatch: %+v", results[index])
+			}
+			continue
+		}
+		if errors.Is(err, domain.ErrEnrollmentConflict) {
+			conflictCount++
+			continue
+		}
+		t.Fatalf("unexpected error from duplicate agent_id race [%d]: %v", index, err)
+	}
+	if successCount != 1 || conflictCount != 1 {
+		t.Fatalf("expected 1 winner and 1 conflict, got success=%d conflict=%d errs=%v", successCount, conflictCount, errs)
+	}
+	agentCount, err := database.Collection(agentsCollectionName).CountDocuments(ctx, bson.M{"_id": sharedAgentID})
+	if err != nil || agentCount != 1 {
+		t.Fatalf("expected exactly one agent document, got %d: %v", agentCount, err)
+	}
+	activeCount, err := database.Collection(enrollmentsCollectionName).CountDocuments(ctx, bson.M{"agent_id": sharedAgentID, "status": string(domain.EnrollmentActive)})
+	if err != nil || activeCount != 1 {
+		t.Fatalf("expected exactly one active enrollment, got %d: %v", activeCount, err)
 	}
 }

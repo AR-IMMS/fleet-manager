@@ -3,64 +3,62 @@
 package mongodb
 
 import (
-	"context"
 	"errors"
 	"os"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port"
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/usecase"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
+	"github.com/google/uuid"
 	"go.mongodb.org/mongo-driver/v2/bson"
-	driver "go.mongodb.org/mongo-driver/v2/mongo"
-	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 func TestVerifierBindingAndRevocationFence(t *testing.T) {
-	uri := os.Getenv("FLEET_MONGODB_URI")
-	if uri == "" {
-		uri = os.Getenv("MONGODB_URI")
+	ctx, db := newMigrationTestDatabase(t)
+	if err := InitializeSchema(ctx, db); err != nil {
+		t.Fatal("initialize schema", err)
 	}
-	if uri == "" {
-		requireIntegrationDependency(t, "set FLEET_MONGODB_URI or MONGODB_URI to run Mongo identity integration test")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	client, err := driver.Connect(options.Client().ApplyURI(uri).SetTimeout(5 * time.Second))
+	store, err := NewMongoEnrollmentStore(db, []byte("0123456789abcdef0123456789abcdef"))
 	if err != nil {
-		t.Fatal("connect MongoDB")
+		t.Fatal("create enrollment store", err)
 	}
-	defer func() { _ = client.Disconnect(context.Background()) }()
-	db := client.Database("ar_imms_fleet_identity_test")
-	_ = db.Collection(collectionName).Drop(ctx)
-	_ = db.Collection(migrationsCollectionName).Drop(ctx)
-	t.Cleanup(func() {
-		_ = db.Collection(collectionName).Drop(context.Background())
-		_ = db.Collection(migrationsCollectionName).Drop(context.Background())
-	})
-	if err := Migrate(ctx, db); err != nil {
-		t.Fatal("migrate identity schema", err)
-	}
-	if err := EnsureIndexes(ctx, db); err != nil {
-		t.Fatal("reconcile identity indexes", err)
-	}
-	verifier, err := NewMongoCredentialStore(db)
-	if err != nil {
-		t.Fatal("create verifier", err)
-	}
-	seed := func(agentID, credentialID, credential string) domain.Principal {
+	lifetimes := usecase.EnrollmentLifetimes{DefaultInviteTTL: time.Minute, MaximumInviteTTL: time.Hour, RecoveryTTL: time.Hour}
+	create := usecase.CreateInvitationUseCase{Store: store, Lifetimes: lifetimes}
+	exchange := usecase.ExchangeInvitationUseCase{Store: store, Lifetimes: lifetimes, OpAMPEndpoint: "wss://fleet.example.test/v1/opamp"}
+	verifier := store.credentials
+
+	seed := func(suffix string) (domain.EnrollmentResult, domain.Principal) {
 		t.Helper()
-		if storeErr := verifier.StoreActiveCredential(ctx, agentID, credentialID, credential); storeErr != nil {
-			t.Fatal("seed credential record", storeErr)
+		invite, inviteErr := create.Execute(ctx, usecase.CreateInvitationCommand{
+			OperationID:     "op-seed-" + suffix,
+			CorePrincipalID: "core",
+			IdempotencyKey:  "key-seed-" + suffix,
+			ActorID:         "operator",
+			NodeID:          "node-seed-" + suffix,
+		})
+		if inviteErr != nil {
+			t.Fatal("create seed invitation", inviteErr)
 		}
-		principal, verifyErr := verifier.Verify(ctx, credential)
+		result, exchangeErr := exchange.Execute(ctx, usecase.ExchangeInvitationCommand{
+			AttemptID:       "attempt-seed-" + suffix,
+			AgentID:         uuid.NewString(),
+			InvitationToken: invite.Secret,
+			RecoveryProof:   "recovery-proof-" + suffix + "-012345678901234567890123456789",
+		})
+		if exchangeErr != nil {
+			t.Fatal("exchange seed invitation", exchangeErr)
+		}
+		principal, verifyErr := verifier.Verify(ctx, result.Credential)
 		if verifyErr != nil {
 			t.Fatal("verify seeded credential", verifyErr)
 		}
-		return principal
+		return result, principal
 	}
 
-	first := seed("agent-a", "credential-a", "token-a-0123456789012345678901234567890123456")
+	firstResult, first := seed("a")
 	uid := []byte("0123456789abcdef")
 	if err := verifier.BindAndAuthorize(ctx, first, uid); err != nil {
 		t.Fatalf("first binding rejected: %v", err)
@@ -72,29 +70,61 @@ func TestVerifierBindingAndRevocationFence(t *testing.T) {
 		t.Fatalf("different UID rebind should conflict, got %v", err)
 	}
 
-	second := seed("agent-b", "credential-b", "token-b-0123456789012345678901234567890123456")
+	_, second := seed("b")
 	if err := verifier.BindAndAuthorize(ctx, second, uid); !errors.Is(err, domain.ErrUIDConflict) {
 		t.Fatalf("UID shared by distinct installations should conflict, got %v", err)
 	}
 
-	third := seed("agent-c", "credential-c", "token-c-0123456789012345678901234567890123456")
+	thirdResult, third := seed("c")
 	var wg sync.WaitGroup
 	wg.Add(2)
 	go func() { defer wg.Done(); _ = verifier.BindAndAuthorize(ctx, third, []byte("aaaaaaaaaaaaaaaa")) }()
-	go func() { defer wg.Done(); _ = verifier.Revoke(ctx, third.CredentialID()) }()
+	go func() {
+		defer wg.Done()
+		_ = verifier.RevokeEnrollment(ctx, port.RevokeEnrollmentCommand{
+			AgentID: third.AgentID().String(), NodeID: "node-seed-c", ExpectedBindingID: third.CredentialID(),
+		})
+	}()
 	wg.Wait()
 	if err := verifier.BindAndAuthorize(ctx, third, []byte("aaaaaaaaaaaaaaaa")); !errors.Is(err, domain.ErrSessionUnauthorized) {
 		t.Fatalf("post-revocation session check should be denied, got %v", err)
 	}
-	if _, err := verifier.Verify(ctx, "token-c-0123456789012345678901234567890123456"); !errors.Is(err, domain.ErrCredentialRejected) {
+	if _, err := verifier.Verify(ctx, thirdResult.Credential); !errors.Is(err, domain.ErrCredentialRejected) {
 		t.Fatalf("revoked credential should not authenticate, got %v", err)
 	}
 	var stored bson.M
-	if err := db.Collection(collectionName).FindOne(ctx, bson.M{"credential_id": "credential-a"}).Decode(&stored); err != nil {
+	if err := db.Collection(credentialsCollectionName).FindOne(ctx, bson.M{"_id": firstResult.CredentialID}).Decode(&stored); err != nil {
 		t.Fatal("load persisted credential", err)
 	}
-	if stored["credential_hash"] == "token-a-0123456789012345678901234567890123456" {
+	if stored["credential_hash"] == firstResult.Credential {
 		t.Fatal("raw credential was persisted")
+	}
+
+	// Negative scope, expiration, revoked generation, and missing Agent checks (AC11/AC12).
+	if _, err := verifier.Verify(ctx, firstResult.OTLPCredential.Token); !errors.Is(err, domain.ErrCredentialRejected) {
+		t.Fatalf("OTLP token must be rejected by OpAMP Verify, got %v", err)
+	}
+	if _, err := verifier.VerifyOTLP(ctx, firstResult.Credential); !errors.Is(err, domain.ErrCredentialRejected) {
+		t.Fatalf("OpAMP token must be rejected by VerifyOTLP, got %v", err)
+	}
+	if _, err := verifier.VerifyOTLP(ctx, thirdResult.OTLPCredential.Token); !errors.Is(err, domain.ErrCredentialRejected) {
+		t.Fatalf("revoked enrollment OTLP token must be rejected, got %v", err)
+	}
+	if otlpIdentity, err := verifier.VerifyOTLP(ctx, firstResult.OTLPCredential.Token); err != nil || otlpIdentity.AgentID != first.AgentID().String() {
+		t.Fatalf("active OTLP token verification failed: identity=%+v err=%v", otlpIdentity, err)
+	}
+	expiredAt := time.Now().UTC().Add(-time.Minute)
+	if _, err := db.Collection(credentialsCollectionName).UpdateOne(ctx, bson.M{"_id": firstResult.OTLPCredential.ID}, bson.M{"$set": bson.M{"expires_at": expiredAt}}); err != nil {
+		t.Fatal("expire OTLP credential", err)
+	}
+	if _, err := verifier.VerifyOTLP(ctx, firstResult.OTLPCredential.Token); !errors.Is(err, domain.ErrCredentialRejected) {
+		t.Fatalf("expired OTLP token must be rejected, got %v", err)
+	}
+	if _, err := db.Collection(agentsCollectionName).DeleteOne(ctx, bson.M{"_id": first.AgentID().String()}); err != nil {
+		t.Fatal("delete agent record for fail-closed check", err)
+	}
+	if _, err := verifier.Verify(ctx, firstResult.Credential); !errors.Is(err, domain.ErrCredentialRejected) {
+		t.Fatalf("missing Agent record must fail closed on Verify, got %v", err)
 	}
 }
 
