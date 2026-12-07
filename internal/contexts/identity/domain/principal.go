@@ -20,43 +20,49 @@ var ErrCredentialRejected = errors.New("credential rejected")
 // ErrIdentityUnavailable classifies identity persistence failures.
 var ErrIdentityUnavailable = errors.New("identity store unavailable")
 
-// Principal identifies a Fleet installation authorized to establish a connection.
+// Principal identifies a Fleet Agent authorized to establish a connection,
+// scoped to its exact enrollment generation and credential record.
 //
-// The installation ID comes from a trusted identity verifier. An OpAMP instance
+// The Agent ID comes from a trusted identity verifier. An OpAMP instance
 // UID is reported separately by the client and must never replace this identity.
 type Principal struct {
-	installationID string
-	credentialID   string
+	agentID      AgentID
+	enrollmentID string
+	credentialID string
 }
 
-// NewPrincipal creates an authenticated installation principal with its non-secret credential ID.
-//
-// No UUID format is imposed here because the cross-system identity format has
-// not been finalized. Whitespace is rejected rather than silently normalized.
-func NewPrincipal(installationID, credentialID string) (Principal, error) {
-	if installationID == "" ||
-		strings.TrimSpace(installationID) != installationID ||
+// NewPrincipal creates an authenticated Agent principal with its exact enrollment
+// generation and non-secret credential ID.
+func NewPrincipal(agentID, enrollmentID, credentialID string) (Principal, error) {
+	parsedID, err := ParseAgentID(agentID)
+	if err != nil ||
+		enrollmentID == "" || strings.TrimSpace(enrollmentID) != enrollmentID ||
 		credentialID == "" || strings.TrimSpace(credentialID) != credentialID {
 		return Principal{}, ErrInvalidPrincipal
 	}
 
-	return Principal{installationID: installationID, credentialID: credentialID}, nil
+	return Principal{agentID: parsedID, enrollmentID: enrollmentID, credentialID: credentialID}, nil
 }
 
-// InstallationID returns the stable installation identity owned by Core/Fleet.
-func (p Principal) InstallationID() string {
-	return p.installationID
+// AgentID returns the canonical Fleet Agent identity.
+func (p Principal) AgentID() AgentID {
+	return p.agentID
+}
+
+// EnrollmentID returns the immutable trust generation bound to this credential.
+func (p Principal) EnrollmentID() string {
+	return p.enrollmentID
 }
 
 // CredentialID returns the non-secret record identifier used to fence sessions.
 func (p Principal) CredentialID() string { return p.credentialID }
 
-// Valid reports whether the principal can identify an authenticated installation.
+// Valid reports whether the principal can identify an authenticated Agent.
 //
 // The zero value is intentionally invalid, preventing an omitted verifier result
 // from being accepted as an authenticated identity.
 func (p Principal) Valid() bool {
-	return p.installationID != "" &&
-		strings.TrimSpace(p.installationID) == p.installationID &&
+	return p.agentID.Valid() &&
+		p.enrollmentID != "" && strings.TrimSpace(p.enrollmentID) == p.enrollmentID &&
 		p.credentialID != "" && strings.TrimSpace(p.credentialID) == p.credentialID
 }

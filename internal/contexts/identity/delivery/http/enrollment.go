@@ -53,7 +53,6 @@ func (h *EnrollmentRoutes) Mount(router chi.Router) {
 	router.Post("/internal/v1/enrollment/invitations", h.core.createInvitation)
 	router.Post("/internal/v1/enrollment/invitations/{invitation_id}/cancel", h.core.cancelInvitation)
 	router.Post("/internal/v1/nodes/{node_id}/unlink", h.core.unlinkInstallation)
-	router.Post("/internal/v1/enrollment/nodes/{node_id}/gate", h.core.changeGate)
 	router.Post("/internal/v1/nodes/{node_id}/enrollment-gate/close", h.core.closeGate)
 	router.Put("/internal/v1/nodes/{node_id}/enrollment-gate", h.core.completeGate)
 	router.Get("/internal/v1/enrollment/operations/{operation_id}", h.core.getStatus)

@@ -52,21 +52,3 @@ func (s *MongoEnrollmentStore) loadOrCreateGate(ctx context.Context, nodeID stri
 	}
 	return gate, nil
 }
-
-// replayLegacyCompletion recognizes only a provable completed pre-FM04
-// transition. Pending legacy transitions require reconciliation because no
-// immutable binding snapshot was recorded. This path never mutates the gate.
-func (s *MongoEnrollmentStore) replayLegacyCompletion(ctx context.Context, nodeID, operationID string, version int64, state domain.EnrollmentGateStatus) error {
-	var gate gateRecord
-	err := s.database.Collection(gatesCollectionName).FindOne(ctx, bson.M{"_id": nodeID}).Decode(&gate)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return domain.ErrEnrollmentNotFound
-	}
-	if err != nil {
-		return err
-	}
-	if gate.LastOperationID == operationID && gate.LastOperationVersion == version && gate.LastOperationState == string(state) {
-		return nil
-	}
-	return domain.ErrEnrollmentConflict
-}

@@ -14,9 +14,9 @@ type EnrollmentStore interface {
 	Recover(context.Context, string, string, string) (domain.EnrollmentResult, error)
 }
 
-// EnrollmentReader returns secret-free installation and enrollment state.
+// EnrollmentReader returns secret-free Agent and enrollment state.
 type EnrollmentReader interface {
-	GetStatus(context.Context, string) (domain.EnrollmentStatus, error)
+	GetStatus(context.Context, string) (domain.EnrollmentStatusSummary, error)
 	GetInstallationByAgentID(context.Context, string) (domain.EnrollmentInstallation, error)
 	GetActiveInstallationByNode(context.Context, string) (domain.EnrollmentInstallation, error)
 }

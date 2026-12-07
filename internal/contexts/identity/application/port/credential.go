@@ -39,11 +39,6 @@ type SessionAuthorizer interface {
 	BindAndAuthorize(ctx context.Context, principal domain.Principal, uid []byte) error
 }
 
-// CredentialRevoker fences all active credentials for one installation.
-type CredentialRevoker interface {
-	RevokeAgent(context.Context, string) error
-}
-
 // RevokeEnrollmentCommand identifies an immutable credential generation.
 // ExpectedBindingID is the OpAMP credential ID captured by the enrollment gate,
 // not the mutable Agent ID or the Core business binding ID.
@@ -53,10 +48,11 @@ type RevokeEnrollmentCommand struct {
 	ExpectedBindingID string
 }
 
-// EnrollmentCredentialRevoker atomically revokes exactly one credential pair.
-// Repeating a successful command must not affect a later enrollment. Missing,
-// inconsistent or unpaired records must be rejected without mutation.
-// This port does not release Node ownership or complete enrollment gates.
+// EnrollmentCredentialRevoker atomically revokes exactly one enrollment generation
+// and all credentials belonging to it. Repeating a successful command must not
+// affect a later enrollment. Missing, inconsistent or unpaired records must be
+// rejected without mutation. This port does not release Node ownership or
+// complete enrollment gates.
 type EnrollmentCredentialRevoker interface {
 	RevokeEnrollment(context.Context, RevokeEnrollmentCommand) error
 }

@@ -5,7 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/usecase"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 	"github.com/go-chi/chi/v5"
@@ -25,6 +24,7 @@ type createInvitationRequest struct {
 	SchemaVersion int    `json:"schema_version"`
 	OperationID   string `json:"operation_id"`
 	NodeID        string `json:"node_id"`
+	TargetAgentID string `json:"target_agent_id,omitempty"`
 	TTLSeconds    *int64 `json:"requested_ttl_seconds,omitempty"`
 }
 
@@ -41,19 +41,6 @@ type createInvitationResponse struct {
 type cancelInvitationRequest struct {
 	SchemaVersion int    `json:"schema_version"`
 	OperationID   string `json:"operation_id"`
-}
-
-type changeGateRequest struct {
-	OperationID string `json:"operation_id"`
-	Status      string `json:"status"`
-}
-
-type changeGateResponse struct {
-	NodeID        string   `json:"node_id"`
-	Status        string   `json:"status"`
-	OperationID   string   `json:"operation_id"`
-	Version       int64    `json:"version"`
-	BoundAgentIDs []string `json:"bound_agent_ids"`
 }
 
 type completeGateRequest struct {
@@ -122,7 +109,7 @@ func (h *CoreEnrollmentHandler) createInvitation(w http.ResponseWriter, r *http.
 	}
 	result, err := h.createUseCase.Execute(r.Context(), usecase.CreateInvitationCommand{
 		OperationID: operationID, CorePrincipalID: corePrincipalID, IdempotencyKey: idempotencyKey,
-		ActorID: actorID, NodeID: request.NodeID, RequestedTTL: requestedTTL,
+		ActorID: actorID, NodeID: request.NodeID, TargetAgentID: request.TargetAgentID, RequestedTTL: requestedTTL,
 	})
 	if err != nil {
 		writeEnrollmentError(w, r, err)
@@ -158,29 +145,6 @@ func (h *CoreEnrollmentHandler) cancelInvitation(w http.ResponseWriter, r *http.
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
-}
-
-func (h *CoreEnrollmentHandler) changeGate(w http.ResponseWriter, r *http.Request) {
-	if _, ok := h.coreActor(r); !ok {
-		writeEnrollmentProblem(w, r, http.StatusUnauthorized, "INVALID_REQUEST", "The caller could not be authenticated.")
-		return
-	}
-	var request changeGateRequest
-	if !decodeEnrollmentJSON(w, r, &request) {
-		return
-	}
-	result, err := h.gateUseCase.Change(r.Context(), port.ChangeEnrollmentGateCommand{
-		OperationID: request.OperationID, NodeID: chi.URLParam(r, "node_id"),
-		Status: domain.EnrollmentGateStatus(request.Status),
-	})
-	if err != nil {
-		writeEnrollmentError(w, r, err)
-		return
-	}
-	writeEnrollmentJSON(w, r, http.StatusOK, changeGateResponse{
-		NodeID: result.NodeID, Status: string(result.Status), OperationID: result.OperationID,
-		Version: result.Version, BoundAgentIDs: result.BoundAgentIDs,
-	})
 }
 
 func (h *CoreEnrollmentHandler) closeGate(w http.ResponseWriter, r *http.Request) {

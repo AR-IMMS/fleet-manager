@@ -12,12 +12,15 @@ import (
 )
 
 // CreateInvitationCommand contains Core's stable operation and idempotency inputs.
+// TargetAgentID is optional: when empty, the invitation authorizes only a new Agent ID;
+// when set, it authorizes re-enrollment of that exact existing Agent on its previous Node.
 type CreateInvitationCommand struct {
 	OperationID     string
 	CorePrincipalID string
 	IdempotencyKey  string
 	ActorID         string
 	NodeID          string
+	TargetAgentID   string
 	RequestedTTL    time.Duration
 }
 
@@ -37,6 +40,7 @@ func fingerprint(command CreateInvitationCommand, ttl time.Duration) string {
 		command.CorePrincipalID,
 		"CREATE_INVITATION",
 		command.NodeID,
+		command.TargetAgentID,
 		ttl.String(),
 	}, "\x00")
 	return digest(value)
@@ -72,6 +76,14 @@ func (s CreateInvitationUseCase) Execute(
 			return InvitationResult{}, fmt.Errorf("enrollment %s is invalid", name)
 		}
 	}
+	var targetAgentID domain.AgentID
+	if command.TargetAgentID != "" {
+		parsedTarget, err := domain.ParseAgentID(command.TargetAgentID)
+		if err != nil {
+			return InvitationResult{}, fmt.Errorf("enrollment target Agent ID is invalid: %w", err)
+		}
+		targetAgentID = parsedTarget
+	}
 
 	ttl := command.RequestedTTL
 	if ttl == 0 {
@@ -96,6 +108,7 @@ func (s CreateInvitationUseCase) Execute(
 		Fingerprint:     fingerprint(command, ttl),
 		ActorID:         command.ActorID,
 		NodeID:          command.NodeID,
+		TargetAgentID:   targetAgentID,
 		InvitationID:    invitationID,
 		Secret:          secret,
 		Status:          domain.InvitationPending,

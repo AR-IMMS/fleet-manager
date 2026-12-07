@@ -35,9 +35,7 @@ func (s *MongoEnrollmentStore) CloseGate(ctx context.Context, nodeID, operationI
 		if err != nil {
 			return nil, err
 		}
-		// Pre-FM04 transitions have no immutable snapshot. Never manufacture one
-		// from the current binding or reopen a completed legacy operation.
-		if gate.PendingOperationID != "" || gate.LastOperationID == operationID || gate.OperationID == operationID {
+		if gate.PendingOperationID != "" {
 			return nil, domain.ErrEnrollmentConflict
 		}
 		previous := gate.Status
@@ -77,18 +75,36 @@ func (s *MongoEnrollmentStore) CloseGate(ctx context.Context, nodeID, operationI
 	return transition, nil
 }
 
-// snapshotGate reads the active OpAMP binding from the transaction snapshot.
-// The OpAMP credential ID is the technical binding fence, not the Agent ID.
+// snapshotGate reads the active Enrollment and OpAMP credential from the
+// transaction snapshot. The OpAMP credential ID is the technical binding fence.
 func (s *MongoEnrollmentStore) snapshotGate(ctx context.Context, gate gateRecord, previous string) (gateTransitionSnapshot, error) {
 	snapshot := gateTransitionSnapshot{Version: gate.Version, PreviousState: previous}
-	var active record
-	err := s.database.Collection(collectionName).FindOne(ctx, bson.M{"node_id": gate.NodeID, "status": "ACTIVE", "$or": opampScopeFilter()}).Decode(&active)
-	if err == nil {
-		snapshot.ActiveInstallationID = active.AgentID
-		snapshot.ActiveBindingID = active.CredentialID
-	} else if !errors.Is(err, mongo.ErrNoDocuments) {
+	var activeEnrollment enrollmentRecord
+	err := s.database.Collection(enrollmentsCollectionName).FindOne(
+		ctx,
+		bson.M{"node_id": gate.NodeID, "status": string(domain.EnrollmentActive)},
+	).Decode(&activeEnrollment)
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		return snapshot, nil
+	}
+	if err != nil {
 		return gateTransitionSnapshot{}, err
 	}
+	var opampCred credentialRecord
+	err = s.database.Collection(credentialsCollectionName).FindOne(ctx, bson.M{
+		"enrollment_id": activeEnrollment.ID,
+		"agent_id":      activeEnrollment.AgentID,
+		"scope":         string(domain.ScopeOpAMPConnect),
+		"status":        string(domain.CredentialActive),
+	}).Decode(&opampCred)
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		return gateTransitionSnapshot{}, domain.ErrEnrollmentConflict
+	}
+	if err != nil {
+		return gateTransitionSnapshot{}, err
+	}
+	snapshot.ActiveInstallationID = activeEnrollment.AgentID
+	snapshot.ActiveBindingID = opampCred.ID
 	return snapshot, nil
 }
 
@@ -107,7 +123,7 @@ func (s *MongoEnrollmentStore) CompleteGate(ctx context.Context, nodeID, operati
 		var prior gateOperationRecord
 		err := operations.FindOne(txCtx, bson.M{"_id": operationID}).Decode(&prior)
 		if errors.Is(err, mongo.ErrNoDocuments) {
-			return nil, s.replayLegacyCompletion(txCtx, nodeID, operationID, version, state)
+			return nil, domain.ErrEnrollmentNotFound
 		}
 		if err != nil {
 			return nil, err
@@ -123,7 +139,11 @@ func (s *MongoEnrollmentStore) CompleteGate(ctx context.Context, nodeID, operati
 		}
 		result, err := s.database.Collection(gatesCollectionName).UpdateOne(txCtx,
 			bson.M{"_id": nodeID, "pending_operation_id": operationID, "version": version, "status": string(domain.EnrollmentGateClosed)},
-			bson.M{"$set": bson.M{"status": string(state), "last_operation_id": operationID, "last_operation_version": version, "last_operation_state": string(state)}, "$inc": bson.M{"version": 1}, "$unset": bson.M{"pending_operation_id": "", "previous_state": ""}})
+			bson.M{
+				"$set":   bson.M{"status": string(state)},
+				"$inc":   bson.M{"version": 1},
+				"$unset": bson.M{"pending_operation_id": "", "previous_state": ""},
+			})
 		if err != nil {
 			return nil, err
 		}
@@ -145,55 +165,6 @@ func (s *MongoEnrollmentStore) CompleteGate(ctx context.Context, nodeID, operati
 		return err
 	}
 	return durabilityFault(ctx, s.database.Name(), operationID, "complete", "after-commit")
-}
-
-// ChangeGate serializes lifecycle changes against invitation creation and exchange.
-func (s *MongoEnrollmentStore) ChangeGate(ctx context.Context, command port.ChangeEnrollmentGateCommand) (domain.EnrollmentGate, error) {
-	transactionResult, err := s.runGateTransaction(ctx, func(txCtx context.Context) (any, error) {
-		operations := s.database.Collection(gateOperationsName)
-		var prior gateOperationRecord
-		readErr := operations.FindOne(txCtx, bson.M{"_id": command.OperationID}).Decode(&prior)
-		if readErr == nil {
-			if (prior.Kind != "" && prior.Kind != gateOperationChange) || prior.NodeID != command.NodeID || prior.Status != string(command.Status) {
-				return nil, domain.ErrEnrollmentConflict
-			}
-			return gateToDomain(prior.Gate), nil
-		}
-		if !errors.Is(readErr, mongo.ErrNoDocuments) {
-			return nil, readErr
-		}
-		gates := s.database.Collection(gatesCollectionName)
-		gate, err := s.loadOrCreateGate(txCtx, command.NodeID)
-		if err != nil {
-			return nil, err
-		}
-		if gate.PendingOperationID != "" || gate.LastOperationID == command.OperationID || gate.OperationID == command.OperationID {
-			return nil, domain.ErrEnrollmentConflict
-		}
-		gate.Status = string(command.Status)
-		gate.OperationID = command.OperationID
-		gate.Version++
-		if _, updateErr := gates.UpdateOne(txCtx, bson.M{"_id": command.NodeID}, bson.M{"$set": bson.M{"status": gate.Status, "operation_id": gate.OperationID, "version": gate.Version}}); updateErr != nil {
-			return nil, updateErr
-		}
-		if _, insertErr := operations.InsertOne(txCtx, gateOperationRecord{
-			OperationID: command.OperationID, NodeID: command.NodeID, Kind: gateOperationChange, Status: string(command.Status), Gate: gate,
-		}); insertErr != nil {
-			return nil, insertErr
-		}
-		return gateToDomain(gate), nil
-	})
-	if err != nil {
-		if errors.Is(err, domain.ErrEnrollmentConflict) {
-			return domain.EnrollmentGate{}, err
-		}
-		return domain.EnrollmentGate{}, errEnrollmentStoreUnavailable
-	}
-	gate, ok := transactionResult.(domain.EnrollmentGate)
-	if !ok {
-		return domain.EnrollmentGate{}, errEnrollmentStoreUnavailable
-	}
-	return gate, nil
 }
 
 // touchOpenGate must run inside the invitation or exchange transaction. Its
@@ -238,12 +209,4 @@ func (s *MongoEnrollmentStore) touchOpenGate(ctx context.Context, nodeID, agentI
 		return domain.ErrInvitationRejected
 	}
 	return nil
-}
-
-// gateToDomain returns a detached, secret-free view of the gate.
-func gateToDomain(record gateRecord) domain.EnrollmentGate {
-	return domain.EnrollmentGate{
-		NodeID: record.NodeID, Status: domain.EnrollmentGateStatus(record.Status),
-		OperationID: record.OperationID, Version: record.Version, BoundAgentIDs: append([]string(nil), record.BoundAgentIDs...),
-	}
 }

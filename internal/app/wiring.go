@@ -57,11 +57,8 @@ func wireRuntime(
 
 	resources.add("storage", db.Close)
 
-	if err := identitymongo.Migrate(ctx, db.Handle()); err != nil {
-		return runtime, fmt.Errorf("migrate identity schema: %w", err)
-	}
-	if err := identitymongo.EnsureIndexes(ctx, db.Handle()); err != nil {
-		return runtime, fmt.Errorf("reconcile identity indexes: %w", err)
+	if err := identitymongo.InitializeSchema(ctx, db.Handle()); err != nil {
+		return runtime, fmt.Errorf("initialize identity schema: %w", err)
 	}
 	runtime.credentialStore, err = identitymongo.NewMongoCredentialStore(db.Handle())
 	if err != nil {

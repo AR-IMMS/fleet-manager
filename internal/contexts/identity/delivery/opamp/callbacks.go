@@ -112,7 +112,7 @@ func (h *CallbackAdapter) onConnecting(r *http.Request) types.ConnectionResponse
 func (h *CallbackAdapter) connectionCallbacks(
 	principal domain.Principal,
 ) types.ConnectionCallbacks {
-	logger := h.logger.With("installation_id", principal.InstallationID())
+	logger := h.logger.With("agent_id", principal.AgentID().String())
 
 	return types.ConnectionCallbacks{
 		OnConnected: func(ctx context.Context, _ types.Connection) {

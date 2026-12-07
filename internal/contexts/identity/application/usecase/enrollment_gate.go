@@ -10,24 +10,10 @@ import (
 
 // ManageEnrollmentGateUseCase validates lifecycle commands at the application
 // boundary. Atomic ownership, fencing and canonical replay are delegated to
-// the store; no database transaction spans the caller’s lifecycle workflow.
+// the store; no database transaction spans the caller's lifecycle workflow.
 type ManageEnrollmentGateUseCase struct {
 	Store     port.EnrollmentGateStore
 	Lifetimes EnrollmentLifetimes
-}
-
-// Change records an idempotent Core lifecycle gate operation.
-func (s ManageEnrollmentGateUseCase) Change(ctx context.Context, command port.ChangeEnrollmentGateCommand) (domain.EnrollmentGate, error) {
-	if err := s.Lifetimes.validate(s.Store != nil); err != nil {
-		return domain.EnrollmentGate{}, err
-	}
-	if ctx == nil || validateEnrollmentInput(command.OperationID, "operation ID") != nil || validateEnrollmentInput(command.NodeID, "Node ID") != nil {
-		return domain.EnrollmentGate{}, fmt.Errorf("enrollment gate operation is invalid")
-	}
-	if command.Status != domain.EnrollmentGateOpen && command.Status != domain.EnrollmentGateClosed {
-		return domain.EnrollmentGate{}, fmt.Errorf("enrollment gate status is invalid")
-	}
-	return s.Store.ChangeGate(ctx, command)
 }
 
 // Close fences new invitations and exchanges and returns the original gate and

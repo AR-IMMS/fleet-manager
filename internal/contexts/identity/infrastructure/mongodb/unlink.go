@@ -21,7 +21,10 @@ func (s *MongoEnrollmentStore) UnlinkInstallation(ctx context.Context, cmd port.
 	if ctx == nil || cmd.GateVersion <= 0 {
 		return domain.ErrEnrollmentConflict
 	}
-	for _, id := range []string{cmd.OperationID, cmd.NodeID, cmd.AgentID, cmd.ExpectedBindingID} {
+	if _, err := domain.ParseAgentID(cmd.AgentID); err != nil {
+		return domain.ErrEnrollmentConflict
+	}
+	for _, id := range []string{cmd.OperationID, cmd.NodeID, cmd.ExpectedBindingID} {
 		if id == "" || strings.TrimSpace(id) != id {
 			return domain.ErrEnrollmentConflict
 		}
@@ -77,16 +80,29 @@ func (s *MongoEnrollmentStore) unlinkInTransaction(ctx context.Context, cmd port
 	if len(gate.BoundAgentIDs) != 1 || gate.BoundAgentIDs[0] != cmd.AgentID {
 		return domain.ErrEnrollmentConflict
 	}
-	// An unexpected active binding means the snapshot no longer represents the
-	// Node. A previously revoked exact pair may still be safely released.
-	count, err := s.database.Collection(collectionName).CountDocuments(ctx, bson.M{"node_id": cmd.NodeID, "status": "ACTIVE", "credential_id": bson.M{"$ne": cmd.ExpectedBindingID}})
+	var anchor credentialRecord
+	err = s.credentials.collection.FindOne(ctx, bson.M{"_id": cmd.ExpectedBindingID}).Decode(&anchor)
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		return domain.ErrEnrollmentNotFound
+	}
+	if err != nil {
+		return err
+	}
+	// An unexpected active enrollment means the snapshot no longer represents the
+	// Node. A previously revoked exact generation may still be safely released.
+	count, err := s.database.Collection(enrollmentsCollectionName).CountDocuments(
+		ctx,
+		bson.M{"node_id": cmd.NodeID, "status": string(domain.EnrollmentActive), "_id": bson.M{"$ne": anchor.EnrollmentID}},
+	)
 	if err != nil {
 		return err
 	}
 	if count != 0 {
 		return domain.ErrEnrollmentConflict
 	}
-	if err := s.credentials.revokeEnrollmentInTransaction(ctx, port.RevokeEnrollmentCommand{AgentID: cmd.AgentID, NodeID: cmd.NodeID, ExpectedBindingID: cmd.ExpectedBindingID}); err != nil {
+	if err := s.credentials.revokeEnrollmentInTransaction(ctx, port.RevokeEnrollmentCommand{
+		AgentID: cmd.AgentID, NodeID: cmd.NodeID, ExpectedBindingID: cmd.ExpectedBindingID,
+	}); err != nil {
 		return err
 	}
 	result, err := gates.UpdateOne(ctx, fence, bson.M{"$pull": bson.M{"bound_agent_ids": cmd.AgentID}})

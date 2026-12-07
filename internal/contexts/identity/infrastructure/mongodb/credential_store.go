@@ -13,105 +13,77 @@ import (
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/mongo/readconcern"
 )
 
-const collectionName = "identity_installations"
-
-var errRecordNotFound = errors.New("identity record not found")
 var errInvalidCredentialRecord = errors.New("identity credential record is invalid")
 
-type record struct {
-	AgentID        string     `bson:"agent_id"`
-	NodeID         string     `bson:"node_id,omitempty"`
-	CredentialID   string     `bson:"credential_id"`
-	EnrollmentID   string     `bson:"enrollment_id,omitempty"`
-	CredentialHash string     `bson:"credential_hash"`
-	Scope          string     `bson:"scope,omitempty"`
-	ExpiresAt      *time.Time `bson:"expires_at,omitempty"`
-	Status         string     `bson:"status"`
-	InstanceUID    string     `bson:"instance_uid,omitempty"`
-}
-
-// MongoCredentialStore checks Fleet-issued bearer credentials and atomically owns Supervisor
-// instance UID binding. One Mongo document is the concurrency boundary for both.
+// MongoCredentialStore checks Fleet-issued scoped bearer credentials, verifies
+// active Agent and Enrollment trust in snapshot transactions, and atomically owns
+// Supervisor instance UID binding.
 type MongoCredentialStore struct {
-	collection *mongo.Collection
-	client     *mongo.Client
+	agents      *mongo.Collection
+	enrollments *mongo.Collection
+	collection  *mongo.Collection
+	client      *mongo.Client
+	clock       func() time.Time
 }
 
 // Compile-time checks prevent adapter drift from the narrow application ports.
 var (
-	_ port.IdentityVerifier  = (*MongoCredentialStore)(nil)
-	_ port.OTLPVerifier      = (*MongoCredentialStore)(nil)
-	_ port.SessionAuthorizer = (*MongoCredentialStore)(nil)
-	_ port.CredentialRevoker = (*MongoCredentialStore)(nil)
+	_ port.IdentityVerifier            = (*MongoCredentialStore)(nil)
+	_ port.OTLPVerifier                = (*MongoCredentialStore)(nil)
+	_ port.SessionAuthorizer           = (*MongoCredentialStore)(nil)
+	_ port.EnrollmentCredentialRevoker = (*MongoCredentialStore)(nil)
 )
 
-// StoreActiveCredential persists an enrollment-issued token digest and its
-// authorized agent mapping. The enrollment result must be returned separately
-// to its one-time recipient; raw credentials are never persisted here.
-func (v *MongoCredentialStore) StoreActiveCredential(
-	ctx context.Context,
-	agentID, credentialID, credential string,
-) error {
-	return v.storeCredentialWithContext(ctx, agentID, credentialID, credential)
+// NewMongoCredentialStore creates the credential adapter over identity_agents,
+// identity_enrollments, and identity_credentials. Call InitializeSchema during
+// application startup before accepting requests.
+func NewMongoCredentialStore(database *mongo.Database) (*MongoCredentialStore, error) {
+	if database == nil {
+		return nil, fmt.Errorf("identity database is required")
+	}
+	return &MongoCredentialStore{
+		agents:      database.Collection(agentsCollectionName),
+		enrollments: database.Collection(enrollmentsCollectionName),
+		collection:  database.Collection(credentialsCollectionName),
+		client:      database.Client(),
+		clock:       func() time.Time { return time.Now().UTC() },
+	}, nil
 }
 
-func (v *MongoCredentialStore) storeCredentialWithContext(
-	ctx context.Context,
-	agentID, credentialID, credential string,
-) error {
-	return v.storeCredentialForNode(ctx, agentID, "", credentialID, credential)
+func (v *MongoCredentialStore) now() time.Time {
+	if v.clock == nil {
+		return time.Now().UTC()
+	}
+	return v.clock().UTC()
 }
 
-func (v *MongoCredentialStore) storeCredentialForNode(
+func (v *MongoCredentialStore) insertEnrollmentCredential(
 	ctx context.Context,
-	agentID, nodeID, credentialID, credential string,
-) error {
-	return v.storeScopedCredentialForNode(ctx, agentID, nodeID, credentialID, credential, "opamp.connect")
-}
-
-func (v *MongoCredentialStore) storeScopedCredentialForNode(
-	ctx context.Context,
-	agentID, nodeID, credentialID, credential, scope string,
-) error {
-	return v.storeScopedCredentialForNodeWithExpiry(ctx, agentID, nodeID, credentialID, credential, scope, nil)
-}
-
-func (v *MongoCredentialStore) storeScopedCredentialForNodeWithExpiry(
-	ctx context.Context,
-	agentID, nodeID, credentialID, credential, scope string,
+	enrollmentID string,
+	agentID domain.AgentID,
+	credentialID, credential string,
+	scope domain.CredentialScope,
+	issuedAt time.Time,
 	expiresAt *time.Time,
 ) error {
-	return v.insertCredential(ctx, agentID, nodeID, credentialID, credential, scope, "", expiresAt)
-}
-
-// storeEnrollmentCredential binds a newly issued credential to its immutable
-// enrollment generation. Legacy standalone credentials remain unpaired.
-func (v *MongoCredentialStore) storeEnrollmentCredential(
-	ctx context.Context,
-	agentID, nodeID, credentialID, credential, scope, enrollmentID string,
-	expiresAt *time.Time,
-) error {
-	if enrollmentID == "" || strings.TrimSpace(enrollmentID) != enrollmentID {
+	if enrollmentID == "" || strings.TrimSpace(enrollmentID) != enrollmentID ||
+		!agentID.Valid() || credentialID == "" || strings.TrimSpace(credentialID) != credentialID ||
+		len(credential) < 32 || !scope.Valid() || issuedAt.IsZero() {
 		return errInvalidCredentialRecord
 	}
-	return v.insertCredential(ctx, agentID, nodeID, credentialID, credential, scope, enrollmentID, expiresAt)
-}
-
-func (v *MongoCredentialStore) insertCredential(
-	ctx context.Context,
-	agentID, nodeID, credentialID, credential, scope, enrollmentID string,
-	expiresAt *time.Time,
-) error {
-	principal, err := domain.NewPrincipal(agentID, credentialID)
-	if err != nil || credential == "" || len(credential) < 32 || (nodeID != "" && nodeID != strings.TrimSpace(nodeID)) ||
-		(scope != "opamp.connect" && scope != "otlp.write") {
-		return errInvalidCredentialRecord
-	}
-	_, err = v.collection.InsertOne(ctx, record{
-		AgentID: principal.InstallationID(), NodeID: nodeID, CredentialID: principal.CredentialID(),
-		EnrollmentID: enrollmentID, CredentialHash: digest(credential), Scope: scope, ExpiresAt: expiresAt, Status: "ACTIVE",
+	_, err := v.collection.InsertOne(ctx, credentialRecord{
+		ID:             credentialID,
+		EnrollmentID:   enrollmentID,
+		AgentID:        agentID.String(),
+		CredentialHash: digest(credential),
+		Scope:          string(scope),
+		Status:         string(domain.CredentialActive),
+		IssuedAt:       issuedAt,
+		ExpiresAt:      expiresAt,
 	})
 	if err != nil {
 		if mongo.IsDuplicateKeyError(err) {
@@ -122,70 +94,119 @@ func (v *MongoCredentialStore) insertCredential(
 	return nil
 }
 
-// NewMongoCredentialStore creates the credential adapter over the identity collection. Call Migrate and
-// EnsureIndexes during application startup before accepting requests.
-func NewMongoCredentialStore(database *mongo.Database) (*MongoCredentialStore, error) {
-	if database == nil {
-		return nil, fmt.Errorf("identity database is required")
-	}
-	return &MongoCredentialStore{collection: database.Collection(collectionName), client: database.Client()}, nil
-}
-
-// Verify resolves an active high-entropy credential without retaining or logging it.
+// Verify resolves an active, non-expired opamp.connect credential whose Agent
+// and Enrollment generation are active, without retaining or logging the secret.
 func (v *MongoCredentialStore) Verify(ctx context.Context, credential string) (domain.Principal, error) {
 	if len(credential) < 32 {
 		return domain.Principal{}, domain.ErrCredentialRejected
 	}
-	var found record
-	err := v.collection.FindOne(ctx, bson.M{
-		"credential_hash": digest(credential),
-		"status":          "ACTIVE",
-		"$or":             opampScopeFilter(),
-	}).Decode(&found)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return domain.Principal{}, domain.ErrCredentialRejected
+	if ctx == nil || v.client == nil || v.collection == nil || v.enrollments == nil || v.agents == nil {
+		return domain.Principal{}, domain.ErrIdentityUnavailable
 	}
+	session, err := v.client.StartSession()
 	if err != nil {
 		return domain.Principal{}, domain.ErrIdentityUnavailable
 	}
-	principal, err := domain.NewPrincipal(found.AgentID, found.CredentialID)
+	defer session.EndSession(ctx)
+
+	result, err := session.WithTransaction(ctx, func(txCtx context.Context) (any, error) {
+		var found credentialRecord
+		err := v.collection.FindOne(txCtx, bson.M{
+			"credential_hash": digest(credential),
+			"scope":           string(domain.ScopeOpAMPConnect),
+			"status":          string(domain.CredentialActive),
+		}).Decode(&found)
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			return nil, domain.ErrCredentialRejected
+		}
+		if err != nil {
+			return nil, err
+		}
+		if found.ExpiresAt != nil && !found.ExpiresAt.After(v.now()) {
+			return nil, domain.ErrCredentialRejected
+		}
+		if err := v.verifyActiveTrust(txCtx, found.AgentID, found.EnrollmentID, domain.ErrCredentialRejected); err != nil {
+			return nil, err
+		}
+		principal, principalErr := domain.NewPrincipal(found.AgentID, found.EnrollmentID, found.ID)
+		if principalErr != nil {
+			return nil, domain.ErrIdentityUnavailable
+		}
+		return principal, nil
+	}, options.Transaction().SetReadConcern(readconcern.Snapshot()))
 	if err != nil {
+		if errors.Is(err, domain.ErrCredentialRejected) {
+			return domain.Principal{}, domain.ErrCredentialRejected
+		}
+		return domain.Principal{}, domain.ErrIdentityUnavailable
+	}
+	principal, ok := result.(domain.Principal)
+	if !ok {
 		return domain.Principal{}, domain.ErrIdentityUnavailable
 	}
 	return principal, nil
 }
 
-func opampScopeFilter() bson.A {
-	return bson.A{bson.M{"scope": "opamp.connect"}, bson.M{"scope": bson.M{"$exists": false}}}
-}
-
-// VerifyOTLP accepts only an active otlp.write credential. It does not use
-// the OpAMP UID binding and never returns the bearer or its digest.
+// VerifyOTLP accepts only an active, non-expired otlp.write credential whose
+// Agent and Enrollment generation are active. It never returns the bearer or digest.
 func (v *MongoCredentialStore) VerifyOTLP(ctx context.Context, credential string) (domain.OTLPIdentity, error) {
 	if len(credential) < 32 || len(credential) > 256 {
 		return domain.OTLPIdentity{}, domain.ErrCredentialRejected
 	}
-	var found record
-	err := v.collection.FindOne(ctx, bson.M{
-		"credential_hash": digest(credential), "scope": "otlp.write", "status": "ACTIVE",
-	}).Decode(&found)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return domain.OTLPIdentity{}, domain.ErrCredentialRejected
+	if ctx == nil || v.client == nil || v.collection == nil || v.enrollments == nil || v.agents == nil {
+		return domain.OTLPIdentity{}, domain.ErrIdentityUnavailable
 	}
+	session, err := v.client.StartSession()
 	if err != nil {
 		return domain.OTLPIdentity{}, domain.ErrIdentityUnavailable
 	}
-	if found.ExpiresAt != nil && !found.ExpiresAt.After(time.Now()) {
-		return domain.OTLPIdentity{}, domain.ErrCredentialRejected
-	}
-	if _, err := domain.NewPrincipal(found.AgentID, found.CredentialID); err != nil {
+	defer session.EndSession(ctx)
+
+	result, err := session.WithTransaction(ctx, func(txCtx context.Context) (any, error) {
+		var found credentialRecord
+		err := v.collection.FindOne(txCtx, bson.M{
+			"credential_hash": digest(credential),
+			"scope":           string(domain.ScopeOTLPWrite),
+			"status":          string(domain.CredentialActive),
+		}).Decode(&found)
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			return nil, domain.ErrCredentialRejected
+		}
+		if err != nil {
+			return nil, err
+		}
+		if found.ExpiresAt == nil || !found.ExpiresAt.After(v.now()) {
+			return nil, domain.ErrCredentialRejected
+		}
+		if err := v.verifyActiveTrust(txCtx, found.AgentID, found.EnrollmentID, domain.ErrCredentialRejected); err != nil {
+			return nil, err
+		}
+		if _, principalErr := domain.NewPrincipal(found.AgentID, found.EnrollmentID, found.ID); principalErr != nil {
+			return nil, domain.ErrIdentityUnavailable
+		}
+		return domain.OTLPIdentity{
+			AgentID:      found.AgentID,
+			CredentialID: found.ID,
+			Scope:        found.Scope,
+			ExpiresAt:    found.ExpiresAt,
+		}, nil
+	}, options.Transaction().SetReadConcern(readconcern.Snapshot()))
+	if err != nil {
+		if errors.Is(err, domain.ErrCredentialRejected) {
+			return domain.OTLPIdentity{}, domain.ErrCredentialRejected
+		}
 		return domain.OTLPIdentity{}, domain.ErrIdentityUnavailable
 	}
-	return domain.OTLPIdentity{AgentID: found.AgentID, CredentialID: found.CredentialID, Scope: found.Scope, ExpiresAt: found.ExpiresAt}, nil
+	identity, ok := result.(domain.OTLPIdentity)
+	if !ok {
+		return domain.OTLPIdentity{}, domain.ErrIdentityUnavailable
+	}
+	return identity, nil
 }
 
-// BindAndAuthorize uses a conditional single-document update: the first UID is
-// pinned, reconnects must present that same UID, and revoked records cannot pass.
+// BindAndAuthorize verifies active Agent/Enrollment/Credential trust and uses a
+// conditional update so the first UID is pinned, reconnects require the same UID,
+// and revoked or expired trust fails closed.
 func (v *MongoCredentialStore) BindAndAuthorize(
 	ctx context.Context,
 	principal domain.Principal,
@@ -194,96 +215,95 @@ func (v *MongoCredentialStore) BindAndAuthorize(
 	if !principal.Valid() || len(uid) != 16 {
 		return domain.ErrSessionUnauthorized
 	}
+	if ctx == nil || v.client == nil || v.collection == nil || v.enrollments == nil || v.agents == nil {
+		return domain.ErrIdentityUnavailable
+	}
 	uidText := hex.EncodeToString(uid)
-	filter := bson.M{
-		"agent_id": principal.InstallationID(), "credential_id": principal.CredentialID(),
-		"status": "ACTIVE", "scope": bson.M{"$ne": "otlp.write"}, "$or": bson.A{
-			bson.M{"instance_uid": bson.M{"$exists": false}},
-			bson.M{"instance_uid": uidText},
-		},
-	}
-	result, err := v.collection.UpdateOne(ctx, filter, bson.M{"$set": bson.M{"instance_uid": uidText}})
-	if err == nil {
-		if result.MatchedCount == 1 {
-			return nil
-		}
-		var current record
-		lookupErr := v.collection.FindOne(ctx, bson.M{
-			"agent_id": principal.InstallationID(), "credential_id": principal.CredentialID(),
-		}).Decode(&current)
-		if errors.Is(lookupErr, mongo.ErrNoDocuments) || current.Status != "ACTIVE" {
-			return domain.ErrSessionUnauthorized
-		}
-		if lookupErr != nil {
-			return domain.ErrIdentityUnavailable
-		}
-		if current.InstanceUID != uidText {
-			return domain.ErrUIDConflict
-		}
-		return domain.ErrIdentityUnavailable
-	}
-	var writeErr mongo.WriteException
-	if errors.As(err, &writeErr) {
-		for _, item := range writeErr.WriteErrors {
-			if item.Code == 11000 {
-				return domain.ErrUIDConflict
-			}
-		}
-	}
-	return domain.ErrIdentityUnavailable
-}
-
-// Revoke atomically fences reconnects and subsequent callback checks.
-func (v *MongoCredentialStore) Revoke(ctx context.Context, credentialID string) error {
-	result, err := v.collection.UpdateOne(ctx,
-		bson.M{"credential_id": credentialID, "status": "ACTIVE"},
-		bson.M{"$set": bson.M{"status": "REVOKED"}},
-	)
-	if err != nil {
-		return domain.ErrIdentityUnavailable
-	}
-	if result.MatchedCount == 0 {
-		return errRecordNotFound
-	}
-	return nil
-}
-
-// RevokeAgent commits the OpAMP and OTLP credential fences together.
-func (v *MongoCredentialStore) RevokeAgent(ctx context.Context, agentID string) error {
-	if strings.TrimSpace(agentID) == "" || strings.TrimSpace(agentID) != agentID {
-		return domain.ErrEnrollmentConflict
-	}
-	if v.client == nil {
-		return domain.ErrIdentityUnavailable
-	}
 	session, err := v.client.StartSession()
 	if err != nil {
 		return domain.ErrIdentityUnavailable
 	}
 	defer session.EndSession(ctx)
+
 	_, err = session.WithTransaction(ctx, func(txCtx context.Context) (any, error) {
-		result, updateErr := v.collection.UpdateMany(txCtx,
-			bson.M{"agent_id": agentID, "status": "ACTIVE"}, bson.M{"$set": bson.M{"status": "REVOKED"}})
-		if updateErr != nil {
-			return nil, updateErr
+		if trustErr := v.verifyActiveTrust(txCtx, principal.AgentID().String(), principal.EnrollmentID(), domain.ErrSessionUnauthorized); trustErr != nil {
+			return nil, trustErr
 		}
-		if result.MatchedCount > 0 {
-			return nil, nil
+		now := v.now()
+		filter := bson.M{
+			"_id":           principal.CredentialID(),
+			"enrollment_id": principal.EnrollmentID(),
+			"agent_id":      principal.AgentID().String(),
+			"scope":         string(domain.ScopeOpAMPConnect),
+			"status":        string(domain.CredentialActive),
+			"$and": bson.A{
+				bson.M{"$or": bson.A{
+					bson.M{"expires_at": bson.M{"$exists": false}},
+					bson.M{"expires_at": bson.M{"$gt": now}},
+				}},
+				bson.M{"$or": bson.A{
+					bson.M{"instance_uid": bson.M{"$exists": false}},
+					bson.M{"instance_uid": uidText},
+				}},
+			},
 		}
-		count, countErr := v.collection.CountDocuments(txCtx, bson.M{"agent_id": agentID})
-		if countErr != nil {
-			return nil, countErr
+		updateResult, updateErr := v.collection.UpdateOne(txCtx, filter, bson.M{"$set": bson.M{"instance_uid": uidText}})
+		if updateErr == nil {
+			if updateResult.MatchedCount == 1 {
+				return nil, nil
+			}
+			var current credentialRecord
+			lookupErr := v.collection.FindOne(txCtx, bson.M{
+				"_id":           principal.CredentialID(),
+				"enrollment_id": principal.EnrollmentID(),
+				"agent_id":      principal.AgentID().String(),
+			}).Decode(&current)
+			if errors.Is(lookupErr, mongo.ErrNoDocuments) ||
+				current.Status != string(domain.CredentialActive) ||
+				current.Scope != string(domain.ScopeOpAMPConnect) ||
+				(current.ExpiresAt != nil && !current.ExpiresAt.After(now)) {
+				return nil, domain.ErrSessionUnauthorized
+			}
+			if lookupErr != nil {
+				return nil, lookupErr
+			}
+			if current.InstanceUID != "" && current.InstanceUID != uidText {
+				return nil, domain.ErrUIDConflict
+			}
+			return nil, domain.ErrSessionUnauthorized
 		}
-		if count == 0 {
-			return nil, domain.ErrEnrollmentNotFound
+		if mongo.IsDuplicateKeyError(updateErr) {
+			return nil, domain.ErrUIDConflict
 		}
-		return nil, nil
-	})
-	if errors.Is(err, domain.ErrEnrollmentNotFound) {
+		return nil, updateErr
+	}, options.Transaction().SetReadConcern(readconcern.Snapshot()))
+	if errors.Is(err, domain.ErrSessionUnauthorized) || errors.Is(err, domain.ErrUIDConflict) {
 		return err
 	}
 	if err != nil {
 		return domain.ErrIdentityUnavailable
+	}
+	return nil
+}
+
+func (v *MongoCredentialStore) verifyActiveTrust(ctx context.Context, agentID, enrollmentID string, rejectedErr error) error {
+	agentCount, err := v.agents.CountDocuments(ctx, bson.M{"_id": agentID})
+	if err != nil {
+		return err
+	}
+	if agentCount != 1 {
+		return rejectedErr
+	}
+	enrollmentCount, err := v.enrollments.CountDocuments(ctx, bson.M{
+		"_id":      enrollmentID,
+		"agent_id": agentID,
+		"status":   string(domain.EnrollmentActive),
+	})
+	if err != nil {
+		return err
+	}
+	if enrollmentCount != 1 {
+		return rejectedErr
 	}
 	return nil
 }
