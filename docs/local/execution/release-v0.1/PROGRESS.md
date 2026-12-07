@@ -1,13 +1,13 @@
 # Release v0.1 — Progress
 
-Updated: 2026-12-07 after `fleet-manager` G01.1 implementation and local/MongoDB/Supervisor verification. No cross-repo E2E or remote CI check is claimed PASS without execution.
+Updated: 2026-12-07 after completing G01.2 P1–P5 across `fleet-manager`, `core-backend`, `ar-imms-infra`, and `telemetry-agent` (all local gates, isolated durability crash-recovery suites, and live native Windows E2E stages a–i PASS; remote GitHub Actions CI & Linux runners pending push).
 
 | Item | Status | Evidence / next action |
 |---|---|---|
 | Business Analysis | 8/8 capabilities reported in prior plan | Product docs |
 | G01 planning | Draft ready (F04 clean-break aligned) | Parent `GOAL.md` / `PLAN.md` |
-| G01.1 Agent Identity | Fleet implementation complete; Core follow-up & remote CI pending | `goal-01-fleet-foundation/g01.1-agent-identity/` (`DESIGN.md` frozen for F01–F04) |
-| G01.2 Enrollment & Credential Lifecycle | P4 complete (REST cutover, cleanup & test migration); P5 E2E & gates next | P1–P4 committed on `feat/fleet-implement`; cross-repo durability & native Agent E2E in P5 |
+| G01.1 Agent Identity | Local, cross-repo & native E2E complete (`AC01`–`AC18`, `AC20` PASS; `AC19` remote CI pending) | `goal-01-fleet-foundation/g01.1-agent-identity/` (`DESIGN.md` frozen for F01–F04) |
+| G01.2 Enrollment & Credential Lifecycle | P1–P5 implemented & verified locally (`AC01`–`AC16` PASS; `AC17` remote CI pending) | `goal-01-fleet-foundation/g01.2-enrollment-lifecycle/VERIFICATION.md` & `PROGRESS.md` |
 | G01.3 Session Management | Pending | — |
 | G01.4 Observation Management | Pending | — |
 | G01.5 Capability Resolution | Pending | — |
@@ -15,72 +15,89 @@ Updated: 2026-12-07 after `fleet-manager` G01.1 implementation and local/MongoDB
 | G01.7 Security & Regression | Pending | — |
 | G01.8 Release Verification | Pending | — |
 | Custom OTel Distribution | Planned, parallel | Parity verification |
-| Core Backend Follow-up | Targeted invitation implemented on `feat/fleet-implement`; cross-repo AC07 E2E in P5 | Added optional canonical lowercase UUID `target_agent_id` in `api/v1/agent-enrollment.yaml`, `FleetInvitationController`, `RequestFleetInvitationUseCase` (+ `replayPendingCreate` & fingerprint), `MongoFleetEnrollmentOperationStore`, and `FleetInvitationGrpcAdapter` |
+| Core Backend Follow-up | Complete & verified in cross-repo E2E | Targeted `target_agent_id` invitation (`a6a70dad2a0330ed8a1fe4df01d3b069952c8ad8`), canonical UUID validation, verified in native E2E stages g–i |
 
 ## G01.1 planning / acceptance
 
-Design freeze gates F01–F04 are resolved in `goal-01-fleet-foundation/g01.1-agent-identity/DESIGN.md`. `fleet-manager` implementation, schema cutover, unit tests, real MongoDB 8 replica-set integration tests, and official OpAMP Supervisor `v0.160.0` E2E tests are complete locally; `core-backend` targeted-invitation support and remote CI/security workflows remain open before full G01.1 sign-off.
+Design freeze gates F01–F04 are resolved in `goal-01-fleet-foundation/g01.1-agent-identity/DESIGN.md`. `fleet-manager` implementation, schema cutover, unit tests, real MongoDB 8 replica-set integration tests, official OpAMP Supervisor `v0.160.0` E2E tests, `core-backend` targeted-invitation support, and live cross-repo native Windows `telemetry-agent` E2E are complete; remote GitHub Actions CI (`quality-gate`, Linux runner, security scans) remains pending push.
 
 | AC | Status | Evidence |
 |---|---|---|
 | AC01 | PASS | Separate `identity_agents` collection + `domain.Agent` + `AgentReader` / `MongoAgentRepository`; verified by `TestEnrollmentCredentialPairing`, `TestRegistryReadsRepresentNodeLessAndRevokedOnlyAgents` |
 | AC02 | PASS | Atomic first exchange creates `identity_agents`, active `identity_enrollments` with independent `enrollment_id`, and `opamp.connect` + `otlp.write` credentials; verified by `TestEnrollmentCredentialPairing` |
-| AC03 | Partial | Fleet + official Supervisor `v0.160.0` + MongoDB restart/reconnect preserve `agent_id` and UID (`TestApplicationRunStartsAuthenticatedOpAMPAndShutsDown`, `TestSupervisorFleetUIDBindingAndFreshStateConflict`, `TestSupervisorUIDContinuityWithRetainedAndFreshState`); live `telemetry-agent` cross-repo E2E pending |
+| AC03 | PASS | Fleet + official Supervisor `v0.160.0` + MongoDB restart/reconnect (`TestSupervisorUIDContinuityWithRetainedAndFreshState`) AND live native Windows `agentctl.exe` + Supervisor `v0.160.0` + Collector `0.160.0` restart in E2E stage `d` preserved `agent_id`, `enrollment_id`, and `instance_uid` |
 | AC04 | PASS | Same-attempt exchange retry & recovery return original authorized credentials without duplicate resources or outbox events; verified by `TestConcurrentExchangeReplaysOneCredential`, `TestRecoveryCredentialLifecycle`, `TestEnrollmentOutboxAtomicityAndLease` |
 | AC05 | PASS | Concurrent duplicate new-`agent_id` exchanges conflict (`ErrEnrollmentConflict`); active Node policy preserved; verified by `TestConcurrentOrdinaryExchangesRejectDuplicateAgentID`, `TestFencedGateCloseRacingExchangeReportsWinningBinding`, `TestSchemaValidatorsAndPartialIndexesEnforceInvariants` |
 | AC06 | PASS | Exact-generation revocation revokes both credentials + enrollment while retaining `identity_agents` and trust history; verified by `TestFencedRevocationLifecycle`, `TestEnrollmentCancellationAndAgentCredentialRevocation`, `TestVerifierBindingAndRevocationFence` |
-| AC07 | Partial | Fleet targeted re-enrollment (`target_agent_id` on previous `node_id`) verified in `TestTargetedReEnrollmentAndOrdinaryReuseRejection`, `TestEnrollmentCredentialPairing`, `TestRevokedAgentCanReEnrollWithoutLosingCredentialHistory`, `TestTechnicalUnlinkLifecycle`, HTTP tests; cross-repo E2E blocked on `core-backend` follow-up (`target_agent_id`) |
+| AC07 | PASS | Fleet targeted re-enrollment (`target_agent_id` on previous `node_id`), Core `RequestFleetInvitationUseCase`, AND live native Windows E2E stages `g`–`i` proved targeted re-enrollment preserving `agent_id` with a new UUIDv4 `enrollment_id`, new `opamp.connect` + `otlp.write` credentials, and retained revoked gen1 history |
 | AC08 | PASS | `domain.Agent` and `identity_agents` / `identity_enrollments` (`node_id` optional) represent and read Node-less Agents; verified by `TestRegistryReadsRepresentNodeLessAndRevokedOnlyAgents`, `TestInstallationLookupIgnoresOTLPRecords` |
 | AC09 | PASS | `GetInstallationByAgentID`, `ListInstallations`, and `MongoAgentRepository.GetByID` root in `identity_agents`, return `REVOKED`-only and Node-less states with ascending `agent_id` cursor; verified by `TestRegistryReadsRepresentNodeLessAndRevokedOnlyAgents` |
-| AC10 | PASS | Ordinary invite reuse, missing target, active target, cross-Node reassignment, wrong exchange `agent_id`, and wrong recovery proof fail closed; verified by `TestTargetedReEnrollmentAndOrdinaryReuseRejection`, `TestEnrollmentStoreValidation` |
+| AC10 | PASS | Ordinary invite reuse, missing target, active target, cross-Node reassignment, wrong exchange `agent_id`, and wrong recovery proof fail closed; verified by `TestTargetedReEnrollmentAndOrdinaryReuseRejection`, `TestEnrollmentStoreValidation`, and E2E stage `f` |
 | AC11 | PASS | Cross-scope token use (`otlp.write` on OpAMP `Verify`/UID bind, `opamp.connect` on `VerifyOTLP`) fails closed; verified by `TestVerifierBindingAndRevocationFence`, `TestEnrollmentExchangeRecoveryAndGateSerialization` |
-| AC12 | PASS | Expired/revoked tokens, revoked enrollments, and missing `identity_agents` records fail closed; verified by `TestVerifierBindingAndRevocationFence`, `TestRecoveryCredentialLifecycle`, `TestCredentialInputsAndUnavailableStoreFailClosed` |
+| AC12 | PASS | Expired/revoked tokens, revoked enrollments, and missing `identity_agents` records fail closed; verified by `TestVerifierBindingAndRevocationFence`, `TestRecoveryCredentialLifecycle`, `TestCredentialInputsAndUnavailableStoreFailClosed`, and E2E stage `f`/`i` (`401`) |
 | AC13 | PASS | Conflicting OTLP credential or outbox failure rolls back transaction with zero partial Agent/Enrollment/Credential/attempt/outbox/gate state; verified by `TestEnrollmentCredentialPairRollback`, `TestEnrollmentOutboxAtomicityAndLease`, `TestTechnicalUnlinkRollback` |
-| AC14 | PASS | Delayed `RevokeEnrollment` and `UnlinkInstallation` retries use exact generation anchor and cannot disturb newer active generations; verified by `TestFencedRevocationLifecycle`, `TestTechnicalUnlinkLifecycle` |
+| AC14 | PASS | Delayed `RevokeEnrollment` and `UnlinkInstallation` retries use exact generation anchor and cannot disturb newer active generations; verified by `TestFencedRevocationLifecycle`, `TestTechnicalUnlinkLifecycle`, and `fm11b-recovery.ts` |
 | AC15 | PASS | Strict `$jsonSchema` validators + partial/unique indexes enforce canonical lowercase UUID `agent_id`, allowed scopes/statuses, single active enrollment per Agent/Node, and single active credential per `(enrollment_id, scope)`; verified by `TestSchemaValidatorsAndPartialIndexesEnforceInvariants` |
 | AC16 | PASS | Removed `Migrate`, `EnsureIndexes`, `StoreActiveCredential`, `RevokeAgent`, `Revoke`, `ChangeGate`, `opampScopeFilter`, `identity_installations`, `identity_schema_migrations`, and legacy unpaired recovery fallbacks; verified by source scan, `go test -race -count=1 ./...`, `TestFencedRevocationRejectsInconsistentPairs` |
 | AC17 | PASS | `InitializeSchema` creates validators and indexes idempotently on clean DB and fails closed without mutating legacy or conflicting DBs; verified by `TestInitializeSchemaCreatesValidatorsAndIndexesIdempotently`, `TestConcurrentInitializeSchemaConverges`, `TestInitializeSchemaFailsClosedOnLegacyCollectionsWithoutMutation`, `TestInitializeSchemaFailsClosedOnConflictingIndexOrValidator`, `TestApplicationRunFailsBeforeListenersOnIdentityIndexConflict` |
-| AC18 | Partial | Fleet unit (`go test -race -count=1 ./...`), HTTP/OpAMP/Restate, MongoDB replica-set (`-tags=integration`), and Supervisor `v0.160.0` (`-tags=supervisor,integration`) suites pass; cross-repo Core + Agent E2E pending |
-| AC19 | Partial | Local `gofmt`, LF check, max production file 314 LOC (<= 450), `go vet`, `go build -buildvcs=false`, `go mod tidy -diff`, `golangci/golangci-lint:v2.15.0` (0 issues), and Windows race unit/Mongo/Supervisor tests pass; remote GitHub Actions CI (`quality-gate`, Linux runner, security scans) pending |
-| AC20 | PASS | Local architecture (`system-overview.md`, `agent-registration.md`, `identity-verification-and-supervisor-binding.md`), G01/G01.1 docs, and `fleet.openapi.yaml` match implementation; no secrets persisted in Mongo records (`TestEnrollmentExchangeRecoveryAndGateSerialization`) |
+| AC18 | PASS | Fleet unit/HTTP/OpAMP/Restate/MongoDB replica-set/Supervisor `v0.160.0`, Core 146/146 Jest suites, Infra 26/26 bootstrap tests, Telemetry Agent 53/53 packages, isolated durability (`smoke.ts`, `fleet-api.ts`, `fm11b-boundaries.ts`, `fm11b-recovery.ts`), and live native Windows E2E stages `a`–`i` all PASS |
+| AC19 | Partial | Local `gofmt`, LF check (`0` CRLF), max production file `314` LOC (`<= 450`), `go vet`, `go build -buildvcs=false`, `go mod tidy -diff`, `golangci-lint v2.15.0` (`0` issues), Windows race/Mongo/Supervisor tests, Core gates, and Agent Windows race tests PASS; remote GitHub Actions CI (`quality-gate`, Linux runner, `govulncheck`/`gosec`/`gitleaks`) pending push |
+| AC20 | PASS | Local architecture (`system-overview.md`, `agent-registration.md`, `identity-verification-and-supervisor-binding.md`), G01/G01.1/G01.2 docs (`VERIFICATION.md`), and OpenAPI specs match implementation; no secrets persisted or leaked (`TestEnrollmentExchangeRecoveryAndGateSerialization` + secret scan `0` hits) |
 
-## Verification evidence (2026-12-07)
+## G01.2 planning / acceptance
 
-- Unit tests: `go test -race -count=1 ./...` -> PASS (all packages, exit 0)
-- MongoDB 8 replica-set integration: `go test -race -tags=integration -timeout=5m -count=1 -v ./internal/contexts/identity/infrastructure/mongodb/... ./internal/platform/mongodb/...` -> PASS (`23.913s`, `2.926s`)
-- Supervisor `v0.160.0` (SHA-256 `df2dfae96d6b711db31675d2deb8493d3dbada8561b25fe575fd90bd7cac8449`) + MongoDB E2E: `go test -race "-tags=supervisor,integration" -timeout=10m -count=1 -v ./tests/supervisor` -> PASS (5/5 tests, `38.624s`)
-- Static/style checks: `gofmt -l`, LF line-ending check, `go vet ./...`, `go build -buildvcs=false ./...`, `go mod tidy -diff`, `golangci/golangci-lint:v2.15.0 run ./...` (0 issues), max production `.go` file = 314 LOC
+Baseline shared contract revision across `fleet-manager`, `core-backend`, and `telemetry-agent`: `04ba464b3aeb1cbabe193e9ad4c9c5b1002d97e4` (`telemetry-agent/docs/shared` synchronized on `feat/fleet-implement`).
+
+### Verified Repository Revisions (feat/fleet-implement)
+
+| Repository | Commit SHA | Verification Summary |
+|---|---|---|
+| `fleet-manager` | `ef0de5555ac2d736cf3fb09972107f063c890773` (over `43226c046e53b48d93b63a4e7893c261004f7e8a`) | `check-proto-gen.ps1`, `go vet`, `go build -buildvcs=false`, `go test -race -count=1 ./...`, `fm11fault` unit/build, MongoDB replica-set (`-tags=integration`), Supervisor `v0.160.0` (5/5), `golangci-lint v2.15.0` (0 issues), LF & LOC (`314 <= 450`), `go mod tidy -diff`, durability & native E2E PASS |
+| `core-backend` | `a6a70dad2a0330ed8a1fe4df01d3b069952c8ad8` | `proto:check`, `typecheck`, `lint` (`eslint` + `check-architecture.mjs`), `format:check`, `test:architecture` (4/4), `test:cov --runInBand` (146/146 suites, 764/764 tests), `build`, `fleet-api.ts`, `fm11b-boundaries.ts`, `fm11b-recovery.ts` (7/7), native E2E PASS |
+| `ar-imms-infra` | `4995df940c31c202a248646bfd0e7d4846891b02` | `git diff --check`, 26/26 `tests/bootstrap`, `docker compose --env-file deploy/.env -f deploy/compose.yaml -f deploy/compose.local.yaml config --quiet`, isolated `ar-imms-durability` runtime PASS |
+| `telemetry-agent` | `b165271b96c5dce9d2efe4b80ff3dd1c3a1cc76b` | `docs/shared` @ `04ba464b3aeb1cbabe193e9ad4c9c5b1002d97e4`; `go vet ./...` & `go test -race -count=1 ./...` (53/53 packages) PASS; live native Windows E2E stages `a`–`i` PASS; clean-clone `-buildvcs=true` verified (`vcs.modified=false` without local untracked files) |
+
+> **Reproducibility note (`telemetry-agent` `+dirty` suffix):** E2E `v1/status` reported `agent_version: v0.1.3-0.20261207111904-b165271b96c5+dirty` solely because Go `-buildvcs=true` flags pre-existing untracked local directories (`.local-verification/`, `docs/local/architecture/c4/`, `docs/local/requirements/v0.1.4a-next/ar-imms-telemetry-agent-post-consolidation-review.md`); zero tracked files were modified, and a clean local clone of `b165271b96c5dce9d2efe4b80ff3dd1c3a1cc76b` builds cleanly with `vcs.modified=false` (`VERIFICATION.md` section 2).
+
+### G01.2 Acceptance Matrix (AC01–AC17)
+
+| AC | Status | Evidence |
+|---|---|---|
+| AC01 | PASS | Equal pinned `docs/shared` revision (`04ba464b3aeb1cbabe193e9ad4c9c5b1002d97e4`) across Fleet, Core & Agent; `fleet-manager/scripts/ci/check-proto-gen.ps1` and `core-backend/scripts/check-proto-gen.mjs` PASS with zero drift |
+| AC02 | PASS | `internal/platform/grpcapi.Server` + 8 unary `FleetService` RPCs wired to Core `FleetGrpcClient` over 3-CA mTLS (`18083`/`38083`); verified by cross-process TLS smoke, `fleet-api.ts`, `fm11b-boundaries.ts`, `fm11b-recovery.ts`, and E2E `a`–`i` |
+| AC03 | PASS | Untrusted/wrong CA, wrong server hostname, and Ingress CN client cert (`PERMISSION_DENIED`) fail closed in `fleet-grpc-client.tls.spec.ts` & live mTLS smoke; zero insecure fallback (`TestRemovedCoreInternalRestRoutesReturnNotFound` checks removed HTTP) |
+| AC04 | PASS | Generated-proto adapters & `fleet-query.dto.ts` + `fleet-invitation.controller.ts` enforce canonical UUID/UUIDv4, presence, enum, timestamp, JS-safe fence, and typed errors without secret leaks (`fleet-grpc-adapters.spec.ts`, `fleet-query.dto.spec.ts`, `fleet-api.ts` 400/404 checks) |
+| AC05 | PASS | Ordinary invitation, atomic first exchange, and same-attempt recovery retain idempotency and dual scoped credentials (`TestEnrollmentCredentialPairing`, `TestRecoveryCredentialLifecycle`, `smoke.ts`, E2E stages `a`–`b`) |
+| AC06 | PASS | Outbox `schema_version: 2`, Restate snapshot, historical operations, and Core `fleetBindingId` use UUIDv4 `enrollment_id` while Core business `bindingId` remains `fleet:<invitation_id>`; verified by `cross_transport_lifecycle_test.go`, `fleet-api.ts`, and E2E stages `b` & `h` |
+| AC07 | PASS | List/detail/active-by-Node queries preserve cursor/filter/absence/conflict handling (`TestRegistryReadsRepresentNodeLessAndRevokedOnlyAgents`, `fleet-query.dto.spec.ts`, `fleet-api.ts` returning `400` on non-UUID & `404` on unknown UUID) |
+| AC08 | PASS | gRPC & Restate `closeGate`/`completeGate` share persisted operation history and return original snapshot on cross-transport replay (`cross_transport_lifecycle_test.go`, `fm11b-boundaries.ts`) |
+| AC09 | PASS | Native v2 Restate unlink verifies exact Node/Agent/Enrollment/operation/fence, atomically revokes both scoped credentials, retains Agent/history, revokes Core binding, and closes/completes gate (`cross_transport_lifecycle_test.go`, E2E stages `e` & `h`) |
+| AC10 | PASS | Lost responses, outages, dispatcher lease crashes (`after-claim`, `before-ack`), stale unlink/complete, and Restate crash barriers (`before-commit`, `after-commit`) reconcile cleanly without touching newer generations (`cross_transport_lifecycle_test.go`, `fm11b-recovery.ts` 7/7 scenarios PASS) |
+| AC11 | PASS | Core `POST /api/v1/fleet/invitations` accepts optional canonical lowercase UUID `target_agent_id`, stores immutable intent/fingerprint before Fleet create, replays target on lost response, and rejects mismatched replay (`fleet-invitation.controller.spec.ts`, `request-fleet-invitation.use-case.spec.ts`, E2E stage `g`) |
+| AC12 | PASS | Same-Node targeted re-enrollment via `agentctl.exe enroll --re-enroll` preserves `agent_id`, issues new UUIDv4 `enrollment_id` + `opamp.connect`/`otlp.write` credentials, and keeps gen1 credentials denied (`cross_transport_lifecycle_test.go`, E2E stages `g`–`i`) |
+| AC13 | PASS | Ordinary invite reuse (`409 ENROLLMENT_CONFLICT`), wrong target, active target, cross-Node target, invalid recovery proof (`401 RECOVERY_REJECTED`), and concurrent conflicting exchange fail closed (`cross_transport_lifecycle_test.go`, E2E stage `f`) |
+| AC14 | PASS | Signed v2 events & Restate `schema_version: 2` contracts accepted; v1/invalid payloads/bad HMAC rejected (`403`/`400`) while keeping existing `fleet-enrollment-v1:` signing & service names (`enrollment-event.handler` specs, `fleet-api.ts`, `cross_transport_lifecycle_test.go`) |
+| AC15 | PASS | Native Windows `agentctl.exe` + official Supervisor `v0.160.0` + Collector `0.160.0` restart preserved `agent_id`/`enrollment_id`/`instance_uid`; OTLP accepted into OTEL Gateway & Prometheus PromQL (`up=1`, advancing `system_cpu_time_seconds_total`, `system_memory_usage_bytes`) in both gen1 & gen2; gen1 token denied (`401`) (E2E stages `c`, `d`, `f`, `i`) |
+| AC16 | PASS | Superseded Core-only Fleet HTTP routes (`TestRemovedCoreInternalRestRoutesReturnNotFound` 404), `FleetHttpClient`, `*http-adapter.ts`, and `FLEET_MANAGER_BASE_URL` removed (`test_grpc_cutover_removes_obsolete_transport_settings`); Agent HTTPS, OpAMP, OTLP Ingress introspection, and Supervisor suites (5/5) pass |
+| AC17 | Partial | Isolated `ar-imms-durability` Compose + `fleet-api.ts` + `fm11b-boundaries.ts` + `fm11b-recovery.ts`, all mandatory local Fleet/Core/Infra/Windows Agent gates, clean teardown, `PROGRESS.md`, and `VERIFICATION.md` PASS; remote GitHub Actions CI, Linux Agent runner, and remote security scans pending push |
+
+### Phase Summary (G01.2 P1–P5)
+
+- **P1 — Foundation (PASS):** Private mTLS gRPC server & 8 RPCs in `fleet-manager`, `FleetGrpcClient` & adapters in `core-backend`, reproducible `buf` proto checks, 3-CA mTLS negative checks, and `ar-imms-infra` config/bootstrap validation.
+- **P2 — Lifecycle Alignment (PASS):** Propagated UUIDv4 `EnrollmentID` across gRPC, reads, gate snapshots, Restate `FleetIdentityLifecycle`, and Event v2 (`fleet_binding_id`); removed credential joins on registry reads; verified `cross_transport_lifecycle_test.go`.
+- **P3 — Targeted Enrollment Integration (PASS):** Core `target_agent_id` authorization, pre-RPC persistence, idempotent replay fingerprint differentiation, and cross-repo failure-path tests.
+- **P4 — Cutover & Cleanup (PASS):** Removed legacy Core internal Fleet REST routes/adapters/`FLEET_MANAGER_BASE_URL`; migrated `test/integration/fleet-durability/*` to gRPC/v2; updated OpenAPI and architecture docs.
+- **P5 — E2E Verification & Gates (PASS locally; remote CI pending):** Passed `telemetry-agent` (53/53 packages), `fleet-manager` Supervisor `v0.160.0` (5/5) + MongoDB replica-set + fault gates, isolated `ar-imms-durability` suites (`smoke.ts`, `fleet-api.ts`, `fm11b-boundaries.ts`, `fm11b-recovery.ts` 7/7), live elevated native Windows `agentctl.exe` E2E stages `a`–`i` with Prometheus PromQL proof, final mandatory gates across all 4 repos (`core-backend` 146/146 suites / 764/764 tests), and isolated environment cleanup (`0` remaining durability containers/volumes; normal `ar-imms` stack untouched). Detailed sanitized logs & runbook in [VERIFICATION.md](goal-01-fleet-foundation/g01.2-enrollment-lifecycle/VERIFICATION.md).
 
 ## Release gates
 
 | Gate | Status | Notes |
 |---|---|---|
-| Contract / ownership | PASS (Fleet local) | Core targeted-invitation contract follow-up recorded |
-| Functional | PASS (Fleet) | Cross-repo AC07 E2E pending `core-backend` update |
-| Native E2E | Partial | Fleet + Supervisor `v0.160.0` + MongoDB PASS; live Agent E2E pending |
-| Regression | PASS (Fleet) | Unit, MongoDB, and Supervisor regressions pass |
-| Architecture | PASS | Domain/application free of driver/UUID/HTTP imports (`golangci-lint` depguard 0 issues) |
-| Security | Partial | Auth/scope/secret tests pass; CI `gosec`/`govulncheck`/`gitleaks` pending |
-| CI/CD | Pending | Local Windows gates pass; remote workflow run pending push |
+| Contract / ownership | PASS | `04ba464b3aeb1cbabe193e9ad4c9c5b1002d97e4` pinned across Fleet, Core & Agent; zero proto drift |
+| Functional | PASS | G01.1 & G01.2 cross-repo functional, targeted re-enrollment, and crash-recovery flows verified |
+| Native E2E | PASS (Windows) | Native Windows `agentctl.exe` + Supervisor `v0.160.0` + Collector `0.160.0` + OTLP + PromQL stages `a`–`i` PASS; Linux runner CI pending push |
+| Regression | PASS | Unit, MongoDB replica-set, Supervisor `v0.160.0`, Core 146 suites, Infra 26 tests, Agent 53 packages, and durability suites PASS |
+| Architecture | PASS | Domain/application free of transport/driver leaks (`golangci-lint` depguard 0 issues; `check-architecture` 0 new violations; `test:architecture` 4/4) |
+| Security | Partial | mTLS, RBAC, scope/target/recovery isolation, Windows credential ACL, and secret redaction tests PASS locally; CI `gosec`/`govulncheck`/`gitleaks` pending push |
+| CI/CD | Pending | All local Windows quality gates PASS across all 4 repos; remote GitHub Actions workflows pending push |
 | Operational deployment/rollback | Pending | Release-level verification after G01.1–G01.8 |
-
-## G01.2 planning / acceptance
-
-Baseline shared contract revision across `fleet-manager`, `core-backend`, and `telemetry-agent`: `04ba464b3aeb1cbabe193e9ad4c9c5b1002d97e4` (`telemetry-agent/docs/shared` aligned on branch `feat/fleet-implement`).
-
-- **P1 — Foundation (PASS, local + cross-process smoke):**
-  - Reproducible buf proto lint/build/drift verification scripts in `fleet-manager` (`scripts/ci/check-proto-gen.ps1`, `scripts/ci/check-proto-gen.sh`) and `core-backend` (`scripts/check-proto-gen.mjs`, `pnpm run proto:check`).
-  - `fleet-manager` private mTLS gRPC server (`internal/platform/grpcapi.Server`), `GRPCConfig` (`FLEET_GRPC_LISTEN_ADDRESS`, default `127.0.0.1:18083`), all 8 unary `FleetService` RPCs (`internal/contexts/identity/delivery/grpc`), and `internal/app` wiring (`go vet`, `go build -buildvcs=false`, `go test -race -count=1 ./...`, `golangci-lint v2.15.0` 0 issues).
-  - `core-backend` `env.schema.ts` (`FLEET_MANAGER_GRPC_TARGET`), `FleetGrpcClient` (`'grpc.enable_http_proxy': 0`, `OnModuleDestroy`), 3 gRPC adapters, `FleetManagerAdapterModule` wiring, `fleet-grpc-client.tls.spec.ts`, and `fleet-grpc-adapters.spec.ts` (`proto:check`, `typecheck`, `lint`, `format:check`, 8 suites / 67 tests PASS).
-  - `ar-imms-infra`: 26/26 `tests/bootstrap` unit tests PASS; `docker compose --env-file deploy/.env -f deploy/compose.yaml -f deploy/compose.local.yaml config --quiet` PASS.
-  - Cross-process live mTLS smoke test (Go `grpcapi.Server` + `identity/delivery/grpc.Handler` <-> Node `FleetGrpcClient` + `FleetInstallationGrpcAdapter`): Core CN returns `null` on `NOT_FOUND`, Ingress CN rejected (`PERMISSION_DENIED`), untrusted client CA & wrong server CA rejected at TLS handshake.
-- **P2 — Lifecycle Alignment (PASS, local unit + MongoDB replica-set + cross-transport integration):**
-  - `fleet-manager`: propagated immutable UUIDv4 `EnrollmentID` across `EnrollmentResult`, `EnrollmentStatusSummary`, `EnrollmentInstallation`, gRPC responses, gate snapshots (`snapshotGate`), and outbox `schema_version: 2` events (`data.fleet_binding_id = enrollment_id`, keeping HMAC prefix `fleet-enrollment-v1:`); removed credential joins on reads; updated `RevokeEnrollment` & `UnlinkInstallation` to resolve and fence directly by UUIDv4 `enrollment_id`; upgraded Restate `FleetIdentityLifecycle` handlers to `schema_version: 2` (rejecting v1, validating UUID/UUIDv4 and JS-safe fence versions); added `tests/integration/cross_transport_lifecycle_test.go`. Verified with `go test -race -count=1 ./...`, MongoDB replica-set `-race -tags=integration` (including `./tests/integration/...`), and `golangci-lint v2.15.0` (0 issues).
-  - `core-backend`: upgraded `FleetIdentityLifecycle` workflow requests, `assertCloseResponse` UUID/UUIDv4 checks, `EnrollmentCompletedEvent`, and `decodeEnrollmentEvent` to `schema_version: 2` (rejecting v1 while preserving `fleet-enrollment-v1:` MAC); enforced canonical UUID/UUIDv4 validation in Fleet gRPC adapters (`typecheck`, `lint`, `format:check`, `jest src/modules/agent-management` 22 suites / 158 tests PASS).
-- **P3 — Targeted Enrollment Integration (PASS, local unit + MongoDB/gRPC integration):**
-  - `core-backend`: added optional canonical lowercase UUID `target_agent_id` across `api/v1/agent-enrollment.yaml`, `FleetInvitationController` (`nodeParamsSchema` rejects empty/whitespace/uppercase/malformed UUID with 400), `RequestFleetInvitationUseCase` (persists `targetAgentId` in `operations.begin` before Fleet create, differentiates ordinary vs targeted idempotency fingerprints, and reuses `targetAgentId` in `replayPendingCreate`), `MongoFleetEnrollmentOperationStore`, and `FleetInvitationGrpcAdapter` (`typecheck`, `lint`, `format:check`, `jest src/modules/agent-management` 22 suites / 161 tests PASS).
-  - `fleet-manager`: verified ordinary invite reuse rejection, cross-Node targeted `CreateInvitation` `FailedPrecondition` rejection, wrong-agent rejection, lost-response targeted gRPC replay, targeted re-enrollment, and invalid recovery proof rejection in `tests/integration/cross_transport_lifecycle_test.go` (`go test -race -count=1 ./...`, `-race -tags=integration`, `golangci-lint v2.15.0` 0 issues).
-- **P4 — Cutover & Cleanup (PASS, local build, lint, unit, MongoDB integration, and compose validation):**
-  - `fleet-manager`: removed Core internal REST handlers (`core_enrollment.go`, `installation_list.go`, `unlink.go`, `unlink_test.go`) and wiring (`CoreClientCN` remains for gRPC/OTLP boundary config; `/internal/v1/otlp/credentials/introspect` preserved for OTLP ingress); updated `fleet.openapi.yaml`, `docs/local/architecture/agent-registration.md`, TLS/HTTP tests (`TestRemovedCoreInternalRestRoutesReturnNotFound`), and MongoDB gate/recovery integration assertions (`EnrollmentID`); verified `check-proto-gen.ps1`, `go vet`, `go build -buildvcs=false`, `go test -race -count=1 ./...`, `golangci-lint v2.15.0` (0 issues), and MongoDB replica-set `-race -tags=integration` (all 3 packages PASS).
-  - `core-backend`: removed `FleetHttpClient`, HTTP port adapters (`*http-adapter.ts`), HTTP/TLS client specs, and `FLEET_MANAGER_BASE_URL` env config; migrated `test/integration/fleet-durability/*` to `FleetGrpcClient` (`127.0.0.1:38083`), `identity_enrollments`/`identity_credentials`, UUIDv4 `enrollmentId`, Restate `schema_version: 2`, removed-route `404` checks, and targeted `target_agent_id` re-enrollment (`proto:check`, `typecheck`, `lint`, `format:check`, `test:architecture`, `test:cov --runInBand` 145/145 suites & 759/759 tests PASS, `nest build` PASS).
-  - `ar-imms-infra`: verified 26/26 `tests/bootstrap` unit tests PASS and `docker compose --env-file deploy/.env -f deploy/compose.yaml -f deploy/compose.local.yaml config --quiet` PASS with zero remaining active `FLEET_MANAGER_BASE_URL` transport wiring.
