@@ -33,15 +33,18 @@ direction TB
         <<application port>>
         +BindAndAuthorize(ctx, principal, uid) error
     }
-    class MongoVerifier {
-        -identity_installations collection
+    class MongoCredentialStore {
+        -identity_agents collection
+        -identity_enrollments collection
+        -identity_credentials collection
         +Verify(ctx, credential) (Principal, error)
+        +VerifyOTLP(ctx, credential) (OTLPIdentity, error)
         +BindAndAuthorize(ctx, principal, uid) error
-        +StoreActiveCredential(ctx, agentID, credentialID, token) error
-        +Revoke(ctx, credentialID) error
+        +RevokeEnrollment(ctx, cmd) error
     }
     class Principal {
-        -agentID string
+        -agentID AgentID
+        -enrollmentID string
         -credentialID string
     }
     class CallbackAdapter {
@@ -49,27 +52,31 @@ direction TB
         -SessionAuthorizer authorizer
         +Callbacks() SDKCallbacks
     }
-    class IdentityInstallationRecord {
+    class CredentialRecord {
+        +_id string
+        +enrollment_id string
         +agent_id string
-        +credential_id string
         +credential_hash string
+        +scope opamp.connect|otlp.write
         +status ACTIVE|REVOKED
         +instance_uid optional hex
     }
 
-    Application --> MongoVerifier : constructs
+    Application --> MongoCredentialStore : constructs
     Application --> CallbackAdapter : starts only when OPAMP_ENABLED=true
-    MongoVerifier ..|> IdentityVerifier
-    MongoVerifier ..|> SessionAuthorizer
-    MongoVerifier --> IdentityInstallationRecord : atomic conditional update
+    MongoCredentialStore ..|> IdentityVerifier
+    MongoCredentialStore ..|> OTLPVerifier
+    MongoCredentialStore ..|> SessionAuthorizer
+    MongoCredentialStore ..|> EnrollmentCredentialRevoker
+    MongoCredentialStore --> CredentialRecord : transactional trust + conditional UID update
     CallbackAdapter --> ConnectionAuthenticator : authenticate before accept
-    ConnectionAuthenticator <|.. Authenticator
-    Authenticator --> IdentityVerifier
+    ConnectionAuthenticator <|.. AuthenticateCredentialUseCase
+    AuthenticateCredentialUseCase --> IdentityVerifier
     CallbackAdapter --> SessionAuthorizer : bind/check every message
-    IdentityVerifier --> Principal : returns verified agent and credential IDs
+    IdentityVerifier --> Principal : returns verified agent, enrollment, and credential IDs
 ```
 
-Credential tokens are hashed with SHA-256 before storage and use at least 32 random bytes. Raw tokens are not written to MongoDB or logs. Startup reconciles unique indexes for credential hash, credential ID, Agent plus scope, and string-valued Supervisor UID. OpAMP expiry remains unset. OTLP credentials carry a 90-day expiry stored with the digest and checked on every introspection; revoked or expired tokens are rejected.
+Credential tokens are hashed with SHA-256 before storage and use at least 32 random bytes. Raw tokens are not written to MongoDB or logs. Startup schema initialization (`InitializeSchema`) installs strict `$jsonSchema` validators and partial unique indexes across `identity_agents`, `identity_enrollments`, and `identity_credentials`. OpAMP expiry remains unset (`nil`) in G01.1 (checked if set). OTLP credentials carry a 90-day expiry stored with the digest and checked on every introspection; revoked or expired tokens are rejected.
 
 ### Binding and reconnect behavior
 
@@ -81,23 +88,19 @@ Credential tokens are hashed with SHA-256 before storage and use at least 32 ran
 
 Mongo identity record writes and unique indexes do not depend on multi-document transactions. The credential and UID mapping share one document specifically to make status, credential, and mapping checks atomic at that boundary. If outbound configuration or control messages are added later, their delivery path must apply an equivalent authorization/revocation fence before sending; it does not exist in this bootstrap adapter.
 
-### Migration history and startup indexes
+### Fresh schema initialization and startup checks
 
-`internal/contexts/identity/infrastructure/mongodb.Migrate` applies the immutable `identity-installations-v1` baseline and records its checksum and applied time in `identity_schema_migrations`. That migration only ensures the identity collection exists. `EnsureIndexes` is a separate startup check that runs regardless of the migration marker; it reconciles the required indexes and fails closed on conflicting definitions or duplicate data. `NewVerifier` only binds the collection and performs no schema writes.
+`internal/contexts/identity/infrastructure/mongodb.InitializeSchema` initializes the clean G01.1 collections (`identity_agents`, `identity_enrollments`, `identity_credentials`, and enrollment support collections) with strict `$jsonSchema` validators and partial/unique indexes idempotently on every startup. It fails closed without modifying or dropping data if legacy `identity_installations` or `identity_schema_migrations` collections are present, or if any existing validator or index conflicts.
 
-The baseline migration can be retried or run concurrently because it only ensures collections and writes one unique-keyed marker. Do not infer that future data migrations can run concurrently, safely retry after partial work, or use transactions. Keep every released migration unchanged; a later transformation requires a new version and a reviewed execution and recovery strategy. Operators must resolve duplicate records or incompatible indexes before retry; Fleet does not delete or rewrite identity data to force index creation.
-
-The Mongo identity tests pass against the Mongo endpoint configured in `.env.local`. CI configures MongoDB 8.0 standalone. `.env.example` uses a replica-set URI, but this does not prove a replica set is required. The current implementation needs a reachable writable primary and privileges to create collections/indexes and read/write Fleet data. The minimum supported MongoDB version and production HA, failover, backup, and restore topology remain OPEN.
+Identity verification (`Verify`, `VerifyOTLP`, `BindAndAuthorize`), enrollment exchange, and exact-generation revocation run inside MongoDB replica-set snapshot transactions (`VerifyTransactionSupport` at startup). Therefore a MongoDB replica set (or sharded cluster supporting transactions) is required. Production HA, failover, backup, and restore topology remain OPEN.
 
 ## Code locations
 
-- Application boundary: `internal/contexts/identity/application/authentication.go` and `session_authorization.go`.
-- Principal: `internal/contexts/identity/domain/principal.go`.
-- Mongo implementation: `internal/contexts/identity/infrastructure/mongodb/verifier.go`.
+- Application boundary: `internal/contexts/identity/application/usecase/authentication.go` and `authorization.go`.
+- Principal & domain models: `internal/contexts/identity/domain/{agent.go,agent_id.go,credential.go,enrollment.go,principal.go}`.
+- Mongo implementation: `internal/contexts/identity/infrastructure/mongodb/{schema.go,schema_validators.go,agent_repository.go,credential_store.go,revocation.go}`.
 - OpAMP callback enforcement: `internal/contexts/identity/delivery/opamp/callbacks.go`.
-- Composition applies the identity migration and indexes before constructing the verifier, then starts the OpAMP listener only when enabled: `internal/app/wiring.go` and `internal/app/application.go`.
-
-`StoreActiveCredential` and `Revoke` are persistence capabilities only; there is no enrollment issuance endpoint, Core authorization adapter, rotation flow, or production revocation API yet. Their callers must be added behind the approved C01 flow and must enforce Core/Fleet service authorization.
+- Composition applies `InitializeSchema` before constructing identity stores, then starts enrollment/OpAMP listeners when enabled: `internal/app/wiring.go` and `internal/app/application.go`.
 
 ## Verification and evidence
 
