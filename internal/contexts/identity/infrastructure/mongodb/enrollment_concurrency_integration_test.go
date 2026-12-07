@@ -235,7 +235,7 @@ func TestFencedGateCloseRacingExchangeReportsWinningBinding(t *testing.T) {
 		t.Fatal("close racing gate", gateErr)
 	}
 	if exchangeErr == nil {
-		if gate.ActiveInstallationID == exchangeResult.AgentID && gate.ActiveBindingID == exchangeResult.CredentialID {
+		if gate.ActiveInstallationID == exchangeResult.AgentID && gate.ActiveBindingID == exchangeResult.EnrollmentID {
 			return
 		}
 		t.Fatalf("gate close missed exchange that committed first: gate=%+v", gate)
@@ -260,14 +260,14 @@ func TestConcurrentOrdinaryExchangesRejectDuplicateAgentID(t *testing.T) {
 	useCases := newTestEnrollmentUseCases(store, nil, usecase.EnrollmentLifetimes{DefaultInviteTTL: 10 * time.Minute, MaximumInviteTTL: time.Hour, RecoveryTTL: 24 * time.Hour}, "wss://fleet.example.test/v1/opamp")
 	firstInvite, err := useCases.Create.Execute(ctx, usecase.CreateInvitationCommand{
 		OperationID: "operation-dup-1", CorePrincipalID: "core-service",
-		IdempotencyKey: "idempotency-dup-1", ActorID: "core-service", NodeID: "node-dup-1",
+		IdempotencyKey: "dup-1", ActorID: "core-service", NodeID: "node-dup-1",
 	})
 	if err != nil {
 		t.Fatal("create first invitation", err)
 	}
 	secondInvite, err := useCases.Create.Execute(ctx, usecase.CreateInvitationCommand{
 		OperationID: "operation-dup-2", CorePrincipalID: "core-service",
-		IdempotencyKey: "idempotency-dup-2", ActorID: "core-service", NodeID: "node-dup-2",
+		IdempotencyKey: "dup-2", ActorID: "core-service", NodeID: "node-dup-2",
 	})
 	if err != nil {
 		t.Fatal("create second invitation", err)

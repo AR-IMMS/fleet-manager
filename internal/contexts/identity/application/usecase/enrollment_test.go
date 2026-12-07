@@ -33,7 +33,7 @@ func TestExchangeReplayAndRecoveryReturnSameCredential(t *testing.T) {
 	command := ExchangeInvitationCommand{
 		AttemptID:       "attempt-1",
 		AgentID:         agentID,
-		InvitationToken: "invitation-secret-012345678901234567890123", // gitleaks:allow - synthetic test fixture
+		InvitationToken: "invite-00000000000000000000000000000000", // gitleaks:allow - synthetic test fixture
 		RecoveryProof:   "recovery-secret-01234567890123456789012345",
 	}
 
@@ -91,7 +91,7 @@ func TestExchangeRejectsDifferentRecoveryProofForExistingAttempt(t *testing.T) {
 	}
 	command := ExchangeInvitationCommand{
 		AttemptID: "attempt-2", AgentID: "11111111-2222-4333-8444-555555555555",
-		InvitationToken: "invitation-secret-012345678901234567890123", // gitleaks:allow - synthetic test fixture
+		InvitationToken: "invite-00000000000000000000000000000000", // gitleaks:allow - synthetic test fixture
 		RecoveryProof:   "recovery-secret-01234567890123456789012345",
 	}
 	if _, err := exchangeUseCase.Execute(context.Background(), command); err != nil {
@@ -103,7 +103,7 @@ func TestExchangeRejectsDifferentRecoveryProofForExistingAttempt(t *testing.T) {
 	}
 	if _, err := exchangeUseCase.Execute(context.Background(), ExchangeInvitationCommand{
 		AttemptID: "attempt-invalid-agent", AgentID: "not-a-uuid",
-		InvitationToken: "invitation-secret-012345678901234567890123",
+		InvitationToken: "invite-00000000000000000000000000000000",
 		RecoveryProof:   "recovery-secret-01234567890123456789012345",
 	}); !errors.Is(err, domain.ErrInvalidAgentID) {
 		t.Fatalf("non-UUID Agent ID must be rejected with ErrInvalidAgentID, got %v", err)

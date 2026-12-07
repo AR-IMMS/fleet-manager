@@ -62,7 +62,7 @@ func TestEnrollmentCredentialPairing(t *testing.T) {
 	assertCredentialPair(t, ctx, db, firstEnrollmentID, first, string(domain.EnrollmentActive))
 
 	if err := store.credentials.RevokeEnrollment(ctx, port.RevokeEnrollmentCommand{
-		AgentID: agentID, NodeID: "node-pair", ExpectedBindingID: first.CredentialID,
+		AgentID: agentID, NodeID: "node-pair", ExpectedBindingID: firstEnrollmentID,
 	}); err != nil {
 		t.Fatal("revoke first generation", err)
 	}

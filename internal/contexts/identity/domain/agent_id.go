@@ -35,3 +35,19 @@ func (id AgentID) Valid() bool {
 	_, err := ParseAgentID(string(id))
 	return err == nil
 }
+
+// IsValidUUIDv4 reports whether raw is a canonical lowercase RFC 4122 v4 UUID.
+func IsValidUUIDv4(raw string) bool {
+	if _, err := ParseAgentID(raw); err != nil {
+		return false
+	}
+	if raw[14] != '4' {
+		return false
+	}
+	switch raw[19] {
+	case '8', '9', 'a', 'b':
+		return true
+	default:
+		return false
+	}
+}

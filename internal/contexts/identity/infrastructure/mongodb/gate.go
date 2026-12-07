@@ -75,8 +75,8 @@ func (s *MongoEnrollmentStore) CloseGate(ctx context.Context, nodeID, operationI
 	return transition, nil
 }
 
-// snapshotGate reads the active Enrollment and OpAMP credential from the
-// transaction snapshot. The OpAMP credential ID is the technical binding fence.
+// snapshotGate reads the active Enrollment from the transaction snapshot.
+// The Enrollment ID is the technical binding fence.
 func (s *MongoEnrollmentStore) snapshotGate(ctx context.Context, gate gateRecord, previous string) (gateTransitionSnapshot, error) {
 	snapshot := gateTransitionSnapshot{Version: gate.Version, PreviousState: previous}
 	var activeEnrollment enrollmentRecord
@@ -90,21 +90,8 @@ func (s *MongoEnrollmentStore) snapshotGate(ctx context.Context, gate gateRecord
 	if err != nil {
 		return gateTransitionSnapshot{}, err
 	}
-	var opampCred credentialRecord
-	err = s.database.Collection(credentialsCollectionName).FindOne(ctx, bson.M{
-		"enrollment_id": activeEnrollment.ID,
-		"agent_id":      activeEnrollment.AgentID,
-		"scope":         string(domain.ScopeOpAMPConnect),
-		"status":        string(domain.CredentialActive),
-	}).Decode(&opampCred)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return gateTransitionSnapshot{}, domain.ErrEnrollmentConflict
-	}
-	if err != nil {
-		return gateTransitionSnapshot{}, err
-	}
 	snapshot.ActiveInstallationID = activeEnrollment.AgentID
-	snapshot.ActiveBindingID = opampCred.ID
+	snapshot.ActiveBindingID = activeEnrollment.ID
 	return snapshot, nil
 }
 

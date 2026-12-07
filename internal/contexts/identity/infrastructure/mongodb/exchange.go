@@ -28,6 +28,7 @@ func (s *MongoEnrollmentStore) Enroll(ctx context.Context, attempt domain.Enroll
 		return domain.EnrollmentResult{}, domain.ErrInvitationRejected
 	}
 	result := attempt.Result
+	result.EnrollmentID = attempt.EnrollmentID
 	session, err := s.client.StartSession()
 	if err != nil {
 		return domain.EnrollmentResult{}, errEnrollmentStoreUnavailable
@@ -104,7 +105,7 @@ func (s *MongoEnrollmentStore) Enroll(ctx context.Context, attempt domain.Enroll
 		if insertErr != nil {
 			return nil, domain.ErrEnrollmentConflict
 		}
-		if err := s.appendEnrollmentCompleted(txCtx, invite, attempt.AgentID, result.CredentialID); err != nil {
+		if err := s.appendEnrollmentCompleted(txCtx, invite, attempt.AgentID, attempt.EnrollmentID); err != nil {
 			return nil, err
 		}
 		return result, nil

@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 
-FROM golang:1.25.5-alpine3.22 AS build
+FROM golang:1.26.11-alpine3.23 AS build
 
 WORKDIR /src
 

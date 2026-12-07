@@ -203,11 +203,11 @@ func TestEnrollmentExchangeRecoveryAndGateSerialization(t *testing.T) {
 	if err != nil {
 		t.Fatal("read secret-free enrollment status", err)
 	}
-	if status.Status != "EXCHANGED" || status.AgentID != command.AgentID || status.CredentialID != first.CredentialID || status.InvitationID != invitation.InvitationID {
+	if status.Status != "EXCHANGED" || status.AgentID != command.AgentID || status.EnrollmentID != first.EnrollmentID || status.InvitationID != invitation.InvitationID {
 		t.Fatalf("Core status does not reflect enrolled identity: %+v", status)
 	}
-	if status.CredentialID == first.Credential {
-		t.Fatal("Core enrollment status must never expose the credential secret")
+	if status.EnrollmentID == first.Credential || status.EnrollmentID == first.CredentialID {
+		t.Fatal("Core enrollment status must expose immutable Enrollment ID, never credential ID or secret")
 	}
 	restartedStore.clock = func() time.Time { return time.Now().Add(25 * time.Hour) }
 	if _, err := restarted.Recover.Execute(ctx, command.AttemptID, command.AgentID, command.RecoveryProof); !errors.Is(err, domain.ErrEnrollmentRecoveryRejected) {
@@ -255,7 +255,7 @@ func TestEnrollmentExchangeRecoveryAndGateSerialization(t *testing.T) {
 	if err != nil {
 		t.Fatal("close enrollment gate", err)
 	}
-	if transition.ActiveInstallationID != command.AgentID || transition.ActiveBindingID != first.CredentialID {
+	if transition.ActiveInstallationID != command.AgentID || transition.ActiveBindingID != first.EnrollmentID {
 		t.Fatalf("gate transition lost enrolled binding: %+v", transition)
 	}
 	replay, err := useCases.Gate.Close(ctx, "node-enrollment-1", "gate-close-enrollment-1")
@@ -338,7 +338,7 @@ func TestTargetedReEnrollmentAndOrdinaryReuseRejection(t *testing.T) {
 
 	// Revoke first enrollment via exact generation; Agent identity persists as REVOKED.
 	if err := useCases.Revoke.Execute(ctx, port.RevokeEnrollmentCommand{
-		NodeID: primaryNode, AgentID: agentID, ExpectedBindingID: first.CredentialID,
+		NodeID: primaryNode, AgentID: agentID, ExpectedBindingID: first.EnrollmentID,
 	}); err != nil {
 		t.Fatal("revoke active enrollment", err)
 	}
@@ -387,7 +387,7 @@ func TestTargetedReEnrollmentAndOrdinaryReuseRejection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("valid targeted re-enrollment failed: %v", err)
 	}
-	if second.AgentID != agentID || second.CredentialID == first.CredentialID {
+	if second.AgentID != agentID || second.EnrollmentID == first.EnrollmentID || second.CredentialID == first.CredentialID {
 		t.Fatalf("unexpected targeted re-enrollment result: first=%+v second=%+v", first, second)
 	}
 	if _, err := useCases.Recover.Execute(ctx, "attempt-target-valid", agentID, "wrong-recovery-proof-0123456789012345678901234567"); !errors.Is(err, domain.ErrEnrollmentRecoveryRejected) {

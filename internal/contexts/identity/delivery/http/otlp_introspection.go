@@ -33,7 +33,7 @@ type otlpIntrospectionResponse struct {
 // SetOTLPIntrospection enables the private introspection route for one exact
 // Gateway ingress client certificate identity.
 func (h *EnrollmentRoutes) SetOTLPIntrospection(introspection *usecase.IntrospectOTLPCredentialUseCase, clientCN string) error {
-	if h == nil || h.core == nil || introspection == nil || introspection.Verifier == nil || strings.TrimSpace(clientCN) == "" || strings.TrimSpace(clientCN) != clientCN || clientCN == h.core.coreCN {
+	if h == nil || introspection == nil || introspection.Verifier == nil || strings.TrimSpace(clientCN) == "" || strings.TrimSpace(clientCN) != clientCN {
 		return errors.New("OTLP introspection requires a distinct trusted Gateway client identity")
 	}
 	h.otlp = &OTLPIntrospectionHandler{useCase: introspection, clientCN: clientCN}

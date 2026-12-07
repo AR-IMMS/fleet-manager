@@ -98,6 +98,7 @@ func (s ExchangeInvitationUseCase) Execute(
 		RecoveryUntil:       now(s.Now).Add(s.Lifetimes.RecoveryTTL),
 		Result: domain.EnrollmentResult{
 			AgentID:        agentID.String(),
+			EnrollmentID:   enrollmentID,
 			CredentialID:   credentialID,
 			Credential:     credential,
 			OpAMPEndpoint:  s.OpAMPEndpoint,

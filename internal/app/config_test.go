@@ -22,6 +22,9 @@ func TestLoadConfig_Defaults(t *testing.T) {
 	if cfg.ListenAddress != "127.0.0.1:4320" {
 		t.Fatalf("unexpected ListenAddress: %q", cfg.ListenAddress)
 	}
+	if cfg.GRPC.ListenAddress != "127.0.0.1:18083" {
+		t.Fatalf("unexpected GRPC.ListenAddress: %q", cfg.GRPC.ListenAddress)
+	}
 	if cfg.OpAMPPath != "/v1/opamp" {
 		t.Fatalf("unexpected OpAMPPath: %q", cfg.OpAMPPath)
 	}
@@ -146,6 +149,13 @@ func TestLoadConfig_ValidationRules(t *testing.T) {
 				"OPAMP_TLS_KEY_FILE":              "opamp.key",
 			},
 			wantErr: "enrollment requires the OpAMP listener to be enabled with TLS",
+		},
+		{
+			name: "invalid gRPC listen address is rejected",
+			env: map[string]string{
+				"FLEET_GRPC_LISTEN_ADDRESS": "invalid-address",
+			},
+			wantErr: "invalid gRPC listen address",
 		},
 	}
 

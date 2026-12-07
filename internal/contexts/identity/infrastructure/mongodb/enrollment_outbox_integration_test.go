@@ -65,8 +65,8 @@ func TestEnrollmentOutboxAtomicityAndLease(t *testing.T) {
 	queue := NewMongoEnrollmentOutbox(db)
 	now := time.Now().UTC().Add(time.Second)
 	event, err := queue.Claim(ctx, now, time.Minute, "worker-1")
-	if err != nil || event == nil || event.Data.FleetBindingID != result.CredentialID {
-		t.Fatalf("claim failed: %v", err)
+	if err != nil || event == nil || event.SchemaVersion != 2 || event.Data.FleetBindingID != result.EnrollmentID {
+		t.Fatalf("claim failed: event=%+v err=%v", event, err)
 	}
 	event, err = queue.Claim(ctx, now, time.Minute, "worker-2")
 	if err != nil || event != nil {
@@ -87,7 +87,7 @@ func TestEnrollmentOutboxAtomicityAndLease(t *testing.T) {
 		t.Fatal("delivered event claimed again")
 	}
 	page, err := store.ListInstallations(ctx, port.InstallationListQuery{Limit: 1, NodeID: "outbox-node", Status: "ACTIVE"})
-	if err != nil || len(page.Items) != 1 || page.Items[0].CredentialID != result.CredentialID {
+	if err != nil || len(page.Items) != 1 || page.Items[0].EnrollmentID != result.EnrollmentID {
 		t.Fatal("canonical list mismatch", err)
 	}
 }

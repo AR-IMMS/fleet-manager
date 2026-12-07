@@ -58,7 +58,7 @@ func TestRecoveryCredentialLifecycle(t *testing.T) {
 	firstCommand, first := enroll("first", "")
 	assertRecovery(firstCommand, first, true)
 	if err := store.credentials.RevokeEnrollment(ctx, port.RevokeEnrollmentCommand{
-		AgentID: first.AgentID, NodeID: first.NodeID, ExpectedBindingID: first.CredentialID,
+		AgentID: first.AgentID, NodeID: first.NodeID, ExpectedBindingID: first.EnrollmentID,
 	}); err != nil {
 		t.Fatal("revoke", err)
 	}
@@ -67,15 +67,15 @@ func TestRecoveryCredentialLifecycle(t *testing.T) {
 	assertRecovery(firstCommand, first, false)
 	assertRecovery(secondCommand, second, true)
 	lookup, err := store.GetInstallationByAgentID(ctx, second.AgentID)
-	if err != nil || lookup.Status != string(domain.EnrollmentActive) || lookup.NodeID != second.NodeID || lookup.CredentialID != second.CredentialID {
+	if err != nil || lookup.Status != string(domain.EnrollmentActive) || lookup.NodeID != second.NodeID || lookup.EnrollmentID != second.EnrollmentID {
 		t.Fatal("active lookup must win over revoked history", err)
 	}
 	oldStatus, err := store.GetStatus(ctx, "operation-first")
-	if err != nil || oldStatus.CredentialID != first.CredentialID || oldStatus.CredentialID == lookup.CredentialID {
+	if err != nil || oldStatus.EnrollmentID != first.EnrollmentID || oldStatus.EnrollmentID == lookup.EnrollmentID {
 		t.Fatal("old invitation must retain its original generation", err)
 	}
 	newStatus, err := store.GetStatus(ctx, "operation-second")
-	if err != nil || newStatus.CredentialID != lookup.CredentialID {
+	if err != nil || newStatus.EnrollmentID != lookup.EnrollmentID {
 		t.Fatal("current invitation and installation must identify the same generation", err)
 	}
 	collection := db.Collection(credentialsCollectionName)
@@ -126,8 +126,8 @@ func TestInstallationLookupIgnoresOTLPRecords(t *testing.T) {
 		t.Fatal("seed OTLP", err)
 	}
 	got, err := store.GetInstallationByAgentID(ctx, agentID)
-	if err != nil || got.Status != "UNKNOWN" || got.CredentialID != "" {
-		t.Fatalf("OTLP without enrollment must not yield active/revoked credential: got=%+v err=%v", got, err)
+	if err != nil || got.Status != "UNKNOWN" || got.EnrollmentID != "" {
+		t.Fatalf("OTLP without enrollment must not yield active/revoked enrollment: got=%+v err=%v", got, err)
 	}
 	if _, err := db.Collection(enrollmentsCollectionName).InsertOne(ctx, enrollmentRecord{
 		ID: enrollmentID, AgentID: agentID, InvitationID: uuid.NewString(), NodeID: "node-lookup", Status: string(domain.EnrollmentActive), EnrolledAt: now,
@@ -138,17 +138,17 @@ func TestInstallationLookupIgnoresOTLPRecords(t *testing.T) {
 		t.Fatal("seed OpAMP", err)
 	}
 	got, err = store.GetInstallationByAgentID(ctx, agentID)
-	if err != nil || got.NodeID != "node-lookup" || got.Status != string(domain.EnrollmentActive) || got.CredentialID != "opamp-id" {
-		t.Fatalf("expected OpAMP installation: got=%+v err=%v", got, err)
+	if err != nil || got.NodeID != "node-lookup" || got.Status != string(domain.EnrollmentActive) || got.EnrollmentID != enrollmentID {
+		t.Fatalf("expected active enrollment installation: got=%+v err=%v", got, err)
 	}
 	if err := store.credentials.RevokeEnrollment(ctx, port.RevokeEnrollmentCommand{
-		AgentID: agentID, NodeID: "node-lookup", ExpectedBindingID: "opamp-id",
+		AgentID: agentID, NodeID: "node-lookup", ExpectedBindingID: enrollmentID,
 	}); err != nil {
 		t.Fatal("revoke enrollment", err)
 	}
 	got, err = store.GetInstallationByAgentID(ctx, agentID)
-	if err != nil || got.NodeID != "node-lookup" || got.Status != string(domain.EnrollmentRevoked) || got.CredentialID != "opamp-id" {
-		t.Fatalf("expected revoked OpAMP installation: got=%+v err=%v", got, err)
+	if err != nil || got.NodeID != "node-lookup" || got.Status != string(domain.EnrollmentRevoked) || got.EnrollmentID != enrollmentID {
+		t.Fatalf("expected revoked enrollment installation: got=%+v err=%v", got, err)
 	}
 	if _, err := store.GetActiveInstallationByNode(ctx, "node-lookup"); !errors.Is(err, domain.ErrEnrollmentNotFound) {
 		t.Fatal("expected no active binding", err)

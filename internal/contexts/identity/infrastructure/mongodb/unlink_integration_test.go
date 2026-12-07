@@ -60,7 +60,7 @@ func TestTechnicalUnlinkLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := port.UnlinkInstallationCommand{OperationID: "unlink-a", NodeID: "node", AgentID: agentA, ExpectedBindingID: first.CredentialID, GateVersion: gate.Version}
+	cmd := port.UnlinkInstallationCommand{OperationID: "unlink-a", NodeID: "node", AgentID: agentA, ExpectedBindingID: firstEnrollmentID, GateVersion: gate.Version}
 	var wg sync.WaitGroup
 	errs := make(chan error, 8)
 	for range 8 {
@@ -124,7 +124,7 @@ func TestTechnicalUnlinkLifecycle(t *testing.T) {
 	if err := db.Collection(gatesCollectionName).FindOne(ctx, bson.M{"_id": "node"}).Decode(&current); err != nil || current.PendingOperationID != "unlink-b" || current.Version != newer.Version {
 		t.Fatalf("new gate: %+v %v", current, err)
 	}
-	next := port.UnlinkInstallationCommand{OperationID: "unlink-b", NodeID: "node", AgentID: agentB, ExpectedBindingID: second.CredentialID, GateVersion: newer.Version}
+	next := port.UnlinkInstallationCommand{OperationID: "unlink-b", NodeID: "node", AgentID: agentB, ExpectedBindingID: secondEnrollmentID, GateVersion: newer.Version}
 	if err := store.UnlinkInstallation(ctx, next); err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +231,7 @@ func seedUnlinkTarget(t *testing.T, ctx context.Context, db *mongo.Database, sto
 		t.Fatal(err)
 	}
 	return seeded, port.UnlinkInstallationCommand{
-		OperationID: "unlink", NodeID: "node", AgentID: seeded.agentID, ExpectedBindingID: seeded.opampID, GateVersion: gate.Version,
+		OperationID: "unlink", NodeID: "node", AgentID: seeded.agentID, ExpectedBindingID: seeded.enrollmentID, GateVersion: gate.Version,
 	}
 }
 
@@ -275,7 +275,7 @@ func TestTechnicalUnlinkInconsistentState(t *testing.T) {
 				cmd.OperationID = "missing"
 			case "revoked-pair":
 				err = store.credentials.RevokeEnrollment(ctx, port.RevokeEnrollmentCommand{
-					NodeID: "node", AgentID: seeded.agentID, ExpectedBindingID: seeded.opampID,
+					NodeID: "node", AgentID: seeded.agentID, ExpectedBindingID: seeded.enrollmentID,
 				})
 			}
 			if err != nil {

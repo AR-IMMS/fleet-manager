@@ -93,12 +93,14 @@ linters:
           allow:
             - $gostd
             - github.com/AR-IMMS/fleet-manager/internal/contexts/identity
+            - github.com/AR-IMMS/fleet-manager/internal/gen/fleet/v1
             - github.com/AR-IMMS/fleet-manager/internal/platform
             - github.com/AR-IMMS/fleet-manager/internal/shared
             - github.com/restatedev/sdk-go
             - github.com/open-telemetry/opamp-go
             - github.com/gorilla/websocket
             - github.com/go-chi/chi/v5
+            - google.golang.org/grpc
             - google.golang.org/protobuf
           deny:
             - pkg: github.com/AR-IMMS/fleet-manager/internal/contexts/identity/infrastructure

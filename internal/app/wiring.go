@@ -6,10 +6,12 @@ import (
 	"log/slog"
 
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/usecase"
+	identitygrpc "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/delivery/grpc"
 	identityhttp "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/delivery/http"
 	identityopamp "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/delivery/opamp"
 	identityrestate "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/delivery/restate"
 	identitymongo "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/infrastructure/mongodb"
+	"github.com/AR-IMMS/fleet-manager/internal/platform/grpcapi"
 	httpserver "github.com/AR-IMMS/fleet-manager/internal/platform/httpserver"
 	"github.com/AR-IMMS/fleet-manager/internal/platform/mongodb"
 	"github.com/AR-IMMS/fleet-manager/internal/platform/orchestration"
@@ -23,6 +25,7 @@ type runtimeState struct {
 	restate         *orchestration.Host
 	readiness       *FleetReadiness
 	http            *httpserver.Server
+	grpc            *grpcapi.Server
 	opamp           *identityopamp.OpAMPServer
 	authenticator   *usecase.AuthenticateCredentialUseCase
 	credentialStore *identitymongo.MongoCredentialStore
@@ -81,19 +84,42 @@ func wireRuntime(
 			return runtime, fmt.Errorf("verify Mongo transaction support for enrollment: %w", transactionErr)
 		}
 		lifetimes := usecase.EnrollmentLifetimes{DefaultInviteTTL: cfg.Enrollment.DefaultInviteTTL, MaximumInviteTTL: cfg.Enrollment.MaximumInviteTTL, RecoveryTTL: cfg.Enrollment.RecoveryTTL}
-		enrollmentUseCases := &identityhttp.EnrollmentUseCases{
-			Create:   usecase.CreateInvitationUseCase{Store: enrollmentStore, Lifetimes: lifetimes},
-			Cancel:   usecase.CancelInvitationUseCase{Store: enrollmentStore, Lifetimes: lifetimes},
+		createUseCase := usecase.CreateInvitationUseCase{Store: enrollmentStore, Lifetimes: lifetimes}
+		cancelUseCase := usecase.CancelInvitationUseCase{Store: enrollmentStore, Lifetimes: lifetimes}
+		gateUseCase := usecase.ManageEnrollmentGateUseCase{Store: enrollmentStore, Lifetimes: lifetimes}
+		queriesUseCase := usecase.QueryEnrollmentUseCase{Reader: enrollmentStore, Lifetimes: lifetimes}
+		unlinkUseCase := usecase.UnlinkInstallationUseCase{Store: enrollmentStore}
+		routes, handlerErr := identityhttp.NewEnrollmentRoutes(&identityhttp.EnrollmentUseCases{
 			Exchange: usecase.ExchangeInvitationUseCase{Store: enrollmentStore, Lifetimes: lifetimes, OpAMPEndpoint: cfg.Enrollment.OpAMPEndpoint},
 			Recover:  usecase.RecoverEnrollmentUseCase{Store: enrollmentStore, Lifetimes: lifetimes},
-			Gate:     usecase.ManageEnrollmentGateUseCase{Store: enrollmentStore, Lifetimes: lifetimes},
-			Queries:  usecase.QueryEnrollmentUseCase{Reader: enrollmentStore, Lifetimes: lifetimes},
-			Unlink:   usecase.UnlinkInstallationUseCase{Store: enrollmentStore},
-		}
-		routes, handlerErr := identityhttp.NewEnrollmentRoutes(enrollmentUseCases, cfg.Enrollment.CoreClientCN)
+		})
 		if handlerErr != nil {
 			return runtime, fmt.Errorf("initialize enrollment HTTP adapter: %w", handlerErr)
 		}
+		grpcHandler, grpcErr := identitygrpc.NewHandler(identitygrpc.Dependencies{
+			Create:  createUseCase,
+			Cancel:  cancelUseCase,
+			Gate:    gateUseCase,
+			Queries: queriesUseCase,
+		})
+		if grpcErr != nil {
+			return runtime, fmt.Errorf("initialize enrollment gRPC adapter: %w", grpcErr)
+		}
+		runtime.grpc, err = grpcapi.NewServer(grpcapi.ServerOptions{
+			ListenAddress: cfg.GRPC.ListenAddress,
+			TLSCertFile:   cfg.HTTP.TLSCertFile,
+			TLSKeyFile:    cfg.HTTP.TLSKeyFile,
+			ClientCAFile:  cfg.HTTP.ClientCAFile,
+			AllowedCoreCN: cfg.Enrollment.CoreClientCN,
+		}, grpcHandler)
+		if err != nil {
+			return runtime, fmt.Errorf("initialize gRPC server: %w", err)
+		}
+		if err := runtime.grpc.Start(ctx); err != nil {
+			return runtime, fmt.Errorf("start gRPC server: %w", err)
+		}
+		resources.add("grpc", runtime.grpc.Shutdown)
+		logger.InfoContext(ctx, "gRPC listener started", "address", runtime.grpc.Addr().String())
 		if cfg.Enrollment.OTLPIngressClientCN != "" {
 			if err := routes.SetOTLPIntrospection(&usecase.IntrospectOTLPCredentialUseCase{Verifier: runtime.credentialStore}, cfg.Enrollment.OTLPIngressClientCN); err != nil {
 				return runtime, fmt.Errorf("initialize OTLP introspection adapter: %w", err)
@@ -120,7 +146,7 @@ func wireRuntime(
 			})
 		}
 		if cfg.Restate.Enabled {
-			handler, err := identityrestate.NewIdentityLifecycleHandler(enrollmentUseCases.Gate, enrollmentUseCases.Unlink)
+			handler, err := identityrestate.NewIdentityLifecycleHandler(gateUseCase, unlinkUseCase)
 			if err != nil {
 				return runtime, err
 			}
@@ -176,6 +202,14 @@ func wireRuntime(
 		readinessChecks = append(readinessChecks, ReadinessCheck{Name: "restate", Check: func(context.Context) error {
 			if !runtime.restate.IsListening() {
 				return fmt.Errorf("restate listener unavailable")
+			}
+			return nil
+		}})
+	}
+	if runtime.grpc != nil {
+		readinessChecks = append(readinessChecks, ReadinessCheck{Name: "grpc", Check: func(context.Context) error {
+			if runtime.grpc.Addr() == nil {
+				return fmt.Errorf("gRPC listener is unavailable")
 			}
 			return nil
 		}})
