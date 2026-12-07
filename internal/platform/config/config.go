@@ -22,6 +22,7 @@ type Config struct {
 	Mongo           MongoConfig      `json:"-" yaml:"-"`
 	Logging         LoggingConfig    `json:"-" yaml:"-"`
 	HTTP            HTTPConfig       `json:"http" yaml:"http"`
+	GRPC            GRPCConfig       `json:"grpc" yaml:"grpc"`
 	Enrollment      EnrollmentConfig `json:"enrollment" yaml:"enrollment"`
 }
 
@@ -63,6 +64,10 @@ func LoadConfig(lookup env.LookupEnv) (Config, error) {
 	}
 
 	cfg.HTTP, err = loadHTTPConfig(env)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.GRPC, err = loadGRPCConfig(env)
 	if err != nil {
 		return Config{}, err
 	}
@@ -109,6 +114,9 @@ func (c Config) Validate() error {
 		return err
 	}
 	if err := c.HTTP.Validate(); err != nil {
+		return err
+	}
+	if err := c.GRPC.Validate(); err != nil {
 		return err
 	}
 	if err := c.Enrollment.Validate(); err != nil {

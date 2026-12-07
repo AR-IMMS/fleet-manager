@@ -7,7 +7,7 @@ Updated: 2026-12-07 after `fleet-manager` G01.1 implementation and local/MongoDB
 | Business Analysis | 8/8 capabilities reported in prior plan | Product docs |
 | G01 planning | Draft ready (F04 clean-break aligned) | Parent `GOAL.md` / `PLAN.md` |
 | G01.1 Agent Identity | Fleet implementation complete; Core follow-up & remote CI pending | `goal-01-fleet-foundation/g01.1-agent-identity/` (`DESIGN.md` frozen for F01–F04) |
-| G01.2 Enrollment & Credential Lifecycle | Pending | Include Core–Fleet gRPC lifecycle and binding review |
+| G01.2 Enrollment & Credential Lifecycle | P1 complete (gRPC + mTLS foundation) | P1 committed on `feat/fleet-implement`; P2 Restate v2 / Enrollment ID alignment next |
 | G01.3 Session Management | Pending | — |
 | G01.4 Observation Management | Pending | — |
 | G01.5 Capability Resolution | Pending | — |
@@ -63,3 +63,14 @@ Design freeze gates F01–F04 are resolved in `goal-01-fleet-foundation/g01.1-ag
 | Security | Partial | Auth/scope/secret tests pass; CI `gosec`/`govulncheck`/`gitleaks` pending |
 | CI/CD | Pending | Local Windows gates pass; remote workflow run pending push |
 | Operational deployment/rollback | Pending | Release-level verification after G01.1–G01.8 |
+
+## G01.2 planning / acceptance
+
+Baseline shared contract revision across `fleet-manager`, `core-backend`, and `telemetry-agent`: `04ba464b3aeb1cbabe193e9ad4c9c5b1002d97e4` (`telemetry-agent/docs/shared` aligned on branch `feat/fleet-implement`).
+
+- **P1 — Foundation (PASS, local + cross-process smoke):**
+  - Reproducible buf proto lint/build/drift verification scripts in `fleet-manager` (`scripts/ci/check-proto-gen.ps1`, `scripts/ci/check-proto-gen.sh`) and `core-backend` (`scripts/check-proto-gen.mjs`, `pnpm run proto:check`).
+  - `fleet-manager` private mTLS gRPC server (`internal/platform/grpcapi.Server`), `GRPCConfig` (`FLEET_GRPC_LISTEN_ADDRESS`, default `127.0.0.1:18083`), all 8 unary `FleetService` RPCs (`internal/contexts/identity/delivery/grpc`), and `internal/app` wiring (`go vet`, `go build -buildvcs=false`, `go test -race -count=1 ./...`, `golangci-lint v2.15.0` 0 issues).
+  - `core-backend` `env.schema.ts` (`FLEET_MANAGER_GRPC_TARGET`), `FleetGrpcClient` (`'grpc.enable_http_proxy': 0`, `OnModuleDestroy`), 3 gRPC adapters, `FleetManagerAdapterModule` wiring, `fleet-grpc-client.tls.spec.ts`, and `fleet-grpc-adapters.spec.ts` (`proto:check`, `typecheck`, `lint`, `format:check`, 8 suites / 67 tests PASS).
+  - `ar-imms-infra`: 26/26 `tests/bootstrap` unit tests PASS; `docker compose --env-file deploy/.env -f deploy/compose.yaml -f deploy/compose.local.yaml config --quiet` PASS.
+  - Cross-process live mTLS smoke test (Go `grpcapi.Server` + `identity/delivery/grpc.Handler` <-> Node `FleetGrpcClient` + `FleetInstallationGrpcAdapter`): Core CN returns `null` on `NOT_FOUND`, Ingress CN rejected (`PERMISSION_DENIED`), untrusted client CA & wrong server CA rejected at TLS handshake.

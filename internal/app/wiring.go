@@ -6,10 +6,12 @@ import (
 	"log/slog"
 
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/usecase"
+	identitygrpc "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/delivery/grpc"
 	identityhttp "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/delivery/http"
 	identityopamp "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/delivery/opamp"
 	identityrestate "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/delivery/restate"
 	identitymongo "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/infrastructure/mongodb"
+	"github.com/AR-IMMS/fleet-manager/internal/platform/grpcapi"
 	httpserver "github.com/AR-IMMS/fleet-manager/internal/platform/httpserver"
 	"github.com/AR-IMMS/fleet-manager/internal/platform/mongodb"
 	"github.com/AR-IMMS/fleet-manager/internal/platform/orchestration"
@@ -23,6 +25,7 @@ type runtimeState struct {
 	restate         *orchestration.Host
 	readiness       *FleetReadiness
 	http            *httpserver.Server
+	grpc            *grpcapi.Server
 	opamp           *identityopamp.OpAMPServer
 	authenticator   *usecase.AuthenticateCredentialUseCase
 	credentialStore *identitymongo.MongoCredentialStore
@@ -94,6 +97,30 @@ func wireRuntime(
 		if handlerErr != nil {
 			return runtime, fmt.Errorf("initialize enrollment HTTP adapter: %w", handlerErr)
 		}
+		grpcHandler, grpcErr := identitygrpc.NewHandler(identitygrpc.Dependencies{
+			Create:  enrollmentUseCases.Create,
+			Cancel:  enrollmentUseCases.Cancel,
+			Gate:    enrollmentUseCases.Gate,
+			Queries: enrollmentUseCases.Queries,
+		})
+		if grpcErr != nil {
+			return runtime, fmt.Errorf("initialize enrollment gRPC adapter: %w", grpcErr)
+		}
+		runtime.grpc, err = grpcapi.NewServer(grpcapi.ServerOptions{
+			ListenAddress: cfg.GRPC.ListenAddress,
+			TLSCertFile:   cfg.HTTP.TLSCertFile,
+			TLSKeyFile:    cfg.HTTP.TLSKeyFile,
+			ClientCAFile:  cfg.HTTP.ClientCAFile,
+			AllowedCoreCN: cfg.Enrollment.CoreClientCN,
+		}, grpcHandler)
+		if err != nil {
+			return runtime, fmt.Errorf("initialize gRPC server: %w", err)
+		}
+		if err := runtime.grpc.Start(ctx); err != nil {
+			return runtime, fmt.Errorf("start gRPC server: %w", err)
+		}
+		resources.add("grpc", runtime.grpc.Shutdown)
+		logger.InfoContext(ctx, "gRPC listener started", "address", runtime.grpc.Addr().String())
 		if cfg.Enrollment.OTLPIngressClientCN != "" {
 			if err := routes.SetOTLPIntrospection(&usecase.IntrospectOTLPCredentialUseCase{Verifier: runtime.credentialStore}, cfg.Enrollment.OTLPIngressClientCN); err != nil {
 				return runtime, fmt.Errorf("initialize OTLP introspection adapter: %w", err)
@@ -176,6 +203,14 @@ func wireRuntime(
 		readinessChecks = append(readinessChecks, ReadinessCheck{Name: "restate", Check: func(context.Context) error {
 			if !runtime.restate.IsListening() {
 				return fmt.Errorf("restate listener unavailable")
+			}
+			return nil
+		}})
+	}
+	if runtime.grpc != nil {
+		readinessChecks = append(readinessChecks, ReadinessCheck{Name: "grpc", Check: func(context.Context) error {
+			if runtime.grpc.Addr() == nil {
+				return fmt.Errorf("gRPC listener is unavailable")
 			}
 			return nil
 		}})
