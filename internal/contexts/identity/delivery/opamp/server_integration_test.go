@@ -276,8 +276,8 @@ func TestWebSocketAuthenticationAndProtocol(t *testing.T) {
 		if err = proto.Unmarshal(reply[1:], &message); err != nil {
 			t.Fatal(err)
 		}
-		if string(message.InstanceUid) != string(uid) || message.Capabilities != 0 {
-			t.Fatal("incorrect bootstrap response")
+		if string(message.InstanceUid) != string(uid) || message.Capabilities != uint64(protobufs.ServerCapabilities_ServerCapabilities_AcceptsStatus) {
+			t.Fatal("incorrect status response")
 		}
 		if err = conn.WriteMessage(websocket.BinaryMessage, make([]byte, 256)); err != nil {
 			t.Fatal(err)

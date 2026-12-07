@@ -31,10 +31,11 @@ type Snapshot struct {
 
 // Lease is an opaque, process-local connection identity. It cannot be reused.
 type Lease struct {
-	principal  domain.Principal
-	serial     uint64
-	disconnect func()
-	snapshot   Snapshot
+	principal   domain.Principal
+	serial      uint64
+	disconnect  func()
+	snapshot    Snapshot
+	observation Observation
 }
 
 // Registry admits pending connections and selects one authenticated owner per Agent.

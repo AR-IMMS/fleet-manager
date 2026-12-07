@@ -171,12 +171,21 @@ func (h *CallbackAdapter) connectionCallbacks(
 				closeConn(conn)
 				return nil
 			}
-			// This bootstrap response advertises no server capabilities.
-			// Status acceptance and remote configuration are introduced only
-			// when their application behavior and tests exist.
-			return &protobufs.ServerToAgent{
-				InstanceUid: append([]byte(nil), message.InstanceUid...),
+			accepted, fullState := h.registry.Observe(lease, normalizeReport(message), time.Now().UTC())
+			if !accepted {
+				closeConn(conn)
+				return nil
 			}
+			// Advertise only implemented status acceptance, not remote configuration
+			// or effective configuration delivery/inspection.
+			response := &protobufs.ServerToAgent{
+				InstanceUid:  append([]byte(nil), message.InstanceUid...),
+				Capabilities: uint64(protobufs.ServerCapabilities_ServerCapabilities_AcceptsStatus),
+			}
+			if fullState {
+				response.Flags = uint64(protobufs.ServerToAgentFlags_ServerToAgentFlags_ReportFullState)
+			}
+			return response
 		},
 
 		OnConnectionClose: func(_ types.Connection) {
