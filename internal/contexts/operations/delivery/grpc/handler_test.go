@@ -4,7 +4,9 @@ import (
 	"context"
 	"net"
 	"testing"
+	"time"
 
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/operations/application/port"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/operations/application/usecase"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/operations/domain"
 	fleetoperationsv1 "github.com/AR-IMMS/fleet-manager/internal/gen/fleet/operations/v1"
@@ -35,11 +37,74 @@ func (s stubExec) Execute(context.Context, string, []string, string) ([]string, 
 	return s.after, nil, s.err
 }
 
+type stubCtrl struct {
+	live    port.AgentLiveHealth
+	hasLive bool
+	prev    uint64
+	err     error
+}
+
+func (s *stubCtrl) LiveHealth(string) (port.AgentLiveHealth, bool) { return s.live, s.hasLive }
+func (s *stubCtrl) SendRestartCommand(context.Context, string) (uint64, error) {
+	return s.prev, s.err
+}
+
+type stubOpStore struct {
+	byID   map[string]domain.RestartOperation
+	byIdem map[string]domain.RestartOperation
+}
+
+func newStubOpStore() *stubOpStore {
+	return &stubOpStore{byID: make(map[string]domain.RestartOperation), byIdem: make(map[string]domain.RestartOperation)}
+}
+func (s *stubOpStore) GetByID(_ context.Context, id string) (domain.RestartOperation, error) {
+	op, ok := s.byID[id]
+	if !ok {
+		return domain.RestartOperation{}, domain.ErrOperationNotFound
+	}
+	return op, nil
+}
+func (s *stubOpStore) GetByIdempotencyKey(_ context.Context, key string) (domain.RestartOperation, bool, error) {
+	op, ok := s.byIdem[key]
+	return op, ok, nil
+}
+func (s *stubOpStore) LatestForAgent(_ context.Context, agentID string) (domain.RestartOperation, bool, error) {
+	var latest domain.RestartOperation
+	var ok bool
+	for _, op := range s.byID {
+		if op.AgentID == agentID && (!ok || op.RequestedAt.After(latest.RequestedAt)) {
+			latest = op
+			ok = true
+		}
+	}
+	return latest, ok, nil
+}
+func (s *stubOpStore) CreatePending(_ context.Context, op domain.RestartOperation) error {
+	s.byID[op.OperationID] = op
+	s.byIdem[op.IdempotencyKey] = op
+	return nil
+}
+func (s *stubOpStore) UpdateVerification(_ context.Context, op domain.RestartOperation) error {
+	s.byID[op.OperationID] = op
+	s.byIdem[op.IdempotencyKey] = op
+	return nil
+}
+func (s *stubOpStore) FindPendingByAgent(context.Context, string) ([]domain.RestartOperation, error) {
+	return nil, nil
+}
+
 func dialOpsBufConn(t *testing.T, client stubClient, exec stubExec) fleetoperationsv1.OperationsServiceClient {
+	return dialOpsBufConnWithControl(t, client, exec, &stubCtrl{}, newStubOpStore())
+}
+
+func dialOpsBufConnWithControl(t *testing.T, client stubClient, exec stubExec, ctrl *stubCtrl, store *stubOpStore) fleetoperationsv1.OperationsServiceClient {
 	t.Helper()
 	h, err := NewHandler(Dependencies{
-		Capture: usecase.CaptureSnapshotUseCase{Client: client},
-		Preview: usecase.PreviewProcessorUseCase{Executor: exec},
+		Capture:      usecase.CaptureSnapshotUseCase{Client: client},
+		Preview:      usecase.PreviewProcessorUseCase{Executor: exec},
+		Diagnostics:  usecase.GetAgentDiagnosticsUseCase{Client: client, Control: ctrl},
+		Restart:      usecase.RestartCollectorUseCase{Control: ctrl, Store: store, Cooldown: time.Minute},
+		RestartQuery: usecase.GetRestartOperationUseCase{Control: ctrl, Store: store},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -108,6 +173,57 @@ func TestOperationsServiceGRPCRoundTripAndErrors(t *testing.T) {
 	if status.Code(err) != codes.FailedPrecondition || extractBranchTag(err) != "BRANCH[G05-P02-FullPipelineSandboxReplay]" {
 		t.Fatalf("expected FullPipelineSandboxReplay FailedPrecondition, got %v", err)
 	}
+}
+
+func TestOperationsServiceDiagnosticsAndRestartGRPC(t *testing.T) {
+	agentID := "11111111-1111-4111-8111-111111111111"
+	ctrl := &stubCtrl{
+		hasLive: true,
+		live:    port.AgentLiveHealth{Live: true, RestartSupported: true, Healthy: true, StartTimeUnixNano: 1000},
+		prev:    1000,
+	}
+	store := newStubOpStore()
+	client := dialOpsBufConnWithControl(
+		t,
+		stubClient{resp: []byte(`{"correlation_id":"d1","overall_healthy":false,"start_time_unix_nano":1000,"components_health":[{"component_id":"otlp_http","kind":"exporter","status":"UNHEALTHY","healthy":false,"last_error":"Bearer leak-token"}],"error_logs":["error api_key=rawsecret"],"truncated":false,"redacted":true}`)},
+		stubExec{},
+		ctrl,
+		store,
+	)
+
+	ctx := metadata.NewOutgoingContext(context.Background(), metadata.Pairs(metadataActorIDKey, "ops-1"))
+	diagResp, err := client.GetAgentDiagnostics(ctx, &fleetoperationsv1.GetAgentDiagnosticsRequest{AgentId: agentID})
+	if err != nil || !diagResp.GetRedacted() || diagResp.GetOverallHealthy() {
+		t.Fatalf("GetAgentDiagnostics failed: %+v err=%v", diagResp, err)
+	}
+
+	ctxWithIdem := metadata.NewOutgoingContext(context.Background(), metadata.Pairs(metadataActorIDKey, "ops-1", metadataIdempotencyKeyKey, "11111111-2222-4333-8444-555555555555"))
+	restartResp, err := client.RestartCollector(ctxWithIdem, &fleetoperationsv1.RestartCollectorRequest{AgentId: agentID})
+	if err != nil || restartResp.GetStatus() != "PENDING" {
+		t.Fatalf("RestartCollector failed: %+v err=%v", restartResp, err)
+	}
+
+	// Simulate healthy restart completion and poll GetRestartOperation.
+	ctrl.live.StartTimeUnixNano = 2000
+	polled, err := client.GetRestartOperation(ctx, &fleetoperationsv1.GetRestartOperationRequest{OperationId: restartResp.GetOperationId()})
+	if err != nil || polled.GetStatus() != "VERIFIED_HEALTHY" || polled.GetNewStartTimeUnixNano() != 2000 {
+		t.Fatalf("GetRestartOperation failed: %+v err=%v", polled, err)
+	}
+
+	// Second restart with new key during cooldown -> FailedPrecondition (Reason: RESTART_COOLDOWN).
+	_, err = client.RestartCollector(ctx, &fleetoperationsv1.RestartCollectorRequest{AgentId: agentID, IdempotencyKey: "22222222-2222-4333-8444-555555555555"})
+	if status.Code(err) != codes.FailedPrecondition || extractReason(err) != "RESTART_COOLDOWN" {
+		t.Fatalf("expected RESTART_COOLDOWN FailedPrecondition, got %v", err)
+	}
+}
+
+func extractReason(err error) string {
+	for _, detail := range status.Convert(err).Details() {
+		if ei, ok := detail.(*errdetails.ErrorInfo); ok {
+			return ei.GetReason()
+		}
+	}
+	return ""
 }
 
 func extractBranchTag(err error) string {

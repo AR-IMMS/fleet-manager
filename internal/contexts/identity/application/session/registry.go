@@ -26,6 +26,9 @@ type RemoteConfigSendFunc func(ctx context.Context, cfgHash []byte, rawYAML []by
 // CustomMessageSendFunc delivers a CustomMessage frame over an active connection.
 type CustomMessageSendFunc func(ctx context.Context, capability, msgType string, data []byte) error
 
+// CommandSendFunc delivers a typed ServerToAgentCommand frame over an active connection.
+type CommandSendFunc func(ctx context.Context) error
+
 const maxTracked = 1024
 
 // Connectivity describes observed management connectivity, not host health.
@@ -55,6 +58,7 @@ type Lease struct {
 	disconnect              func()
 	sendRemoteConfig        RemoteConfigSendFunc
 	sendCustomMessage       CustomMessageSendFunc
+	sendCommand             CommandSendFunc
 	customCapabilities      map[string]struct{}
 	connectedNotified       bool
 	componentsReadyNotified bool
@@ -74,6 +78,7 @@ type Registry struct {
 	store             port.ObservationStore
 	remoteObserver    port.RemoteConfigObserver
 	connectedObserver port.AgentConnectedObserver
+	healthObserver    port.HealthObserver
 	pending           map[*Lease]struct{}
 	latest            map[domain.AgentID]*Lease
 	customWaiters     map[customWaiterKey]chan port.CustomMessageResponse
@@ -299,6 +304,7 @@ func (r *Registry) endLocked(l *Lease, now time.Time) {
 	l.disconnect = nil
 	l.sendRemoteConfig = nil
 	l.sendCustomMessage = nil
+	l.sendCommand = nil
 }
 
 // InvalidateEnrollment fences pending and current sockets after durable unlink.

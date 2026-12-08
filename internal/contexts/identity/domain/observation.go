@@ -12,13 +12,36 @@ type Description struct {
 	Architecture   string
 }
 
+// ComponentHealthEntry is a normalized bounded entry from OpAMP Health.ComponentHealthMap.
+type ComponentHealthEntry struct {
+	ComponentID        string
+	Kind               string
+	Pipeline           string
+	Status             string
+	Healthy            bool
+	LastError          string
+	StatusTimeUnixNano uint64
+}
+
+// ComponentHealthSummary preserves normalized live OpAMP ComponentHealth details in memory.
+type ComponentHealthSummary struct {
+	Healthy            bool
+	StartTimeUnixNano  uint64
+	Status             string
+	LastError          string
+	StatusTimeUnixNano uint64
+	Components         []ComponentHealthEntry
+}
+
 // Observation contains connection-scoped reported facts and per-field receipt
 // times. Consumers must evaluate freshness and enrollment independently.
 type Observation struct {
 	Description            Description
 	DescriptionAt          time.Time
+	Components             ComponentInventory
 	Health                 string
 	HealthAt               time.Time
+	HealthDetail           ComponentHealthSummary `bson:"-"`
 	RemoteConfigStatus     string
 	RemoteConfigStatusAt   time.Time
 	EffectiveConfigSeenAt  time.Time

@@ -23,7 +23,7 @@ const serverCapabilities = uint64(
 		protobufs.ServerCapabilities_ServerCapabilities_AcceptsEffectiveConfig,
 )
 
-var serverCustomCapabilities = []string{"io.arimms.snapshot.v1"}
+var serverCustomCapabilities = []string{"io.arimms.snapshot.v1", "io.arimms.diagnostics.v1"}
 
 // ConnectionAuthenticator is the delivery-owned authentication dependency.
 // Implementations must honor cancellation and return safe application error classifications.
@@ -201,6 +201,15 @@ func (h *CallbackAdapter) connectionCallbacks(
 						Capability: capability,
 						Type:       msgType,
 						Data:       append([]byte(nil), data...),
+					},
+				})
+			})
+			h.registry.BindCommandSender(lease, func(sendCtx context.Context) error {
+				return conn.Send(sendCtx, &protobufs.ServerToAgent{
+					InstanceUid:  uidCopy,
+					Capabilities: serverCapabilities,
+					Command: &protobufs.ServerToAgentCommand{
+						Type: protobufs.CommandType_CommandType_Restart,
 					},
 				})
 			})

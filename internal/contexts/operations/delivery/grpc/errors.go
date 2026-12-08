@@ -33,11 +33,21 @@ func mapError(err error) error {
 	switch {
 	case errors.Is(err, domain.ErrInvalidRequest), errors.Is(err, domain.ErrInvalidDraftYAML):
 		return status.Error(codes.InvalidArgument, err.Error())
-	case errors.Is(err, domain.ErrAgentOffline), errors.Is(err, domain.ErrCapabilityUnsupported), errors.Is(err, domain.ErrPreviewFailed):
+	case errors.Is(err, domain.ErrOperationNotFound):
+		return status.Error(codes.NotFound, err.Error())
+	case errors.Is(err, domain.ErrAgentOffline),
+		errors.Is(err, domain.ErrCapabilityUnsupported),
+		errors.Is(err, domain.ErrPreviewFailed),
+		errors.Is(err, domain.ErrDiagnosticsFailed),
+		errors.Is(err, domain.ErrRestartUnsupported),
+		errors.Is(err, domain.ErrRestartCooldown),
+		errors.Is(err, domain.ErrIdempotencyConflict):
 		return status.Error(codes.FailedPrecondition, err.Error())
 	case errors.Is(err, domain.ErrSnapshotTimeout):
 		return status.Error(codes.DeadlineExceeded, err.Error())
-	case errors.Is(err, domain.ErrSnapshotBusy), errors.Is(err, domain.ErrPreviewUnavailable):
+	case errors.Is(err, domain.ErrSnapshotBusy),
+		errors.Is(err, domain.ErrPreviewUnavailable),
+		errors.Is(err, domain.ErrOperationsStoreUnavailable):
 		return status.Error(codes.Unavailable, err.Error())
 	default:
 		return status.Error(codes.Internal, "internal operations error")

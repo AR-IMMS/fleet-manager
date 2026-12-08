@@ -13,9 +13,11 @@ const (
 	LivenessBudget  = 90 * time.Second
 	HandshakeBudget = 15 * time.Second
 	// OpAMP AgentCapabilities bits, as specified on the protocol wire.
-	ReportsHealth       uint64 = 0x800
-	AcceptsRemoteConfig uint64 = 0x2
-	ReportsHeartbeat    uint64 = 0x2000
+	AcceptsRemoteConfig        uint64 = 0x2
+	AcceptsRestartCommand      uint64 = 0x400
+	ReportsHealth              uint64 = 0x800
+	ReportsHeartbeat           uint64 = 0x2000
+	ReportsAvailableComponents uint64 = 0x4000
 )
 
 // SetObservationStore is composition-time only, before the server starts.
@@ -95,7 +97,7 @@ func (r *Registry) currentEvidence(id domain.AgentID, enrollment string, now tim
 		if result.Connectivity.Status == Online && now.Sub(l.snapshot.LastSeenAt) >= LivenessBudget {
 			result.Connectivity.Status = Unknown
 		}
-		result.Observation = l.observation
+		result.Observation = l.observation.Clone()
 		result.Live = result.Connectivity.Status == Online && !l.observation.ReceivedAt.IsZero() && now.Sub(l.observation.ReceivedAt) < LivenessBudget
 	}
 	store := r.store

@@ -463,6 +463,8 @@ linters:
             - github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/session
             - github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain
             - github.com/AR-IMMS/fleet-manager/internal/shared
+            - github.com/AR-IMMS/fleet-manager/internal/platform/mongodb
+            - go.mongodb.org/mongo-driver/v2
             - gopkg.in/yaml.v3
           deny:
             - pkg: github.com/AR-IMMS/fleet-manager/internal/contexts/operations/application/usecase

@@ -20,6 +20,7 @@ type Report struct {
 	Description            *Description
 	Components             *domain.ComponentInventory
 	Healthy                *bool
+	HealthDetail           *domain.ComponentHealthSummary
 	RemoteConfigStatus     *string
 	RemoteConfigHashHex    string
 	RemoteConfigError      string
@@ -48,21 +49,33 @@ type ObserveResult struct {
 	RequestAvailableComponents bool
 }
 
+type observeNotifications struct {
+	remoteObs   port.RemoteConfigObserver
+	remoteEvent *port.RemoteConfigReport
+	connObs     port.AgentConnectedObserver
+	connEvent   *port.AgentConnectedEvent
+	healthObs   port.HealthObserver
+	healthEvent *port.HealthReportEvent
+}
+
 // ObserveReportContext extends the existing session fence with component negotiation.
 func (r *Registry) ObserveReportContext(ctx context.Context, l *Lease, report Report, now time.Time) ObserveResult {
-	result, observer, event, connObserver, connEvent := r.observeLocked(ctx, l, report, now)
-	if result.Accepted && observer != nil && event != nil {
-		observer.OnRemoteConfigReported(ctx, *event)
+	result, notify := r.observeLocked(ctx, l, report, now)
+	if result.Accepted && notify.remoteObs != nil && notify.remoteEvent != nil {
+		notify.remoteObs.OnRemoteConfigReported(ctx, *notify.remoteEvent)
 	}
-	if result.Accepted && connObserver != nil && connEvent != nil {
-		connObserver.OnAgentConnected(ctx, *connEvent)
+	if result.Accepted && notify.connObs != nil && notify.connEvent != nil {
+		notify.connObs.OnAgentConnected(ctx, *notify.connEvent)
+	}
+	if result.Accepted && notify.healthObs != nil && notify.healthEvent != nil {
+		notify.healthObs.OnHealthReported(ctx, *notify.healthEvent)
 	}
 	return result
 }
 
-func (r *Registry) observeLocked(ctx context.Context, l *Lease, report Report, now time.Time) (ObserveResult, port.RemoteConfigObserver, *port.RemoteConfigReport, port.AgentConnectedObserver, *port.AgentConnectedEvent) {
+func (r *Registry) observeLocked(ctx context.Context, l *Lease, report Report, now time.Time) (ObserveResult, observeNotifications) {
 	if l == nil || ctx.Err() != nil {
-		return ObserveResult{}, nil, nil, nil, nil
+		return ObserveResult{}, observeNotifications{}
 	}
 	agentLock := r.agentLock(l.principal.AgentID())
 	agentLock.Lock()
@@ -70,15 +83,18 @@ func (r *Registry) observeLocked(ctx context.Context, l *Lease, report Report, n
 	r.mu.Lock()
 	if _, ok := r.pending[l]; !ok || r.latest[l.principal.AgentID()] != l {
 		r.mu.Unlock()
-		return ObserveResult{}, nil, nil, nil, nil
+		return ObserveResult{}, observeNotifications{}
 	}
 	previous := l.observation
-	observer := r.remoteObserver
-	connObserver := r.connectedObserver
+	notify := observeNotifications{
+		remoteObs: r.remoteObserver,
+		connObs:   r.connectedObserver,
+		healthObs: r.healthObserver,
+	}
 	r.mu.Unlock()
 	first := previous.ReceivedAt.IsZero()
 	if !first && report.Sequence <= previous.Sequence {
-		return ObserveResult{Accepted: true, RequestFullState: true, RequestAvailableComponents: needsComponents(previous)}, nil, nil, nil, nil
+		return ObserveResult{Accepted: true, RequestFullState: true, RequestAvailableComponents: needsComponents(previous)}, observeNotifications{}
 	}
 	gap := !first && report.Sequence-previous.Sequence != 1
 	if gap {
@@ -97,6 +113,11 @@ func (r *Registry) observeLocked(ctx context.Context, l *Lease, report Report, n
 			previous.Health = "HEALTHY"
 		}
 		previous.HealthAt = now
+	}
+	if report.HealthDetail != nil {
+		detail := *report.HealthDetail
+		detail.Components = slices.Clone(detail.Components)
+		previous.HealthDetail = detail
 	}
 	if report.RemoteConfigStatus != nil {
 		previous.RemoteConfigStatus = *report.RemoteConfigStatus
@@ -125,7 +146,7 @@ func (r *Registry) observeLocked(ctx context.Context, l *Lease, report Report, n
 	previous.Sequence = report.Sequence
 	previous.ReceivedAt = now
 	if l.generation == ^uint64(0) {
-		return ObserveResult{}, nil, nil, nil, nil
+		return ObserveResult{}, observeNotifications{}
 	}
 	nextGeneration := l.generation + 1
 	if r.store != nil {
@@ -133,14 +154,13 @@ func (r *Registry) observeLocked(ctx context.Context, l *Lease, report Report, n
 		var accepted bool
 		nextGeneration, accepted = r.enqueueObservation(key, nextGeneration, previous)
 		if !accepted {
-			return ObserveResult{}, nil, nil, nil, nil
+			return ObserveResult{}, observeNotifications{}
 		}
 	}
 	l.observation = previous
 	l.generation = nextGeneration
 
-	var event *port.RemoteConfigReport
-	if observer != nil && (report.RemoteConfigStatus != nil || report.EffectiveConfigPresent || report.Healthy != nil) {
+	if notify.remoteObs != nil && (report.RemoteConfigStatus != nil || report.EffectiveConfigPresent || report.Healthy != nil) {
 		e := port.RemoteConfigReport{
 			AgentID:                l.principal.AgentID(),
 			EnrollmentID:           l.principal.EnrollmentID(),
@@ -160,12 +180,11 @@ func (r *Registry) observeLocked(ctx context.Context, l *Lease, report Report, n
 			e.HasHealth = true
 			e.CollectorHealthy = *report.Healthy
 		}
-		event = &e
+		notify.remoteEvent = &e
 	}
-	var connEvent *port.AgentConnectedEvent
-	if connObserver != nil && previous.Components.Complete && !l.componentsReadyNotified {
+	if notify.connObs != nil && previous.Components.Complete && !l.componentsReadyNotified {
 		l.componentsReadyNotified = true
-		connEvent = &port.AgentConnectedEvent{
+		notify.connEvent = &port.AgentConnectedEvent{
 			AgentID:            l.principal.AgentID(),
 			EnrollmentID:       l.principal.EnrollmentID(),
 			Sequence:           report.Sequence,
@@ -173,7 +192,21 @@ func (r *Registry) observeLocked(ctx context.Context, l *Lease, report Report, n
 			ConnectedAt:        now,
 		}
 	}
-	return ObserveResult{Accepted: true, RequestFullState: first || gap, RequestAvailableComponents: needsComponents(previous)}, observer, event, connObserver, connEvent
+	if notify.healthObs != nil && (report.HealthDetail != nil || report.Healthy != nil) {
+		notify.healthEvent = &port.HealthReportEvent{
+			AgentID:            l.principal.AgentID(),
+			EnrollmentID:       l.principal.EnrollmentID(),
+			Sequence:           report.Sequence,
+			Healthy:            previous.HealthDetail.Healthy,
+			StartTimeUnixNano:  previous.HealthDetail.StartTimeUnixNano,
+			Status:             previous.HealthDetail.Status,
+			LastError:          previous.HealthDetail.LastError,
+			StatusTimeUnixNano: previous.HealthDetail.StatusTimeUnixNano,
+			Components:         toPortHealthEntries(previous.HealthDetail.Components),
+			ReportedAt:         now,
+		}
+	}
+	return ObserveResult{Accepted: true, RequestFullState: first || gap, RequestAvailableComponents: needsComponents(previous)}, notify
 }
 
 // GetObservation returns a value copy for the requested enrollment, including

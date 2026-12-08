@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/session"
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 	"github.com/open-telemetry/opamp-go/protobufs"
 )
 
@@ -69,6 +70,8 @@ func normalizeReport(message *protobufs.AgentToServer) session.Report {
 	if health := message.GetHealth(); health != nil {
 		healthy := health.GetHealthy()
 		report.Healthy = &healthy
+		detail := normalizeHealth(health)
+		report.HealthDetail = &detail
 	}
 	if config := message.GetRemoteConfigStatus(); config != nil {
 		status := "UNKNOWN"
@@ -153,4 +156,89 @@ func boundedAttribute(value string) string {
 		}
 	}
 	return strings.TrimSpace(value)
+}
+
+func normalizeHealth(health *protobufs.ComponentHealth) domain.ComponentHealthSummary {
+	summary := domain.ComponentHealthSummary{
+		Healthy:            health.GetHealthy(),
+		StartTimeUnixNano:  health.GetStartTimeUnixNano(),
+		Status:             boundedAttribute(health.GetStatus()),
+		LastError:          sanitizeRemoteError(health.GetLastError()),
+		StatusTimeUnixNano: health.GetStatusTimeUnixNano(),
+	}
+	const maxHealthEntries = 256
+	const maxHealthDepth = 4
+	flattenComponentHealth(health.GetComponentHealthMap(), "", 0, maxHealthDepth, maxHealthEntries, &summary.Components)
+	sort.Slice(summary.Components, func(i, j int) bool {
+		if summary.Components[i].Kind != summary.Components[j].Kind {
+			return summary.Components[i].Kind < summary.Components[j].Kind
+		}
+		if summary.Components[i].ComponentID != summary.Components[j].ComponentID {
+			return summary.Components[i].ComponentID < summary.Components[j].ComponentID
+		}
+		return summary.Components[i].Pipeline < summary.Components[j].Pipeline
+	})
+	return summary
+}
+
+func flattenComponentHealth(
+	m map[string]*protobufs.ComponentHealth,
+	pipelineName string,
+	depth, maxDepth, maxEntries int,
+	out *[]domain.ComponentHealthEntry,
+) {
+	if len(m) == 0 || depth > maxDepth || len(*out) >= maxEntries {
+		return
+	}
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		if len(*out) >= maxEntries {
+			return
+		}
+		sub := m[k]
+		if sub == nil {
+			continue
+		}
+		nextPipeline := pipelineName
+		if strings.HasPrefix(k, "pipeline:") {
+			nextPipeline = strings.TrimPrefix(k, "pipeline:")
+		}
+		if len(sub.GetComponentHealthMap()) > 0 && depth < maxDepth {
+			flattenComponentHealth(sub.GetComponentHealthMap(), nextPipeline, depth+1, maxDepth, maxEntries, out)
+			continue
+		}
+		kind, compID := parseHealthKeyKindAndID(k)
+		st := boundedAttribute(sub.GetStatus())
+		if st == "" {
+			if sub.GetHealthy() {
+				st = "HEALTHY"
+			} else {
+				st = "UNHEALTHY"
+			}
+		}
+		*out = append(*out, domain.ComponentHealthEntry{
+			ComponentID:        compID,
+			Kind:               kind,
+			Pipeline:           nextPipeline,
+			Status:             st,
+			Healthy:            sub.GetHealthy(),
+			LastError:          sanitizeRemoteError(sub.GetLastError()),
+			StatusTimeUnixNano: sub.GetStatusTimeUnixNano(),
+		})
+	}
+}
+
+func parseHealthKeyKindAndID(key string) (kind, compID string) {
+	clean := boundedAttribute(key)
+	if k, rest, ok := strings.Cut(clean, ":"); ok && (k == "receiver" || k == "processor" || k == "exporter" || k == "extension" || k == "connector") {
+		return k, rest
+	}
+	if k, rest, ok := strings.Cut(clean, "/"); ok && (k == "receiver" || k == "processor" || k == "exporter" || k == "extension" || k == "connector") {
+		return k, rest
+	}
+	return "component", clean
 }

@@ -64,15 +64,16 @@ func (a acceptingAuthorizer) BindAndAuthorize(_ context.Context, _ domain.Princi
 }
 
 type opampHarness struct {
-	t                *testing.T
-	root             string
-	collector        string
-	pidFile          string
-	childLog         string
-	processes        []*supervisorProcess
-	logBuffers       []*safeBuffer
-	reportComponents bool
-	registry         *session.Registry
+	t                     *testing.T
+	root                  string
+	collector             string
+	pidFile               string
+	childLog              string
+	processes             []*supervisorProcess
+	logBuffers            []*safeBuffer
+	reportComponents      bool
+	acceptsRestartCommand bool
+	registry              *session.Registry
 }
 
 func newHarness(t *testing.T) *opampHarness {
@@ -219,6 +220,9 @@ func (h *opampHarness) startWithCredential(t *testing.T, endpoint, stateDir, cre
 			"accepts_remote_config":        true,
 			"reports_effective_config":     true,
 			"reports_health":               true,
+		}
+		if h.acceptsRestartCommand {
+			cfg.Capabilities["accepts_restart_command"] = true
 		}
 	}
 	cfg.Server.Endpoint = endpoint

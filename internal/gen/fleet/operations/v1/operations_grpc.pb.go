@@ -19,8 +19,11 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	OperationsService_CaptureSnapshot_FullMethodName  = "/arimms.fleet.operations.v1.OperationsService/CaptureSnapshot"
-	OperationsService_PreviewProcessor_FullMethodName = "/arimms.fleet.operations.v1.OperationsService/PreviewProcessor"
+	OperationsService_CaptureSnapshot_FullMethodName     = "/arimms.fleet.operations.v1.OperationsService/CaptureSnapshot"
+	OperationsService_PreviewProcessor_FullMethodName    = "/arimms.fleet.operations.v1.OperationsService/PreviewProcessor"
+	OperationsService_GetAgentDiagnostics_FullMethodName = "/arimms.fleet.operations.v1.OperationsService/GetAgentDiagnostics"
+	OperationsService_RestartCollector_FullMethodName    = "/arimms.fleet.operations.v1.OperationsService/RestartCollector"
+	OperationsService_GetRestartOperation_FullMethodName = "/arimms.fleet.operations.v1.OperationsService/GetRestartOperation"
 )
 
 // OperationsServiceClient is the client API for OperationsService service.
@@ -35,6 +38,12 @@ type OperationsServiceClient interface {
 	// Runs a draft processor configuration against captured snapshot items inside a zero-network
 	// isolated ar-imms-otelcol sandbox and returns before/after JSON items plus redacted warnings.
 	PreviewProcessor(ctx context.Context, in *PreviewProcessorRequest, opts ...grpc.CallOption) (*PreviewProcessorResponse, error)
+	// Queries component-level health and bounded secret-redacted error logs over OpAMP CustomMessage (io.arimms.diagnostics.v1).
+	GetAgentDiagnostics(ctx context.Context, in *GetAgentDiagnosticsRequest, opts ...grpc.CallOption) (*GetAgentDiagnosticsResponse, error)
+	// Sends native OpAMP ServerToAgentCommand (CommandType_Restart) to Supervisor with anti-storm cooldown and idempotency.
+	RestartCollector(ctx context.Context, in *RestartCollectorRequest, opts ...grpc.CallOption) (*RestartCollectorResponse, error)
+	// Polls restart verification state (mapped to Core GET /api/v1/fleet/operations/:operationId).
+	GetRestartOperation(ctx context.Context, in *GetRestartOperationRequest, opts ...grpc.CallOption) (*GetRestartOperationResponse, error)
 }
 
 type operationsServiceClient struct {
@@ -65,6 +74,36 @@ func (c *operationsServiceClient) PreviewProcessor(ctx context.Context, in *Prev
 	return out, nil
 }
 
+func (c *operationsServiceClient) GetAgentDiagnostics(ctx context.Context, in *GetAgentDiagnosticsRequest, opts ...grpc.CallOption) (*GetAgentDiagnosticsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetAgentDiagnosticsResponse)
+	err := c.cc.Invoke(ctx, OperationsService_GetAgentDiagnostics_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *operationsServiceClient) RestartCollector(ctx context.Context, in *RestartCollectorRequest, opts ...grpc.CallOption) (*RestartCollectorResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RestartCollectorResponse)
+	err := c.cc.Invoke(ctx, OperationsService_RestartCollector_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *operationsServiceClient) GetRestartOperation(ctx context.Context, in *GetRestartOperationRequest, opts ...grpc.CallOption) (*GetRestartOperationResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetRestartOperationResponse)
+	err := c.cc.Invoke(ctx, OperationsService_GetRestartOperation_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // OperationsServiceServer is the server API for OperationsService service.
 // All implementations must embed UnimplementedOperationsServiceServer
 // for forward compatibility.
@@ -77,6 +116,12 @@ type OperationsServiceServer interface {
 	// Runs a draft processor configuration against captured snapshot items inside a zero-network
 	// isolated ar-imms-otelcol sandbox and returns before/after JSON items plus redacted warnings.
 	PreviewProcessor(context.Context, *PreviewProcessorRequest) (*PreviewProcessorResponse, error)
+	// Queries component-level health and bounded secret-redacted error logs over OpAMP CustomMessage (io.arimms.diagnostics.v1).
+	GetAgentDiagnostics(context.Context, *GetAgentDiagnosticsRequest) (*GetAgentDiagnosticsResponse, error)
+	// Sends native OpAMP ServerToAgentCommand (CommandType_Restart) to Supervisor with anti-storm cooldown and idempotency.
+	RestartCollector(context.Context, *RestartCollectorRequest) (*RestartCollectorResponse, error)
+	// Polls restart verification state (mapped to Core GET /api/v1/fleet/operations/:operationId).
+	GetRestartOperation(context.Context, *GetRestartOperationRequest) (*GetRestartOperationResponse, error)
 	mustEmbedUnimplementedOperationsServiceServer()
 }
 
@@ -92,6 +137,15 @@ func (UnimplementedOperationsServiceServer) CaptureSnapshot(context.Context, *Ca
 }
 func (UnimplementedOperationsServiceServer) PreviewProcessor(context.Context, *PreviewProcessorRequest) (*PreviewProcessorResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method PreviewProcessor not implemented")
+}
+func (UnimplementedOperationsServiceServer) GetAgentDiagnostics(context.Context, *GetAgentDiagnosticsRequest) (*GetAgentDiagnosticsResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetAgentDiagnostics not implemented")
+}
+func (UnimplementedOperationsServiceServer) RestartCollector(context.Context, *RestartCollectorRequest) (*RestartCollectorResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method RestartCollector not implemented")
+}
+func (UnimplementedOperationsServiceServer) GetRestartOperation(context.Context, *GetRestartOperationRequest) (*GetRestartOperationResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetRestartOperation not implemented")
 }
 func (UnimplementedOperationsServiceServer) mustEmbedUnimplementedOperationsServiceServer() {}
 func (UnimplementedOperationsServiceServer) testEmbeddedByValue()                           {}
@@ -150,6 +204,60 @@ func _OperationsService_PreviewProcessor_Handler(srv interface{}, ctx context.Co
 	return interceptor(ctx, in, info, handler)
 }
 
+func _OperationsService_GetAgentDiagnostics_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetAgentDiagnosticsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(OperationsServiceServer).GetAgentDiagnostics(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: OperationsService_GetAgentDiagnostics_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(OperationsServiceServer).GetAgentDiagnostics(ctx, req.(*GetAgentDiagnosticsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _OperationsService_RestartCollector_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RestartCollectorRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(OperationsServiceServer).RestartCollector(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: OperationsService_RestartCollector_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(OperationsServiceServer).RestartCollector(ctx, req.(*RestartCollectorRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _OperationsService_GetRestartOperation_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetRestartOperationRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(OperationsServiceServer).GetRestartOperation(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: OperationsService_GetRestartOperation_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(OperationsServiceServer).GetRestartOperation(ctx, req.(*GetRestartOperationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // OperationsService_ServiceDesc is the grpc.ServiceDesc for OperationsService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -164,6 +272,18 @@ var OperationsService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "PreviewProcessor",
 			Handler:    _OperationsService_PreviewProcessor_Handler,
+		},
+		{
+			MethodName: "GetAgentDiagnostics",
+			Handler:    _OperationsService_GetAgentDiagnostics_Handler,
+		},
+		{
+			MethodName: "RestartCollector",
+			Handler:    _OperationsService_RestartCollector_Handler,
+		},
+		{
+			MethodName: "GetRestartOperation",
+			Handler:    _OperationsService_GetRestartOperation_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

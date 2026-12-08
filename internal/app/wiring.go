@@ -21,6 +21,7 @@ import (
 	opsusecase "github.com/AR-IMMS/fleet-manager/internal/contexts/operations/application/usecase"
 	opsgrpc "github.com/AR-IMMS/fleet-manager/internal/contexts/operations/delivery/grpc"
 	opsadapters "github.com/AR-IMMS/fleet-manager/internal/contexts/operations/infrastructure/adapters"
+	opsmongo "github.com/AR-IMMS/fleet-manager/internal/contexts/operations/infrastructure/mongodb"
 	opspreview "github.com/AR-IMMS/fleet-manager/internal/contexts/operations/infrastructure/preview"
 	rolloutport "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/application/port"
 	rolloutusecase "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/application/usecase"
@@ -87,6 +88,9 @@ func wireRuntime(
 	}
 	if err := rolloutmongo.InitializeSchema(ctx, db.Handle()); err != nil {
 		return runtime, fmt.Errorf("initialize rollout schema: %w", err)
+	}
+	if err := opsmongo.InitializeSchema(ctx, db.Handle()); err != nil {
+		return runtime, fmt.Errorf("initialize operations schema: %w", err)
 	}
 	runtime.credentialStore, err = identitymongo.NewMongoCredentialStore(db.Handle())
 	if err != nil {
@@ -268,14 +272,37 @@ func wireRuntime(
 		if rolloutGRPCErr != nil {
 			return runtime, fmt.Errorf("initialize rollout gRPC adapter: %w", rolloutGRPCErr)
 		}
+		opsStore, opsStoreErr := opsmongo.NewMongoRestartOperationStore(db.Handle())
+		if opsStoreErr != nil {
+			return runtime, fmt.Errorf("initialize operations store: %w", opsStoreErr)
+		}
+		opsControl := opsadapters.IdentityControlClient{Registry: registry}
+		opsCustomClient := opsadapters.IdentityCustomMessageClient{Registry: registry}
+		if callbacks != nil {
+			healthObserver := newQueuedHealthObserver(opsusecase.RestartHealthReconciler{Store: opsStore}, logger)
+			registry.SetHealthObserver(healthObserver)
+			resources.add("health observer", healthObserver.Stop)
+		}
 		opsGRPCHandler, opsGRPCErr := opsgrpc.NewHandler(opsgrpc.Dependencies{
 			Capture: opsusecase.CaptureSnapshotUseCase{
-				Client: opsadapters.IdentityCustomMessageClient{Registry: registry},
+				Client: opsCustomClient,
 			},
 			Preview: opsusecase.PreviewProcessorUseCase{
 				Executor: opspreview.NewOtelcolPreviewExecutor(opspreview.Options{
 					BinaryPath: cfg.Validator.BinaryPath,
 				}),
+			},
+			Diagnostics: opsusecase.GetAgentDiagnosticsUseCase{
+				Client:  opsCustomClient,
+				Control: opsControl,
+			},
+			Restart: opsusecase.RestartCollectorUseCase{
+				Control: opsControl,
+				Store:   opsStore,
+			},
+			RestartQuery: opsusecase.GetRestartOperationUseCase{
+				Control: opsControl,
+				Store:   opsStore,
 			},
 		})
 		if opsGRPCErr != nil {
