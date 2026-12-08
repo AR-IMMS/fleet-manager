@@ -117,6 +117,12 @@ func assertBuilderParity(t *testing.T, rawBuilder []byte, repo *EmbeddedReposito
 		for _, entry := range entries {
 			modPath := strings.Fields(entry.GoMod)[0]
 			pkg := modPath[strings.LastIndex(modPath, "/")+1:]
+			// Batch 5 internal arimms_* components and sandbox-only preview processors
+			// (attributes/transform) live in builder-config.yaml without expanding the curated v0.1.0 catalog.
+			if strings.HasPrefix(modPath, "github.com/ar-imms/telemetry-agent/collector/components") ||
+				pkg == "attributesprocessor" || pkg == "transformprocessor" {
+				continue
+			}
 			canonical, ok := modToCanonical[pkg]
 			if !ok {
 				t.Fatalf("unmapped builder module %q for kind %s", pkg, kind)

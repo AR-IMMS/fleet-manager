@@ -18,6 +18,10 @@ import (
 	identityopamp "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/delivery/opamp"
 	identityrestate "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/delivery/restate"
 	identitymongo "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/infrastructure/mongodb"
+	opsusecase "github.com/AR-IMMS/fleet-manager/internal/contexts/operations/application/usecase"
+	opsgrpc "github.com/AR-IMMS/fleet-manager/internal/contexts/operations/delivery/grpc"
+	opsadapters "github.com/AR-IMMS/fleet-manager/internal/contexts/operations/infrastructure/adapters"
+	opspreview "github.com/AR-IMMS/fleet-manager/internal/contexts/operations/infrastructure/preview"
 	rolloutport "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/application/port"
 	rolloutusecase "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/application/usecase"
 	rolloutgrpc "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/delivery/grpc"
@@ -264,13 +268,26 @@ func wireRuntime(
 		if rolloutGRPCErr != nil {
 			return runtime, fmt.Errorf("initialize rollout gRPC adapter: %w", rolloutGRPCErr)
 		}
+		opsGRPCHandler, opsGRPCErr := opsgrpc.NewHandler(opsgrpc.Dependencies{
+			Capture: opsusecase.CaptureSnapshotUseCase{
+				Client: opsadapters.IdentityCustomMessageClient{Registry: registry},
+			},
+			Preview: opsusecase.PreviewProcessorUseCase{
+				Executor: opspreview.NewOtelcolPreviewExecutor(opspreview.Options{
+					BinaryPath: cfg.Validator.BinaryPath,
+				}),
+			},
+		})
+		if opsGRPCErr != nil {
+			return runtime, fmt.Errorf("initialize operations gRPC adapter: %w", opsGRPCErr)
+		}
 		runtime.grpc, err = grpcapi.NewServer(grpcapi.ServerOptions{
 			ListenAddress: cfg.GRPC.ListenAddress,
 			TLSCertFile:   cfg.HTTP.TLSCertFile,
 			TLSKeyFile:    cfg.HTTP.TLSKeyFile,
 			ClientCAFile:  cfg.HTTP.ClientCAFile,
 			AllowedCoreCN: cfg.Enrollment.CoreClientCN,
-		}, grpcHandler, configGRPCHandler, rolloutGRPCHandler)
+		}, grpcHandler, configGRPCHandler, rolloutGRPCHandler, opsGRPCHandler)
 		if err != nil {
 			return runtime, fmt.Errorf("initialize gRPC server: %w", err)
 		}

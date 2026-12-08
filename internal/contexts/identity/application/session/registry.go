@@ -23,6 +23,9 @@ var (
 // RemoteConfigSendFunc delivers an AgentRemoteConfig frame over an active connection.
 type RemoteConfigSendFunc func(ctx context.Context, cfgHash []byte, rawYAML []byte) error
 
+// CustomMessageSendFunc delivers a CustomMessage frame over an active connection.
+type CustomMessageSendFunc func(ctx context.Context, capability, msgType string, data []byte) error
+
 const maxTracked = 1024
 
 // Connectivity describes observed management connectivity, not host health.
@@ -51,6 +54,8 @@ type Lease struct {
 	generation              uint64
 	disconnect              func()
 	sendRemoteConfig        RemoteConfigSendFunc
+	sendCustomMessage       CustomMessageSendFunc
+	customCapabilities      map[string]struct{}
 	connectedNotified       bool
 	componentsReadyNotified bool
 	snapshot                Snapshot
@@ -71,6 +76,7 @@ type Registry struct {
 	connectedObserver port.AgentConnectedObserver
 	pending           map[*Lease]struct{}
 	latest            map[domain.AgentID]*Lease
+	customWaiters     map[customWaiterKey]chan port.CustomMessageResponse
 
 	persistenceMu      sync.Mutex
 	persistenceQueue   chan observationKey
@@ -84,7 +90,11 @@ type Registry struct {
 
 // NewRegistry starts with no connectivity evidence, including after restart.
 func NewRegistry() *Registry {
-	return &Registry{pending: make(map[*Lease]struct{}), latest: make(map[domain.AgentID]*Lease)}
+	return &Registry{
+		pending:       make(map[*Lease]struct{}),
+		latest:        make(map[domain.AgentID]*Lease),
+		customWaiters: make(map[customWaiterKey]chan port.CustomMessageResponse),
+	}
 }
 
 // Open registers a socket after handshake authentication, before UID authorization.
@@ -288,6 +298,7 @@ func (r *Registry) endLocked(l *Lease, now time.Time) {
 	l.snapshot.DisconnectedAt = now
 	l.disconnect = nil
 	l.sendRemoteConfig = nil
+	l.sendCustomMessage = nil
 }
 
 // InvalidateEnrollment fences pending and current sockets after durable unlink.

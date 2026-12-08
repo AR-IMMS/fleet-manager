@@ -1,0 +1,48 @@
+syntax = "proto3";
+
+package arimms.fleet.operations.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/AR-IMMS/fleet-manager/internal/gen/fleet/operations/v1;fleetoperationsv1";
+
+// Internal unary Operations API for Core Backend over mTLS.
+// All RPCs require gRPC metadata x-arimms-actor-id (fail-closed PermissionDenied).
+service OperationsService {
+  // Requests bounded live telemetry sample capture over OpAMP CustomMessage (io.arimms.snapshot.v1).
+  rpc CaptureSnapshot(CaptureSnapshotRequest) returns (CaptureSnapshotResponse);
+
+  // Runs a draft processor configuration against captured snapshot items inside a zero-network
+  // isolated ar-imms-otelcol sandbox and returns before/after JSON items plus redacted warnings.
+  rpc PreviewProcessor(PreviewProcessorRequest) returns (PreviewProcessorResponse);
+}
+
+message CaptureSnapshotRequest {
+  string agent_id = 1;
+  string pipeline = 2;
+  uint32 max_items = 3;
+  uint32 timeout_ms = 4;
+  bool continuous_stream = 5;
+  bool persist_samples = 6;
+}
+
+message CaptureSnapshotResponse {
+  string snapshot_id = 1;
+  string signal = 2;
+  repeated string items_json = 3;
+  bool truncated = 4;
+  google.protobuf.Timestamp captured_at = 5;
+}
+
+message PreviewProcessorRequest {
+  string signal = 1;
+  repeated string snapshot_items_json = 2;
+  string draft_processor_yaml = 3;
+  bool multi_batch = 4;
+}
+
+message PreviewProcessorResponse {
+  repeated string before_json = 1;
+  repeated string after_json = 2;
+  repeated string warnings = 3;
+}

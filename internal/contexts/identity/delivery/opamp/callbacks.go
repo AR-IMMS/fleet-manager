@@ -23,6 +23,8 @@ const serverCapabilities = uint64(
 		protobufs.ServerCapabilities_ServerCapabilities_AcceptsEffectiveConfig,
 )
 
+var serverCustomCapabilities = []string{"io.arimms.snapshot.v1"}
+
 // ConnectionAuthenticator is the delivery-owned authentication dependency.
 // Implementations must honor cancellation and return safe application error classifications.
 type ConnectionAuthenticator interface {
@@ -191,9 +193,31 @@ func (h *CallbackAdapter) connectionCallbacks(
 					},
 				})
 			})
+			h.registry.BindCustomMessageSender(lease, func(sendCtx context.Context, capability, msgType string, data []byte) error {
+				return conn.Send(sendCtx, &protobufs.ServerToAgent{
+					InstanceUid:  uidCopy,
+					Capabilities: serverCapabilities,
+					CustomMessage: &protobufs.CustomMessage{
+						Capability: capability,
+						Type:       msgType,
+						Data:       append([]byte(nil), data...),
+					},
+				})
+			})
 			if ctx.Err() != nil || !h.registry.Accept(lease, time.Now().UTC()) {
 				closeConn(conn)
 				return nil
+			}
+			if message.CustomCapabilities != nil {
+				h.registry.UpdateCustomCapabilities(lease, message.CustomCapabilities.GetCapabilities())
+			}
+			if message.CustomMessage != nil {
+				h.registry.DeliverCustomMessage(
+					lease,
+					message.CustomMessage.GetCapability(),
+					message.CustomMessage.GetType(),
+					message.CustomMessage.GetData(),
+				)
 			}
 			result := h.registry.ObserveReportContext(ctx, lease, normalizeReport(message), time.Now().UTC())
 			if !result.Accepted {
@@ -203,6 +227,11 @@ func (h *CallbackAdapter) connectionCallbacks(
 			response := &protobufs.ServerToAgent{
 				InstanceUid:  append([]byte(nil), message.InstanceUid...),
 				Capabilities: serverCapabilities,
+			}
+			if result.RequestFullState || message.SequenceNum == 0 || message.CustomCapabilities != nil {
+				response.CustomCapabilities = &protobufs.CustomCapabilities{
+					Capabilities: append([]string(nil), serverCustomCapabilities...),
+				}
 			}
 			if result.RequestFullState {
 				response.Flags |= uint64(protobufs.ServerToAgentFlags_ServerToAgentFlags_ReportFullState)

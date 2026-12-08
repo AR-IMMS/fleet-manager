@@ -442,6 +442,60 @@ linters:
               desc: application must not import app
             - pkg: github.com/AR-IMMS/fleet-manager/internal/platform
               desc: application must not import platform
+        operations-ports:
+          list-mode: strict
+          files:
+            - "**/internal/contexts/operations/application/port/*.go"
+          allow:
+            - $gostd
+            - github.com/AR-IMMS/fleet-manager/internal/contexts/operations/domain
+        operations-infrastructure:
+          list-mode: strict
+          files:
+            - "**/internal/contexts/operations/infrastructure/**/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/AR-IMMS/fleet-manager/internal/contexts/operations/domain
+            - github.com/AR-IMMS/fleet-manager/internal/contexts/operations/application/port
+            - github.com/AR-IMMS/fleet-manager/internal/contexts/operations/infrastructure
+            - github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port
+            - github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/session
+            - github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain
+            - github.com/AR-IMMS/fleet-manager/internal/shared
+            - gopkg.in/yaml.v3
+          deny:
+            - pkg: github.com/AR-IMMS/fleet-manager/internal/contexts/operations/application/usecase
+              desc: infrastructure must depend on ports, not use cases
+            - pkg: github.com/AR-IMMS/fleet-manager/internal/contexts/operations/delivery
+              desc: infrastructure must not import delivery adapters
+            - pkg: github.com/AR-IMMS/fleet-manager/internal/contexts/configuration
+              desc: operations must not import configuration
+            - pkg: github.com/AR-IMMS/fleet-manager/internal/contexts/rollout
+              desc: operations must not import rollout
+        operations-delivery:
+          list-mode: strict
+          files:
+            - "**/internal/contexts/operations/delivery/**/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/AR-IMMS/fleet-manager/internal/contexts/operations
+            - github.com/AR-IMMS/fleet-manager/internal/gen/fleet/operations/v1
+            - github.com/AR-IMMS/fleet-manager/internal/platform
+            - github.com/AR-IMMS/fleet-manager/internal/shared
+            - google.golang.org/grpc
+            - google.golang.org/protobuf
+            - google.golang.org/genproto/googleapis/rpc/errdetails
+          deny:
+            - pkg: github.com/AR-IMMS/fleet-manager/internal/contexts/operations/infrastructure
+              desc: delivery must invoke use cases, not infrastructure adapters
+            - pkg: github.com/AR-IMMS/fleet-manager/internal/contexts/identity
+              desc: operations delivery must not import identity directly
+            - pkg: github.com/AR-IMMS/fleet-manager/internal/contexts/configuration
+              desc: operations must not import configuration
+            - pkg: github.com/AR-IMMS/fleet-manager/internal/contexts/rollout
+              desc: operations must not import rollout
         platform:
           list-mode: strict
           files:
