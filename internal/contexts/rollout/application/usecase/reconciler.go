@@ -16,10 +16,11 @@ import (
 // AgentReconcilerUseCase executes serialized single-agent assignment, status convergence,
 // and rollback operations behind either Restate Virtual Object or DirectDispatcher.
 type AgentReconcilerUseCase struct {
-	Revisions port.RevisionReader
-	Delivery  port.AgentDeliveryPort
-	Store     port.AssignmentStore
-	Now       func() time.Time
+	Revisions   port.RevisionReader
+	Delivery    port.AgentDeliveryPort
+	Store       port.AssignmentStore
+	Deployments port.DeploymentStore
+	Now         func() time.Time
 }
 
 func (uc AgentReconcilerUseCase) nowUTC() time.Time {
@@ -57,23 +58,6 @@ func (uc AgentReconcilerUseCase) PrepareAndPersistDesired(ctx context.Context, c
 		return domain.Assignment{}, port.RevisionSnapshot{}, err
 	}
 
-	compat, err := uc.Delivery.CheckLiveCompatibility(ctx, cmd.AgentID, rev.RequiredComponents)
-	if err != nil {
-		return domain.Assignment{}, port.RevisionSnapshot{}, err
-	}
-	if !compat.Live {
-		return domain.Assignment{}, port.RevisionSnapshot{}, domain.ErrAgentOffline
-	}
-	if compat.OS != "" && compat.OS != "linux" {
-		return domain.Assignment{}, port.RevisionSnapshot{}, domain.ErrNonLinuxRemoteConfig(compat.OS)
-	}
-	if !compat.Compatible {
-		if compat.Reason == "RUNTIME_NOT_ELIGIBLE" {
-			return domain.Assignment{}, port.RevisionSnapshot{}, domain.ErrAgentOffline
-		}
-		return domain.Assignment{}, port.RevisionSnapshot{}, formatIncompatibility(compat)
-	}
-
 	existing, err := uc.Store.GetByAgentID(ctx, cmd.AgentID)
 	var existingPtr *domain.Assignment
 	if err == nil {
@@ -81,8 +65,25 @@ func (uc AgentReconcilerUseCase) PrepareAndPersistDesired(ctx context.Context, c
 	} else if !errors.Is(err, domain.ErrAssignmentNotFound) {
 		return domain.Assignment{}, port.RevisionSnapshot{}, err
 	}
+	if err := domain.CanOverrideManual(existingPtr, managedBy, cmd.ForceOverride); err != nil {
+		return domain.Assignment{}, port.RevisionSnapshot{}, err
+	}
 
-	assignment, err := domain.PrepareAssign(
+	compat, err := uc.Delivery.CheckLiveCompatibility(ctx, cmd.AgentID, rev.RequiredComponents)
+	if err != nil {
+		return domain.Assignment{}, port.RevisionSnapshot{}, err
+	}
+	if !compat.Live || compat.Reason == "RUNTIME_NOT_ELIGIBLE" || (cmd.DeferIfOffline && compat.Reason == "INCOMPLETE_COMPONENTS") {
+		return domain.Assignment{}, port.RevisionSnapshot{}, domain.ErrAgentOffline
+	}
+	if compat.OS != "" && compat.OS != "linux" {
+		return domain.Assignment{}, port.RevisionSnapshot{}, domain.ErrNonLinuxRemoteConfig(compat.OS)
+	}
+	if !compat.Compatible {
+		return domain.Assignment{}, port.RevisionSnapshot{}, formatIncompatibility(compat)
+	}
+
+	assignment, err := domain.PrepareAssignWithOverride(
 		existingPtr,
 		cmd.AgentID,
 		compat.EnrollmentID,
@@ -90,6 +91,7 @@ func (uc AgentReconcilerUseCase) PrepareAndPersistDesired(ctx context.Context, c
 		managedBy,
 		cmd.OwnerID,
 		cmd.ActorID,
+		cmd.ForceOverride,
 		uc.nowUTC(),
 	)
 	if err != nil {
@@ -199,7 +201,84 @@ func (uc AgentReconcilerUseCase) OnAgentStatus(ctx context.Context, n port.Statu
 	if err := uc.Store.Upsert(ctx, current); err != nil {
 		return domain.Assignment{}, false, err
 	}
+	uc.syncDeploymentStatus(ctx, current)
 	return current, true, nil
+}
+
+func (uc AgentReconcilerUseCase) syncDeploymentStatus(ctx context.Context, current domain.Assignment) {
+	if uc.Deployments == nil || current.ManagedBy != domain.ManagedByDeployment || current.OwnerID == "" {
+		return
+	}
+	var targetState domain.TargetState
+	switch current.State {
+	case domain.AssignmentStateEffective:
+		targetState = domain.TargetStateEffective
+	case domain.AssignmentStateFailed:
+		targetState = domain.TargetStateFailed
+	default:
+		return
+	}
+	_, _, _ = uc.Deployments.UpdateTarget(ctx, current.OwnerID, current.AgentID, port.DeploymentTargetUpdate{
+		State:              targetState,
+		ManagedBy:          domain.ManagedByDeployment,
+		LastError:          current.LastError,
+		UpdatedAt:          current.UpdatedAt,
+		OnlyIfRevisionHash: current.DesiredHash,
+	})
+}
+
+// OnAgentConnected resumes pending-offline Deployment targets when an Agent reconnects,
+// superseding any older pending deployments for the same Agent.
+func (uc AgentReconcilerUseCase) OnAgentConnected(ctx context.Context, n port.AgentConnectedNotification) (bool, error) {
+	if ctx == nil || uc.Store == nil {
+		return false, fmt.Errorf("%w: reconciler store is required", domain.ErrStoreUnavailable)
+	}
+	if uc.Deployments == nil || !domain.IsValidUUID(n.AgentID) {
+		return false, nil
+	}
+	pendingDeps, err := uc.Deployments.FindPendingOfflineByAgentID(ctx, n.AgentID)
+	if err != nil {
+		return false, err
+	}
+	if len(pendingDeps) == 0 {
+		return false, nil
+	}
+
+	now := uc.nowUTC()
+	latest := pendingDeps[0]
+	for _, older := range pendingDeps[1:] {
+		_, _, err := uc.Deployments.UpdateTarget(ctx, older.DeploymentID, n.AgentID, port.DeploymentTargetUpdate{
+			State:              domain.TargetStateSkipped,
+			SkipReason:         domain.SkipReasonSupersededByNewerDeployment,
+			UpdatedAt:          now,
+			OnlyIfCurrentState: domain.TargetStatePendingOffline,
+		})
+		if err != nil && !errors.Is(err, domain.ErrDeploymentNotFound) && !errors.Is(err, domain.ErrDeploymentTargetNotFound) {
+			return false, err
+		}
+	}
+
+	assignment, assignErr := uc.Assign(ctx, port.AssignCommand{
+		AgentID:        n.AgentID,
+		RevisionID:     latest.RevisionID,
+		ManagedBy:      domain.ManagedByDeployment,
+		OwnerID:        latest.DeploymentID,
+		ActorID:        latest.CreatedBy,
+		ForceOverride:  latest.ForceOverride,
+		DeferIfOffline: true,
+		IdempotencyKey: fmt.Sprintf("dep-reconnect-%s-%s-%s", latest.DeploymentID, n.AgentID, n.EnrollmentID),
+	})
+	if errors.Is(assignErr, domain.ErrAgentOffline) {
+		// Keep PENDING_OFFLINE (e.g., Message 1 arrived before Message 2 AvailableComponents).
+		return false, nil
+	}
+	update := classifyTargetAssignOutcome(assignment, assignErr, now)
+	update.OnlyIfCurrentState = domain.TargetStatePendingOffline
+	_, updated, err := uc.Deployments.UpdateTarget(ctx, latest.DeploymentID, n.AgentID, update)
+	if err != nil && !errors.Is(err, domain.ErrDeploymentNotFound) && !errors.Is(err, domain.ErrDeploymentTargetNotFound) {
+		return false, err
+	}
+	return updated, nil
 }
 
 // ReleaseManual releases MANUAL ownership lock on an existing Assignment.

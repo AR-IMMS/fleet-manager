@@ -138,6 +138,116 @@ func (AssignmentState) EnumDescriptor() ([]byte, []int) {
 	return file_fleet_rollout_v1_rollout_proto_rawDescGZIP(), []int{1}
 }
 
+type DeploymentStatus int32
+
+const (
+	DeploymentStatus_DEPLOYMENT_STATUS_UNSPECIFIED             DeploymentStatus = 0
+	DeploymentStatus_DEPLOYMENT_STATUS_IN_PROGRESS             DeploymentStatus = 1
+	DeploymentStatus_DEPLOYMENT_STATUS_COMPLETED               DeploymentStatus = 2
+	DeploymentStatus_DEPLOYMENT_STATUS_COMPLETED_WITH_FAILURES DeploymentStatus = 3
+)
+
+// Enum value maps for DeploymentStatus.
+var (
+	DeploymentStatus_name = map[int32]string{
+		0: "DEPLOYMENT_STATUS_UNSPECIFIED",
+		1: "DEPLOYMENT_STATUS_IN_PROGRESS",
+		2: "DEPLOYMENT_STATUS_COMPLETED",
+		3: "DEPLOYMENT_STATUS_COMPLETED_WITH_FAILURES",
+	}
+	DeploymentStatus_value = map[string]int32{
+		"DEPLOYMENT_STATUS_UNSPECIFIED":             0,
+		"DEPLOYMENT_STATUS_IN_PROGRESS":             1,
+		"DEPLOYMENT_STATUS_COMPLETED":               2,
+		"DEPLOYMENT_STATUS_COMPLETED_WITH_FAILURES": 3,
+	}
+)
+
+func (x DeploymentStatus) Enum() *DeploymentStatus {
+	p := new(DeploymentStatus)
+	*p = x
+	return p
+}
+
+func (x DeploymentStatus) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (DeploymentStatus) Descriptor() protoreflect.EnumDescriptor {
+	return file_fleet_rollout_v1_rollout_proto_enumTypes[2].Descriptor()
+}
+
+func (DeploymentStatus) Type() protoreflect.EnumType {
+	return &file_fleet_rollout_v1_rollout_proto_enumTypes[2]
+}
+
+func (x DeploymentStatus) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use DeploymentStatus.Descriptor instead.
+func (DeploymentStatus) EnumDescriptor() ([]byte, []int) {
+	return file_fleet_rollout_v1_rollout_proto_rawDescGZIP(), []int{2}
+}
+
+type DeploymentTargetState int32
+
+const (
+	DeploymentTargetState_DEPLOYMENT_TARGET_STATE_UNSPECIFIED     DeploymentTargetState = 0
+	DeploymentTargetState_DEPLOYMENT_TARGET_STATE_PENDING_OFFLINE DeploymentTargetState = 1
+	DeploymentTargetState_DEPLOYMENT_TARGET_STATE_IN_PROGRESS     DeploymentTargetState = 2
+	DeploymentTargetState_DEPLOYMENT_TARGET_STATE_EFFECTIVE       DeploymentTargetState = 3
+	DeploymentTargetState_DEPLOYMENT_TARGET_STATE_FAILED          DeploymentTargetState = 4
+	DeploymentTargetState_DEPLOYMENT_TARGET_STATE_SKIPPED         DeploymentTargetState = 5
+)
+
+// Enum value maps for DeploymentTargetState.
+var (
+	DeploymentTargetState_name = map[int32]string{
+		0: "DEPLOYMENT_TARGET_STATE_UNSPECIFIED",
+		1: "DEPLOYMENT_TARGET_STATE_PENDING_OFFLINE",
+		2: "DEPLOYMENT_TARGET_STATE_IN_PROGRESS",
+		3: "DEPLOYMENT_TARGET_STATE_EFFECTIVE",
+		4: "DEPLOYMENT_TARGET_STATE_FAILED",
+		5: "DEPLOYMENT_TARGET_STATE_SKIPPED",
+	}
+	DeploymentTargetState_value = map[string]int32{
+		"DEPLOYMENT_TARGET_STATE_UNSPECIFIED":     0,
+		"DEPLOYMENT_TARGET_STATE_PENDING_OFFLINE": 1,
+		"DEPLOYMENT_TARGET_STATE_IN_PROGRESS":     2,
+		"DEPLOYMENT_TARGET_STATE_EFFECTIVE":       3,
+		"DEPLOYMENT_TARGET_STATE_FAILED":          4,
+		"DEPLOYMENT_TARGET_STATE_SKIPPED":         5,
+	}
+)
+
+func (x DeploymentTargetState) Enum() *DeploymentTargetState {
+	p := new(DeploymentTargetState)
+	*p = x
+	return p
+}
+
+func (x DeploymentTargetState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (DeploymentTargetState) Descriptor() protoreflect.EnumDescriptor {
+	return file_fleet_rollout_v1_rollout_proto_enumTypes[3].Descriptor()
+}
+
+func (DeploymentTargetState) Type() protoreflect.EnumType {
+	return &file_fleet_rollout_v1_rollout_proto_enumTypes[3]
+}
+
+func (x DeploymentTargetState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use DeploymentTargetState.Descriptor instead.
+func (DeploymentTargetState) EnumDescriptor() ([]byte, []int) {
+	return file_fleet_rollout_v1_rollout_proto_rawDescGZIP(), []int{3}
+}
+
 type Assignment struct {
 	state              protoimpl.MessageState `protogen:"open.v1"`
 	AgentId            string                 `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
@@ -678,6 +788,894 @@ func (x *ReleaseManualOwnershipResponse) GetAssignment() *Assignment {
 	return nil
 }
 
+type DeploymentSummary struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Total          uint32                 `protobuf:"varint,1,opt,name=total,proto3" json:"total,omitempty"`
+	PendingOffline uint32                 `protobuf:"varint,2,opt,name=pending_offline,json=pendingOffline,proto3" json:"pending_offline,omitempty"`
+	InProgress     uint32                 `protobuf:"varint,3,opt,name=in_progress,json=inProgress,proto3" json:"in_progress,omitempty"`
+	Effective      uint32                 `protobuf:"varint,4,opt,name=effective,proto3" json:"effective,omitempty"`
+	Failed         uint32                 `protobuf:"varint,5,opt,name=failed,proto3" json:"failed,omitempty"`
+	Skipped        uint32                 `protobuf:"varint,6,opt,name=skipped,proto3" json:"skipped,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *DeploymentSummary) Reset() {
+	*x = DeploymentSummary{}
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeploymentSummary) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeploymentSummary) ProtoMessage() {}
+
+func (x *DeploymentSummary) ProtoReflect() protoreflect.Message {
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeploymentSummary.ProtoReflect.Descriptor instead.
+func (*DeploymentSummary) Descriptor() ([]byte, []int) {
+	return file_fleet_rollout_v1_rollout_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *DeploymentSummary) GetTotal() uint32 {
+	if x != nil {
+		return x.Total
+	}
+	return 0
+}
+
+func (x *DeploymentSummary) GetPendingOffline() uint32 {
+	if x != nil {
+		return x.PendingOffline
+	}
+	return 0
+}
+
+func (x *DeploymentSummary) GetInProgress() uint32 {
+	if x != nil {
+		return x.InProgress
+	}
+	return 0
+}
+
+func (x *DeploymentSummary) GetEffective() uint32 {
+	if x != nil {
+		return x.Effective
+	}
+	return 0
+}
+
+func (x *DeploymentSummary) GetFailed() uint32 {
+	if x != nil {
+		return x.Failed
+	}
+	return 0
+}
+
+func (x *DeploymentSummary) GetSkipped() uint32 {
+	if x != nil {
+		return x.Skipped
+	}
+	return 0
+}
+
+type DeploymentTarget struct {
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	AgentId            string                 `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	ManagedBy          ManagedBy              `protobuf:"varint,2,opt,name=managed_by,json=managedBy,proto3,enum=arimms.fleet.rollout.v1.ManagedBy" json:"managed_by,omitempty"`
+	State              DeploymentTargetState  `protobuf:"varint,3,opt,name=state,proto3,enum=arimms.fleet.rollout.v1.DeploymentTargetState" json:"state,omitempty"`
+	SkipReason         string                 `protobuf:"bytes,4,opt,name=skip_reason,json=skipReason,proto3" json:"skip_reason,omitempty"`
+	PreviousRevisionId string                 `protobuf:"bytes,5,opt,name=previous_revision_id,json=previousRevisionId,proto3" json:"previous_revision_id,omitempty"`
+	LastError          string                 `protobuf:"bytes,6,opt,name=last_error,json=lastError,proto3" json:"last_error,omitempty"`
+	UpdatedAt          *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
+func (x *DeploymentTarget) Reset() {
+	*x = DeploymentTarget{}
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeploymentTarget) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeploymentTarget) ProtoMessage() {}
+
+func (x *DeploymentTarget) ProtoReflect() protoreflect.Message {
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeploymentTarget.ProtoReflect.Descriptor instead.
+func (*DeploymentTarget) Descriptor() ([]byte, []int) {
+	return file_fleet_rollout_v1_rollout_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *DeploymentTarget) GetAgentId() string {
+	if x != nil {
+		return x.AgentId
+	}
+	return ""
+}
+
+func (x *DeploymentTarget) GetManagedBy() ManagedBy {
+	if x != nil {
+		return x.ManagedBy
+	}
+	return ManagedBy_MANAGED_BY_UNSPECIFIED
+}
+
+func (x *DeploymentTarget) GetState() DeploymentTargetState {
+	if x != nil {
+		return x.State
+	}
+	return DeploymentTargetState_DEPLOYMENT_TARGET_STATE_UNSPECIFIED
+}
+
+func (x *DeploymentTarget) GetSkipReason() string {
+	if x != nil {
+		return x.SkipReason
+	}
+	return ""
+}
+
+func (x *DeploymentTarget) GetPreviousRevisionId() string {
+	if x != nil {
+		return x.PreviousRevisionId
+	}
+	return ""
+}
+
+func (x *DeploymentTarget) GetLastError() string {
+	if x != nil {
+		return x.LastError
+	}
+	return ""
+}
+
+func (x *DeploymentTarget) GetUpdatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return nil
+}
+
+type Deployment struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	DeploymentId  string                 `protobuf:"bytes,1,opt,name=deployment_id,json=deploymentId,proto3" json:"deployment_id,omitempty"`
+	RevisionId    string                 `protobuf:"bytes,2,opt,name=revision_id,json=revisionId,proto3" json:"revision_id,omitempty"`
+	RevisionHash  string                 `protobuf:"bytes,3,opt,name=revision_hash,json=revisionHash,proto3" json:"revision_hash,omitempty"`
+	ForceOverride bool                   `protobuf:"varint,4,opt,name=force_override,json=forceOverride,proto3" json:"force_override,omitempty"`
+	Status        DeploymentStatus       `protobuf:"varint,5,opt,name=status,proto3,enum=arimms.fleet.rollout.v1.DeploymentStatus" json:"status,omitempty"`
+	Summary       *DeploymentSummary     `protobuf:"bytes,6,opt,name=summary,proto3" json:"summary,omitempty"`
+	Targets       []*DeploymentTarget    `protobuf:"bytes,7,rep,name=targets,proto3" json:"targets,omitempty"`
+	CreatedBy     string                 `protobuf:"bytes,8,opt,name=created_by,json=createdBy,proto3" json:"created_by,omitempty"`
+	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	UpdatedAt     *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Deployment) Reset() {
+	*x = Deployment{}
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Deployment) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Deployment) ProtoMessage() {}
+
+func (x *Deployment) ProtoReflect() protoreflect.Message {
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Deployment.ProtoReflect.Descriptor instead.
+func (*Deployment) Descriptor() ([]byte, []int) {
+	return file_fleet_rollout_v1_rollout_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *Deployment) GetDeploymentId() string {
+	if x != nil {
+		return x.DeploymentId
+	}
+	return ""
+}
+
+func (x *Deployment) GetRevisionId() string {
+	if x != nil {
+		return x.RevisionId
+	}
+	return ""
+}
+
+func (x *Deployment) GetRevisionHash() string {
+	if x != nil {
+		return x.RevisionHash
+	}
+	return ""
+}
+
+func (x *Deployment) GetForceOverride() bool {
+	if x != nil {
+		return x.ForceOverride
+	}
+	return false
+}
+
+func (x *Deployment) GetStatus() DeploymentStatus {
+	if x != nil {
+		return x.Status
+	}
+	return DeploymentStatus_DEPLOYMENT_STATUS_UNSPECIFIED
+}
+
+func (x *Deployment) GetSummary() *DeploymentSummary {
+	if x != nil {
+		return x.Summary
+	}
+	return nil
+}
+
+func (x *Deployment) GetTargets() []*DeploymentTarget {
+	if x != nil {
+		return x.Targets
+	}
+	return nil
+}
+
+func (x *Deployment) GetCreatedBy() string {
+	if x != nil {
+		return x.CreatedBy
+	}
+	return ""
+}
+
+func (x *Deployment) GetCreatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return nil
+}
+
+func (x *Deployment) GetUpdatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return nil
+}
+
+type DeploymentSummaryItem struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	DeploymentId  string                 `protobuf:"bytes,1,opt,name=deployment_id,json=deploymentId,proto3" json:"deployment_id,omitempty"`
+	RevisionId    string                 `protobuf:"bytes,2,opt,name=revision_id,json=revisionId,proto3" json:"revision_id,omitempty"`
+	RevisionHash  string                 `protobuf:"bytes,3,opt,name=revision_hash,json=revisionHash,proto3" json:"revision_hash,omitempty"`
+	ForceOverride bool                   `protobuf:"varint,4,opt,name=force_override,json=forceOverride,proto3" json:"force_override,omitempty"`
+	Status        DeploymentStatus       `protobuf:"varint,5,opt,name=status,proto3,enum=arimms.fleet.rollout.v1.DeploymentStatus" json:"status,omitempty"`
+	Summary       *DeploymentSummary     `protobuf:"bytes,6,opt,name=summary,proto3" json:"summary,omitempty"`
+	CreatedBy     string                 `protobuf:"bytes,7,opt,name=created_by,json=createdBy,proto3" json:"created_by,omitempty"`
+	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	UpdatedAt     *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeploymentSummaryItem) Reset() {
+	*x = DeploymentSummaryItem{}
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeploymentSummaryItem) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeploymentSummaryItem) ProtoMessage() {}
+
+func (x *DeploymentSummaryItem) ProtoReflect() protoreflect.Message {
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeploymentSummaryItem.ProtoReflect.Descriptor instead.
+func (*DeploymentSummaryItem) Descriptor() ([]byte, []int) {
+	return file_fleet_rollout_v1_rollout_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *DeploymentSummaryItem) GetDeploymentId() string {
+	if x != nil {
+		return x.DeploymentId
+	}
+	return ""
+}
+
+func (x *DeploymentSummaryItem) GetRevisionId() string {
+	if x != nil {
+		return x.RevisionId
+	}
+	return ""
+}
+
+func (x *DeploymentSummaryItem) GetRevisionHash() string {
+	if x != nil {
+		return x.RevisionHash
+	}
+	return ""
+}
+
+func (x *DeploymentSummaryItem) GetForceOverride() bool {
+	if x != nil {
+		return x.ForceOverride
+	}
+	return false
+}
+
+func (x *DeploymentSummaryItem) GetStatus() DeploymentStatus {
+	if x != nil {
+		return x.Status
+	}
+	return DeploymentStatus_DEPLOYMENT_STATUS_UNSPECIFIED
+}
+
+func (x *DeploymentSummaryItem) GetSummary() *DeploymentSummary {
+	if x != nil {
+		return x.Summary
+	}
+	return nil
+}
+
+func (x *DeploymentSummaryItem) GetCreatedBy() string {
+	if x != nil {
+		return x.CreatedBy
+	}
+	return ""
+}
+
+func (x *DeploymentSummaryItem) GetCreatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return nil
+}
+
+func (x *DeploymentSummaryItem) GetUpdatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return nil
+}
+
+type CreateDeploymentRequest struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	RevisionId     string                 `protobuf:"bytes,1,opt,name=revision_id,json=revisionId,proto3" json:"revision_id,omitempty"`
+	TargetAgentIds []string               `protobuf:"bytes,2,rep,name=target_agent_ids,json=targetAgentIds,proto3" json:"target_agent_ids,omitempty"`
+	ForceOverride  bool                   `protobuf:"varint,3,opt,name=force_override,json=forceOverride,proto3" json:"force_override,omitempty"`
+	IdempotencyKey string                 `protobuf:"bytes,4,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"`
+	TargetQuery    string                 `protobuf:"bytes,5,opt,name=target_query,json=targetQuery,proto3" json:"target_query,omitempty"`
+	CanaryPercent  uint32                 `protobuf:"varint,6,opt,name=canary_percent,json=canaryPercent,proto3" json:"canary_percent,omitempty"`
+	Strategy       string                 `protobuf:"bytes,7,opt,name=strategy,proto3" json:"strategy,omitempty"`
+	ScheduledAt    *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=scheduled_at,json=scheduledAt,proto3" json:"scheduled_at,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *CreateDeploymentRequest) Reset() {
+	*x = CreateDeploymentRequest{}
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateDeploymentRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateDeploymentRequest) ProtoMessage() {}
+
+func (x *CreateDeploymentRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateDeploymentRequest.ProtoReflect.Descriptor instead.
+func (*CreateDeploymentRequest) Descriptor() ([]byte, []int) {
+	return file_fleet_rollout_v1_rollout_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *CreateDeploymentRequest) GetRevisionId() string {
+	if x != nil {
+		return x.RevisionId
+	}
+	return ""
+}
+
+func (x *CreateDeploymentRequest) GetTargetAgentIds() []string {
+	if x != nil {
+		return x.TargetAgentIds
+	}
+	return nil
+}
+
+func (x *CreateDeploymentRequest) GetForceOverride() bool {
+	if x != nil {
+		return x.ForceOverride
+	}
+	return false
+}
+
+func (x *CreateDeploymentRequest) GetIdempotencyKey() string {
+	if x != nil {
+		return x.IdempotencyKey
+	}
+	return ""
+}
+
+func (x *CreateDeploymentRequest) GetTargetQuery() string {
+	if x != nil {
+		return x.TargetQuery
+	}
+	return ""
+}
+
+func (x *CreateDeploymentRequest) GetCanaryPercent() uint32 {
+	if x != nil {
+		return x.CanaryPercent
+	}
+	return 0
+}
+
+func (x *CreateDeploymentRequest) GetStrategy() string {
+	if x != nil {
+		return x.Strategy
+	}
+	return ""
+}
+
+func (x *CreateDeploymentRequest) GetScheduledAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ScheduledAt
+	}
+	return nil
+}
+
+type CreateDeploymentResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Deployment    *Deployment            `protobuf:"bytes,1,opt,name=deployment,proto3" json:"deployment,omitempty"`
+	Deduplicated  bool                   `protobuf:"varint,2,opt,name=deduplicated,proto3" json:"deduplicated,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateDeploymentResponse) Reset() {
+	*x = CreateDeploymentResponse{}
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateDeploymentResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateDeploymentResponse) ProtoMessage() {}
+
+func (x *CreateDeploymentResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateDeploymentResponse.ProtoReflect.Descriptor instead.
+func (*CreateDeploymentResponse) Descriptor() ([]byte, []int) {
+	return file_fleet_rollout_v1_rollout_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *CreateDeploymentResponse) GetDeployment() *Deployment {
+	if x != nil {
+		return x.Deployment
+	}
+	return nil
+}
+
+func (x *CreateDeploymentResponse) GetDeduplicated() bool {
+	if x != nil {
+		return x.Deduplicated
+	}
+	return false
+}
+
+type ListDeploymentsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Cursor        string                 `protobuf:"bytes,1,opt,name=cursor,proto3" json:"cursor,omitempty"`
+	Limit         uint32                 `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
+	Status        DeploymentStatus       `protobuf:"varint,3,opt,name=status,proto3,enum=arimms.fleet.rollout.v1.DeploymentStatus" json:"status,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListDeploymentsRequest) Reset() {
+	*x = ListDeploymentsRequest{}
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListDeploymentsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListDeploymentsRequest) ProtoMessage() {}
+
+func (x *ListDeploymentsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListDeploymentsRequest.ProtoReflect.Descriptor instead.
+func (*ListDeploymentsRequest) Descriptor() ([]byte, []int) {
+	return file_fleet_rollout_v1_rollout_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *ListDeploymentsRequest) GetCursor() string {
+	if x != nil {
+		return x.Cursor
+	}
+	return ""
+}
+
+func (x *ListDeploymentsRequest) GetLimit() uint32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+func (x *ListDeploymentsRequest) GetStatus() DeploymentStatus {
+	if x != nil {
+		return x.Status
+	}
+	return DeploymentStatus_DEPLOYMENT_STATUS_UNSPECIFIED
+}
+
+type ListDeploymentsResponse struct {
+	state         protoimpl.MessageState   `protogen:"open.v1"`
+	Items         []*DeploymentSummaryItem `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	NextCursor    string                   `protobuf:"bytes,2,opt,name=next_cursor,json=nextCursor,proto3" json:"next_cursor,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListDeploymentsResponse) Reset() {
+	*x = ListDeploymentsResponse{}
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListDeploymentsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListDeploymentsResponse) ProtoMessage() {}
+
+func (x *ListDeploymentsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListDeploymentsResponse.ProtoReflect.Descriptor instead.
+func (*ListDeploymentsResponse) Descriptor() ([]byte, []int) {
+	return file_fleet_rollout_v1_rollout_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *ListDeploymentsResponse) GetItems() []*DeploymentSummaryItem {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+func (x *ListDeploymentsResponse) GetNextCursor() string {
+	if x != nil {
+		return x.NextCursor
+	}
+	return ""
+}
+
+type GetDeploymentRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	DeploymentId  string                 `protobuf:"bytes,1,opt,name=deployment_id,json=deploymentId,proto3" json:"deployment_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetDeploymentRequest) Reset() {
+	*x = GetDeploymentRequest{}
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetDeploymentRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetDeploymentRequest) ProtoMessage() {}
+
+func (x *GetDeploymentRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetDeploymentRequest.ProtoReflect.Descriptor instead.
+func (*GetDeploymentRequest) Descriptor() ([]byte, []int) {
+	return file_fleet_rollout_v1_rollout_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *GetDeploymentRequest) GetDeploymentId() string {
+	if x != nil {
+		return x.DeploymentId
+	}
+	return ""
+}
+
+type GetDeploymentResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Deployment    *Deployment            `protobuf:"bytes,1,opt,name=deployment,proto3" json:"deployment,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetDeploymentResponse) Reset() {
+	*x = GetDeploymentResponse{}
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetDeploymentResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetDeploymentResponse) ProtoMessage() {}
+
+func (x *GetDeploymentResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetDeploymentResponse.ProtoReflect.Descriptor instead.
+func (*GetDeploymentResponse) Descriptor() ([]byte, []int) {
+	return file_fleet_rollout_v1_rollout_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *GetDeploymentResponse) GetDeployment() *Deployment {
+	if x != nil {
+		return x.Deployment
+	}
+	return nil
+}
+
+type RollbackDeploymentTargetRequest struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	DeploymentId   string                 `protobuf:"bytes,1,opt,name=deployment_id,json=deploymentId,proto3" json:"deployment_id,omitempty"`
+	AgentId        string                 `protobuf:"bytes,2,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	IdempotencyKey string                 `protobuf:"bytes,3,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"`
+	AtomicAll      bool                   `protobuf:"varint,4,opt,name=atomic_all,json=atomicAll,proto3" json:"atomic_all,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *RollbackDeploymentTargetRequest) Reset() {
+	*x = RollbackDeploymentTargetRequest{}
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RollbackDeploymentTargetRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RollbackDeploymentTargetRequest) ProtoMessage() {}
+
+func (x *RollbackDeploymentTargetRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RollbackDeploymentTargetRequest.ProtoReflect.Descriptor instead.
+func (*RollbackDeploymentTargetRequest) Descriptor() ([]byte, []int) {
+	return file_fleet_rollout_v1_rollout_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *RollbackDeploymentTargetRequest) GetDeploymentId() string {
+	if x != nil {
+		return x.DeploymentId
+	}
+	return ""
+}
+
+func (x *RollbackDeploymentTargetRequest) GetAgentId() string {
+	if x != nil {
+		return x.AgentId
+	}
+	return ""
+}
+
+func (x *RollbackDeploymentTargetRequest) GetIdempotencyKey() string {
+	if x != nil {
+		return x.IdempotencyKey
+	}
+	return ""
+}
+
+func (x *RollbackDeploymentTargetRequest) GetAtomicAll() bool {
+	if x != nil {
+		return x.AtomicAll
+	}
+	return false
+}
+
+type RollbackDeploymentTargetResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	DeploymentId  string                 `protobuf:"bytes,1,opt,name=deployment_id,json=deploymentId,proto3" json:"deployment_id,omitempty"`
+	AgentId       string                 `protobuf:"bytes,2,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	TargetState   DeploymentTargetState  `protobuf:"varint,3,opt,name=target_state,json=targetState,proto3,enum=arimms.fleet.rollout.v1.DeploymentTargetState" json:"target_state,omitempty"`
+	Assignment    *Assignment            `protobuf:"bytes,4,opt,name=assignment,proto3" json:"assignment,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RollbackDeploymentTargetResponse) Reset() {
+	*x = RollbackDeploymentTargetResponse{}
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RollbackDeploymentTargetResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RollbackDeploymentTargetResponse) ProtoMessage() {}
+
+func (x *RollbackDeploymentTargetResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RollbackDeploymentTargetResponse.ProtoReflect.Descriptor instead.
+func (*RollbackDeploymentTargetResponse) Descriptor() ([]byte, []int) {
+	return file_fleet_rollout_v1_rollout_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *RollbackDeploymentTargetResponse) GetDeploymentId() string {
+	if x != nil {
+		return x.DeploymentId
+	}
+	return ""
+}
+
+func (x *RollbackDeploymentTargetResponse) GetAgentId() string {
+	if x != nil {
+		return x.AgentId
+	}
+	return ""
+}
+
+func (x *RollbackDeploymentTargetResponse) GetTargetState() DeploymentTargetState {
+	if x != nil {
+		return x.TargetState
+	}
+	return DeploymentTargetState_DEPLOYMENT_TARGET_STATE_UNSPECIFIED
+}
+
+func (x *RollbackDeploymentTargetResponse) GetAssignment() *Assignment {
+	if x != nil {
+		return x.Assignment
+	}
+	return nil
+}
+
 var File_fleet_rollout_v1_rollout_proto protoreflect.FileDescriptor
 
 const file_fleet_rollout_v1_rollout_proto_rawDesc = "" +
@@ -733,6 +1731,99 @@ const file_fleet_rollout_v1_rollout_proto_rawDesc = "" +
 	"\x1eReleaseManualOwnershipResponse\x12C\n" +
 	"\n" +
 	"assignment\x18\x01 \x01(\v2#.arimms.fleet.rollout.v1.AssignmentR\n" +
+	"assignment\"\xc3\x01\n" +
+	"\x11DeploymentSummary\x12\x14\n" +
+	"\x05total\x18\x01 \x01(\rR\x05total\x12'\n" +
+	"\x0fpending_offline\x18\x02 \x01(\rR\x0ependingOffline\x12\x1f\n" +
+	"\vin_progress\x18\x03 \x01(\rR\n" +
+	"inProgress\x12\x1c\n" +
+	"\teffective\x18\x04 \x01(\rR\teffective\x12\x16\n" +
+	"\x06failed\x18\x05 \x01(\rR\x06failed\x12\x18\n" +
+	"\askipped\x18\x06 \x01(\rR\askipped\"\xe3\x02\n" +
+	"\x10DeploymentTarget\x12\x19\n" +
+	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12A\n" +
+	"\n" +
+	"managed_by\x18\x02 \x01(\x0e2\".arimms.fleet.rollout.v1.ManagedByR\tmanagedBy\x12D\n" +
+	"\x05state\x18\x03 \x01(\x0e2..arimms.fleet.rollout.v1.DeploymentTargetStateR\x05state\x12\x1f\n" +
+	"\vskip_reason\x18\x04 \x01(\tR\n" +
+	"skipReason\x120\n" +
+	"\x14previous_revision_id\x18\x05 \x01(\tR\x12previousRevisionId\x12\x1d\n" +
+	"\n" +
+	"last_error\x18\x06 \x01(\tR\tlastError\x129\n" +
+	"\n" +
+	"updated_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\"\x81\x04\n" +
+	"\n" +
+	"Deployment\x12#\n" +
+	"\rdeployment_id\x18\x01 \x01(\tR\fdeploymentId\x12\x1f\n" +
+	"\vrevision_id\x18\x02 \x01(\tR\n" +
+	"revisionId\x12#\n" +
+	"\rrevision_hash\x18\x03 \x01(\tR\frevisionHash\x12%\n" +
+	"\x0eforce_override\x18\x04 \x01(\bR\rforceOverride\x12A\n" +
+	"\x06status\x18\x05 \x01(\x0e2).arimms.fleet.rollout.v1.DeploymentStatusR\x06status\x12D\n" +
+	"\asummary\x18\x06 \x01(\v2*.arimms.fleet.rollout.v1.DeploymentSummaryR\asummary\x12C\n" +
+	"\atargets\x18\a \x03(\v2).arimms.fleet.rollout.v1.DeploymentTargetR\atargets\x12\x1d\n" +
+	"\n" +
+	"created_by\x18\b \x01(\tR\tcreatedBy\x129\n" +
+	"\n" +
+	"created_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x129\n" +
+	"\n" +
+	"updated_at\x18\n" +
+	" \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\"\xc7\x03\n" +
+	"\x15DeploymentSummaryItem\x12#\n" +
+	"\rdeployment_id\x18\x01 \x01(\tR\fdeploymentId\x12\x1f\n" +
+	"\vrevision_id\x18\x02 \x01(\tR\n" +
+	"revisionId\x12#\n" +
+	"\rrevision_hash\x18\x03 \x01(\tR\frevisionHash\x12%\n" +
+	"\x0eforce_override\x18\x04 \x01(\bR\rforceOverride\x12A\n" +
+	"\x06status\x18\x05 \x01(\x0e2).arimms.fleet.rollout.v1.DeploymentStatusR\x06status\x12D\n" +
+	"\asummary\x18\x06 \x01(\v2*.arimms.fleet.rollout.v1.DeploymentSummaryR\asummary\x12\x1d\n" +
+	"\n" +
+	"created_by\x18\a \x01(\tR\tcreatedBy\x129\n" +
+	"\n" +
+	"created_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x129\n" +
+	"\n" +
+	"updated_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\"\xd9\x02\n" +
+	"\x17CreateDeploymentRequest\x12\x1f\n" +
+	"\vrevision_id\x18\x01 \x01(\tR\n" +
+	"revisionId\x12(\n" +
+	"\x10target_agent_ids\x18\x02 \x03(\tR\x0etargetAgentIds\x12%\n" +
+	"\x0eforce_override\x18\x03 \x01(\bR\rforceOverride\x12'\n" +
+	"\x0fidempotency_key\x18\x04 \x01(\tR\x0eidempotencyKey\x12!\n" +
+	"\ftarget_query\x18\x05 \x01(\tR\vtargetQuery\x12%\n" +
+	"\x0ecanary_percent\x18\x06 \x01(\rR\rcanaryPercent\x12\x1a\n" +
+	"\bstrategy\x18\a \x01(\tR\bstrategy\x12=\n" +
+	"\fscheduled_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\vscheduledAt\"\x83\x01\n" +
+	"\x18CreateDeploymentResponse\x12C\n" +
+	"\n" +
+	"deployment\x18\x01 \x01(\v2#.arimms.fleet.rollout.v1.DeploymentR\n" +
+	"deployment\x12\"\n" +
+	"\fdeduplicated\x18\x02 \x01(\bR\fdeduplicated\"\x89\x01\n" +
+	"\x16ListDeploymentsRequest\x12\x16\n" +
+	"\x06cursor\x18\x01 \x01(\tR\x06cursor\x12\x14\n" +
+	"\x05limit\x18\x02 \x01(\rR\x05limit\x12A\n" +
+	"\x06status\x18\x03 \x01(\x0e2).arimms.fleet.rollout.v1.DeploymentStatusR\x06status\"\x80\x01\n" +
+	"\x17ListDeploymentsResponse\x12D\n" +
+	"\x05items\x18\x01 \x03(\v2..arimms.fleet.rollout.v1.DeploymentSummaryItemR\x05items\x12\x1f\n" +
+	"\vnext_cursor\x18\x02 \x01(\tR\n" +
+	"nextCursor\";\n" +
+	"\x14GetDeploymentRequest\x12#\n" +
+	"\rdeployment_id\x18\x01 \x01(\tR\fdeploymentId\"\\\n" +
+	"\x15GetDeploymentResponse\x12C\n" +
+	"\n" +
+	"deployment\x18\x01 \x01(\v2#.arimms.fleet.rollout.v1.DeploymentR\n" +
+	"deployment\"\xa9\x01\n" +
+	"\x1fRollbackDeploymentTargetRequest\x12#\n" +
+	"\rdeployment_id\x18\x01 \x01(\tR\fdeploymentId\x12\x19\n" +
+	"\bagent_id\x18\x02 \x01(\tR\aagentId\x12'\n" +
+	"\x0fidempotency_key\x18\x03 \x01(\tR\x0eidempotencyKey\x12\x1d\n" +
+	"\n" +
+	"atomic_all\x18\x04 \x01(\bR\tatomicAll\"\xfa\x01\n" +
+	" RollbackDeploymentTargetResponse\x12#\n" +
+	"\rdeployment_id\x18\x01 \x01(\tR\fdeploymentId\x12\x19\n" +
+	"\bagent_id\x18\x02 \x01(\tR\aagentId\x12Q\n" +
+	"\ftarget_state\x18\x03 \x01(\x0e2..arimms.fleet.rollout.v1.DeploymentTargetStateR\vtargetState\x12C\n" +
+	"\n" +
+	"assignment\x18\x04 \x01(\v2#.arimms.fleet.rollout.v1.AssignmentR\n" +
 	"assignment*p\n" +
 	"\tManagedBy\x12\x1a\n" +
 	"\x16MANAGED_BY_UNSPECIFIED\x10\x00\x12\x15\n" +
@@ -747,12 +1838,28 @@ const file_fleet_rollout_v1_rollout_proto_rawDesc = "" +
 	"\x18ASSIGNMENT_STATE_APPLIED\x10\x04\x12\x1e\n" +
 	"\x1aASSIGNMENT_STATE_EFFECTIVE\x10\x05\x12\x1b\n" +
 	"\x17ASSIGNMENT_STATE_FAILED\x10\x06\x12\x1d\n" +
-	"\x19ASSIGNMENT_STATE_CONFLICT\x10\a2\xe6\x03\n" +
+	"\x19ASSIGNMENT_STATE_CONFLICT\x10\a*\xa8\x01\n" +
+	"\x10DeploymentStatus\x12!\n" +
+	"\x1dDEPLOYMENT_STATUS_UNSPECIFIED\x10\x00\x12!\n" +
+	"\x1dDEPLOYMENT_STATUS_IN_PROGRESS\x10\x01\x12\x1f\n" +
+	"\x1bDEPLOYMENT_STATUS_COMPLETED\x10\x02\x12-\n" +
+	")DEPLOYMENT_STATUS_COMPLETED_WITH_FAILURES\x10\x03*\x86\x02\n" +
+	"\x15DeploymentTargetState\x12'\n" +
+	"#DEPLOYMENT_TARGET_STATE_UNSPECIFIED\x10\x00\x12+\n" +
+	"'DEPLOYMENT_TARGET_STATE_PENDING_OFFLINE\x10\x01\x12'\n" +
+	"#DEPLOYMENT_TARGET_STATE_IN_PROGRESS\x10\x02\x12%\n" +
+	"!DEPLOYMENT_TARGET_STATE_EFFECTIVE\x10\x03\x12\"\n" +
+	"\x1eDEPLOYMENT_TARGET_STATE_FAILED\x10\x04\x12#\n" +
+	"\x1fDEPLOYMENT_TARGET_STATE_SKIPPED\x10\x052\xd7\a\n" +
 	"\x0eRolloutService\x12h\n" +
 	"\vAssignAgent\x12+.arimms.fleet.rollout.v1.AssignAgentRequest\x1a,.arimms.fleet.rollout.v1.AssignAgentResponse\x12n\n" +
 	"\rGetAssignment\x12-.arimms.fleet.rollout.v1.GetAssignmentRequest\x1a..arimms.fleet.rollout.v1.GetAssignmentResponse\x12n\n" +
 	"\rRollbackAgent\x12-.arimms.fleet.rollout.v1.RollbackAgentRequest\x1a..arimms.fleet.rollout.v1.RollbackAgentResponse\x12\x89\x01\n" +
-	"\x16ReleaseManualOwnership\x126.arimms.fleet.rollout.v1.ReleaseManualOwnershipRequest\x1a7.arimms.fleet.rollout.v1.ReleaseManualOwnershipResponseBOZMgithub.com/AR-IMMS/fleet-manager/internal/gen/fleet/rollout/v1;fleetrolloutv1b\x06proto3"
+	"\x16ReleaseManualOwnership\x126.arimms.fleet.rollout.v1.ReleaseManualOwnershipRequest\x1a7.arimms.fleet.rollout.v1.ReleaseManualOwnershipResponse\x12w\n" +
+	"\x10CreateDeployment\x120.arimms.fleet.rollout.v1.CreateDeploymentRequest\x1a1.arimms.fleet.rollout.v1.CreateDeploymentResponse\x12t\n" +
+	"\x0fListDeployments\x12/.arimms.fleet.rollout.v1.ListDeploymentsRequest\x1a0.arimms.fleet.rollout.v1.ListDeploymentsResponse\x12n\n" +
+	"\rGetDeployment\x12-.arimms.fleet.rollout.v1.GetDeploymentRequest\x1a..arimms.fleet.rollout.v1.GetDeploymentResponse\x12\x8f\x01\n" +
+	"\x18RollbackDeploymentTarget\x128.arimms.fleet.rollout.v1.RollbackDeploymentTargetRequest\x1a9.arimms.fleet.rollout.v1.RollbackDeploymentTargetResponseBOZMgithub.com/AR-IMMS/fleet-manager/internal/gen/fleet/rollout/v1;fleetrolloutv1b\x06proto3"
 
 var (
 	file_fleet_rollout_v1_rollout_proto_rawDescOnce sync.Once
@@ -766,44 +1873,85 @@ func file_fleet_rollout_v1_rollout_proto_rawDescGZIP() []byte {
 	return file_fleet_rollout_v1_rollout_proto_rawDescData
 }
 
-var file_fleet_rollout_v1_rollout_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_fleet_rollout_v1_rollout_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
+var file_fleet_rollout_v1_rollout_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
+var file_fleet_rollout_v1_rollout_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
 var file_fleet_rollout_v1_rollout_proto_goTypes = []any{
-	(ManagedBy)(0),                         // 0: arimms.fleet.rollout.v1.ManagedBy
-	(AssignmentState)(0),                   // 1: arimms.fleet.rollout.v1.AssignmentState
-	(*Assignment)(nil),                     // 2: arimms.fleet.rollout.v1.Assignment
-	(*AssignAgentRequest)(nil),             // 3: arimms.fleet.rollout.v1.AssignAgentRequest
-	(*AssignAgentResponse)(nil),            // 4: arimms.fleet.rollout.v1.AssignAgentResponse
-	(*GetAssignmentRequest)(nil),           // 5: arimms.fleet.rollout.v1.GetAssignmentRequest
-	(*GetAssignmentResponse)(nil),          // 6: arimms.fleet.rollout.v1.GetAssignmentResponse
-	(*RollbackAgentRequest)(nil),           // 7: arimms.fleet.rollout.v1.RollbackAgentRequest
-	(*RollbackAgentResponse)(nil),          // 8: arimms.fleet.rollout.v1.RollbackAgentResponse
-	(*ReleaseManualOwnershipRequest)(nil),  // 9: arimms.fleet.rollout.v1.ReleaseManualOwnershipRequest
-	(*ReleaseManualOwnershipResponse)(nil), // 10: arimms.fleet.rollout.v1.ReleaseManualOwnershipResponse
-	(*timestamppb.Timestamp)(nil),          // 11: google.protobuf.Timestamp
+	(ManagedBy)(0),                           // 0: arimms.fleet.rollout.v1.ManagedBy
+	(AssignmentState)(0),                     // 1: arimms.fleet.rollout.v1.AssignmentState
+	(DeploymentStatus)(0),                    // 2: arimms.fleet.rollout.v1.DeploymentStatus
+	(DeploymentTargetState)(0),               // 3: arimms.fleet.rollout.v1.DeploymentTargetState
+	(*Assignment)(nil),                       // 4: arimms.fleet.rollout.v1.Assignment
+	(*AssignAgentRequest)(nil),               // 5: arimms.fleet.rollout.v1.AssignAgentRequest
+	(*AssignAgentResponse)(nil),              // 6: arimms.fleet.rollout.v1.AssignAgentResponse
+	(*GetAssignmentRequest)(nil),             // 7: arimms.fleet.rollout.v1.GetAssignmentRequest
+	(*GetAssignmentResponse)(nil),            // 8: arimms.fleet.rollout.v1.GetAssignmentResponse
+	(*RollbackAgentRequest)(nil),             // 9: arimms.fleet.rollout.v1.RollbackAgentRequest
+	(*RollbackAgentResponse)(nil),            // 10: arimms.fleet.rollout.v1.RollbackAgentResponse
+	(*ReleaseManualOwnershipRequest)(nil),    // 11: arimms.fleet.rollout.v1.ReleaseManualOwnershipRequest
+	(*ReleaseManualOwnershipResponse)(nil),   // 12: arimms.fleet.rollout.v1.ReleaseManualOwnershipResponse
+	(*DeploymentSummary)(nil),                // 13: arimms.fleet.rollout.v1.DeploymentSummary
+	(*DeploymentTarget)(nil),                 // 14: arimms.fleet.rollout.v1.DeploymentTarget
+	(*Deployment)(nil),                       // 15: arimms.fleet.rollout.v1.Deployment
+	(*DeploymentSummaryItem)(nil),            // 16: arimms.fleet.rollout.v1.DeploymentSummaryItem
+	(*CreateDeploymentRequest)(nil),          // 17: arimms.fleet.rollout.v1.CreateDeploymentRequest
+	(*CreateDeploymentResponse)(nil),         // 18: arimms.fleet.rollout.v1.CreateDeploymentResponse
+	(*ListDeploymentsRequest)(nil),           // 19: arimms.fleet.rollout.v1.ListDeploymentsRequest
+	(*ListDeploymentsResponse)(nil),          // 20: arimms.fleet.rollout.v1.ListDeploymentsResponse
+	(*GetDeploymentRequest)(nil),             // 21: arimms.fleet.rollout.v1.GetDeploymentRequest
+	(*GetDeploymentResponse)(nil),            // 22: arimms.fleet.rollout.v1.GetDeploymentResponse
+	(*RollbackDeploymentTargetRequest)(nil),  // 23: arimms.fleet.rollout.v1.RollbackDeploymentTargetRequest
+	(*RollbackDeploymentTargetResponse)(nil), // 24: arimms.fleet.rollout.v1.RollbackDeploymentTargetResponse
+	(*timestamppb.Timestamp)(nil),            // 25: google.protobuf.Timestamp
 }
 var file_fleet_rollout_v1_rollout_proto_depIdxs = []int32{
 	0,  // 0: arimms.fleet.rollout.v1.Assignment.managed_by:type_name -> arimms.fleet.rollout.v1.ManagedBy
 	1,  // 1: arimms.fleet.rollout.v1.Assignment.state:type_name -> arimms.fleet.rollout.v1.AssignmentState
-	11, // 2: arimms.fleet.rollout.v1.Assignment.updated_at:type_name -> google.protobuf.Timestamp
-	11, // 3: arimms.fleet.rollout.v1.Assignment.effective_at:type_name -> google.protobuf.Timestamp
-	2,  // 4: arimms.fleet.rollout.v1.AssignAgentResponse.assignment:type_name -> arimms.fleet.rollout.v1.Assignment
-	2,  // 5: arimms.fleet.rollout.v1.GetAssignmentResponse.assignment:type_name -> arimms.fleet.rollout.v1.Assignment
-	2,  // 6: arimms.fleet.rollout.v1.RollbackAgentResponse.assignment:type_name -> arimms.fleet.rollout.v1.Assignment
-	2,  // 7: arimms.fleet.rollout.v1.ReleaseManualOwnershipResponse.assignment:type_name -> arimms.fleet.rollout.v1.Assignment
-	3,  // 8: arimms.fleet.rollout.v1.RolloutService.AssignAgent:input_type -> arimms.fleet.rollout.v1.AssignAgentRequest
-	5,  // 9: arimms.fleet.rollout.v1.RolloutService.GetAssignment:input_type -> arimms.fleet.rollout.v1.GetAssignmentRequest
-	7,  // 10: arimms.fleet.rollout.v1.RolloutService.RollbackAgent:input_type -> arimms.fleet.rollout.v1.RollbackAgentRequest
-	9,  // 11: arimms.fleet.rollout.v1.RolloutService.ReleaseManualOwnership:input_type -> arimms.fleet.rollout.v1.ReleaseManualOwnershipRequest
-	4,  // 12: arimms.fleet.rollout.v1.RolloutService.AssignAgent:output_type -> arimms.fleet.rollout.v1.AssignAgentResponse
-	6,  // 13: arimms.fleet.rollout.v1.RolloutService.GetAssignment:output_type -> arimms.fleet.rollout.v1.GetAssignmentResponse
-	8,  // 14: arimms.fleet.rollout.v1.RolloutService.RollbackAgent:output_type -> arimms.fleet.rollout.v1.RollbackAgentResponse
-	10, // 15: arimms.fleet.rollout.v1.RolloutService.ReleaseManualOwnership:output_type -> arimms.fleet.rollout.v1.ReleaseManualOwnershipResponse
-	12, // [12:16] is the sub-list for method output_type
-	8,  // [8:12] is the sub-list for method input_type
-	8,  // [8:8] is the sub-list for extension type_name
-	8,  // [8:8] is the sub-list for extension extendee
-	0,  // [0:8] is the sub-list for field type_name
+	25, // 2: arimms.fleet.rollout.v1.Assignment.updated_at:type_name -> google.protobuf.Timestamp
+	25, // 3: arimms.fleet.rollout.v1.Assignment.effective_at:type_name -> google.protobuf.Timestamp
+	4,  // 4: arimms.fleet.rollout.v1.AssignAgentResponse.assignment:type_name -> arimms.fleet.rollout.v1.Assignment
+	4,  // 5: arimms.fleet.rollout.v1.GetAssignmentResponse.assignment:type_name -> arimms.fleet.rollout.v1.Assignment
+	4,  // 6: arimms.fleet.rollout.v1.RollbackAgentResponse.assignment:type_name -> arimms.fleet.rollout.v1.Assignment
+	4,  // 7: arimms.fleet.rollout.v1.ReleaseManualOwnershipResponse.assignment:type_name -> arimms.fleet.rollout.v1.Assignment
+	0,  // 8: arimms.fleet.rollout.v1.DeploymentTarget.managed_by:type_name -> arimms.fleet.rollout.v1.ManagedBy
+	3,  // 9: arimms.fleet.rollout.v1.DeploymentTarget.state:type_name -> arimms.fleet.rollout.v1.DeploymentTargetState
+	25, // 10: arimms.fleet.rollout.v1.DeploymentTarget.updated_at:type_name -> google.protobuf.Timestamp
+	2,  // 11: arimms.fleet.rollout.v1.Deployment.status:type_name -> arimms.fleet.rollout.v1.DeploymentStatus
+	13, // 12: arimms.fleet.rollout.v1.Deployment.summary:type_name -> arimms.fleet.rollout.v1.DeploymentSummary
+	14, // 13: arimms.fleet.rollout.v1.Deployment.targets:type_name -> arimms.fleet.rollout.v1.DeploymentTarget
+	25, // 14: arimms.fleet.rollout.v1.Deployment.created_at:type_name -> google.protobuf.Timestamp
+	25, // 15: arimms.fleet.rollout.v1.Deployment.updated_at:type_name -> google.protobuf.Timestamp
+	2,  // 16: arimms.fleet.rollout.v1.DeploymentSummaryItem.status:type_name -> arimms.fleet.rollout.v1.DeploymentStatus
+	13, // 17: arimms.fleet.rollout.v1.DeploymentSummaryItem.summary:type_name -> arimms.fleet.rollout.v1.DeploymentSummary
+	25, // 18: arimms.fleet.rollout.v1.DeploymentSummaryItem.created_at:type_name -> google.protobuf.Timestamp
+	25, // 19: arimms.fleet.rollout.v1.DeploymentSummaryItem.updated_at:type_name -> google.protobuf.Timestamp
+	25, // 20: arimms.fleet.rollout.v1.CreateDeploymentRequest.scheduled_at:type_name -> google.protobuf.Timestamp
+	15, // 21: arimms.fleet.rollout.v1.CreateDeploymentResponse.deployment:type_name -> arimms.fleet.rollout.v1.Deployment
+	2,  // 22: arimms.fleet.rollout.v1.ListDeploymentsRequest.status:type_name -> arimms.fleet.rollout.v1.DeploymentStatus
+	16, // 23: arimms.fleet.rollout.v1.ListDeploymentsResponse.items:type_name -> arimms.fleet.rollout.v1.DeploymentSummaryItem
+	15, // 24: arimms.fleet.rollout.v1.GetDeploymentResponse.deployment:type_name -> arimms.fleet.rollout.v1.Deployment
+	3,  // 25: arimms.fleet.rollout.v1.RollbackDeploymentTargetResponse.target_state:type_name -> arimms.fleet.rollout.v1.DeploymentTargetState
+	4,  // 26: arimms.fleet.rollout.v1.RollbackDeploymentTargetResponse.assignment:type_name -> arimms.fleet.rollout.v1.Assignment
+	5,  // 27: arimms.fleet.rollout.v1.RolloutService.AssignAgent:input_type -> arimms.fleet.rollout.v1.AssignAgentRequest
+	7,  // 28: arimms.fleet.rollout.v1.RolloutService.GetAssignment:input_type -> arimms.fleet.rollout.v1.GetAssignmentRequest
+	9,  // 29: arimms.fleet.rollout.v1.RolloutService.RollbackAgent:input_type -> arimms.fleet.rollout.v1.RollbackAgentRequest
+	11, // 30: arimms.fleet.rollout.v1.RolloutService.ReleaseManualOwnership:input_type -> arimms.fleet.rollout.v1.ReleaseManualOwnershipRequest
+	17, // 31: arimms.fleet.rollout.v1.RolloutService.CreateDeployment:input_type -> arimms.fleet.rollout.v1.CreateDeploymentRequest
+	19, // 32: arimms.fleet.rollout.v1.RolloutService.ListDeployments:input_type -> arimms.fleet.rollout.v1.ListDeploymentsRequest
+	21, // 33: arimms.fleet.rollout.v1.RolloutService.GetDeployment:input_type -> arimms.fleet.rollout.v1.GetDeploymentRequest
+	23, // 34: arimms.fleet.rollout.v1.RolloutService.RollbackDeploymentTarget:input_type -> arimms.fleet.rollout.v1.RollbackDeploymentTargetRequest
+	6,  // 35: arimms.fleet.rollout.v1.RolloutService.AssignAgent:output_type -> arimms.fleet.rollout.v1.AssignAgentResponse
+	8,  // 36: arimms.fleet.rollout.v1.RolloutService.GetAssignment:output_type -> arimms.fleet.rollout.v1.GetAssignmentResponse
+	10, // 37: arimms.fleet.rollout.v1.RolloutService.RollbackAgent:output_type -> arimms.fleet.rollout.v1.RollbackAgentResponse
+	12, // 38: arimms.fleet.rollout.v1.RolloutService.ReleaseManualOwnership:output_type -> arimms.fleet.rollout.v1.ReleaseManualOwnershipResponse
+	18, // 39: arimms.fleet.rollout.v1.RolloutService.CreateDeployment:output_type -> arimms.fleet.rollout.v1.CreateDeploymentResponse
+	20, // 40: arimms.fleet.rollout.v1.RolloutService.ListDeployments:output_type -> arimms.fleet.rollout.v1.ListDeploymentsResponse
+	22, // 41: arimms.fleet.rollout.v1.RolloutService.GetDeployment:output_type -> arimms.fleet.rollout.v1.GetDeploymentResponse
+	24, // 42: arimms.fleet.rollout.v1.RolloutService.RollbackDeploymentTarget:output_type -> arimms.fleet.rollout.v1.RollbackDeploymentTargetResponse
+	35, // [35:43] is the sub-list for method output_type
+	27, // [27:35] is the sub-list for method input_type
+	27, // [27:27] is the sub-list for extension type_name
+	27, // [27:27] is the sub-list for extension extendee
+	0,  // [0:27] is the sub-list for field type_name
 }
 
 func init() { file_fleet_rollout_v1_rollout_proto_init() }
@@ -816,8 +1964,8 @@ func file_fleet_rollout_v1_rollout_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_fleet_rollout_v1_rollout_proto_rawDesc), len(file_fleet_rollout_v1_rollout_proto_rawDesc)),
-			NumEnums:      2,
-			NumMessages:   9,
+			NumEnums:      4,
+			NumMessages:   21,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"net"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -70,24 +72,140 @@ func (d stubDelivery) PushRemoteConfig(context.Context, string, string, []byte, 
 	return nil
 }
 
+type memDepStore struct {
+	mu     sync.Mutex
+	byID   map[string]domain.Deployment
+	byIdem map[string]string
+}
+
+func newMemDepStore() *memDepStore {
+	return &memDepStore{byID: map[string]domain.Deployment{}, byIdem: map[string]string{}}
+}
+
+func (s *memDepStore) CreateOrGetByIdempotencyKey(_ context.Context, dep domain.Deployment) (domain.Deployment, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if id, ok := s.byIdem[dep.IdempotencyKey]; ok {
+		existing := s.byID[id]
+		if existing.RequestHash != dep.RequestHash {
+			return domain.Deployment{}, false, domain.ErrIdempotencyConflict
+		}
+		return existing.Clone(), true, nil
+	}
+	s.byID[dep.DeploymentID] = dep.Clone()
+	s.byIdem[dep.IdempotencyKey] = dep.DeploymentID
+	return dep.Clone(), false, nil
+}
+
+func (s *memDepStore) GetByID(_ context.Context, deploymentID string) (domain.Deployment, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	dep, ok := s.byID[deploymentID]
+	if !ok {
+		return domain.Deployment{}, domain.ErrDeploymentNotFound
+	}
+	return dep.Clone(), nil
+}
+
+func (s *memDepStore) List(_ context.Context, query port.DeploymentListQuery) (port.DeploymentPage, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var items []domain.Deployment
+	for _, d := range s.byID {
+		if query.Status != "" && d.Status != query.Status {
+			continue
+		}
+		items = append(items, d.Clone())
+	}
+	slices.SortFunc(items, func(a, b domain.Deployment) int {
+		return strings.Compare(b.DeploymentID, a.DeploymentID)
+	})
+	return port.DeploymentPage{Items: items}, nil
+}
+
+func (s *memDepStore) UpdateTarget(_ context.Context, deploymentID, agentID string, update port.DeploymentTargetUpdate) (domain.Deployment, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	dep, ok := s.byID[deploymentID]
+	if !ok {
+		return domain.Deployment{}, false, domain.ErrDeploymentNotFound
+	}
+	for i := range dep.Targets {
+		if dep.Targets[i].AgentID == agentID {
+			if update.OnlyIfCurrentState != "" && dep.Targets[i].State != update.OnlyIfCurrentState {
+				return dep.Clone(), false, nil
+			}
+			dep.Targets[i].State = update.State
+			if update.ManagedBy != "" {
+				dep.Targets[i].ManagedBy = update.ManagedBy
+			}
+			dep.Targets[i].SkipReason = update.SkipReason
+			if update.PreviousRevisionID != "" {
+				dep.Targets[i].PreviousRevisionID = update.PreviousRevisionID
+			}
+			dep.Targets[i].LastError = update.LastError
+			dep.Targets[i].UpdatedAt = update.UpdatedAt
+			dep.Summary, dep.Status = domain.ComputeDeploymentSummary(dep.Targets)
+			s.byID[deploymentID] = dep
+			return dep.Clone(), true, nil
+		}
+	}
+	return domain.Deployment{}, false, domain.ErrDeploymentTargetNotFound
+}
+
+func (s *memDepStore) FindPendingOfflineByAgentID(_ context.Context, agentID string) ([]domain.Deployment, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []domain.Deployment
+	for _, d := range s.byID {
+		for _, tgt := range d.Targets {
+			if tgt.AgentID == agentID && tgt.State == domain.TargetStatePendingOffline {
+				out = append(out, d.Clone())
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
 func dialRolloutBufConn(t *testing.T, compat port.CompatibilityCheck) (fleetrolloutv1.RolloutServiceClient, port.ReconcilerDispatcher) {
 	t.Helper()
 	h1 := strings.Repeat("1", 64)
 	h2 := strings.Repeat("2", 64)
 	store := &memStore{byAgent: map[string]domain.Assignment{}}
+	depStore := newMemDepStore()
+	revs := memRevReader{items: map[string]port.RevisionSnapshot{
+		grpcRev1ID: {RevisionID: grpcRev1ID, SHA256: h1, RawYAML: "receivers:\n  otlp:\n"},
+		grpcRev2ID: {RevisionID: grpcRev2ID, SHA256: h2, RawYAML: "receivers:\n  nop:\n"},
+	}}
 	uc := usecase.AgentReconcilerUseCase{
-		Revisions: memRevReader{items: map[string]port.RevisionSnapshot{
-			grpcRev1ID: {RevisionID: grpcRev1ID, SHA256: h1, RawYAML: "receivers:\n  otlp:\n"},
-			grpcRev2ID: {RevisionID: grpcRev2ID, SHA256: h2, RawYAML: "receivers:\n  nop:\n"},
-		}},
-		Delivery: stubDelivery{compat: compat},
-		Store:    store,
+		Revisions:   revs,
+		Delivery:    stubDelivery{compat: compat},
+		Store:       store,
+		Deployments: depStore,
 	}
 	dispatcher, err := restateclient.NewDirectDispatcher(uc)
 	if err != nil {
 		t.Fatalf("NewDirectDispatcher failed: %v", err)
 	}
-	handler, err := NewHandler(Dependencies{Dispatcher: dispatcher})
+	directRunner, err := restateclient.NewDirectDeploymentDispatcher(dispatcher, depStore)
+	if err != nil {
+		t.Fatalf("NewDirectDeploymentDispatcher failed: %v", err)
+	}
+	t.Cleanup(func() {
+		stopCtx, stopCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer stopCancel()
+		_ = directRunner.Stop(stopCtx)
+	})
+	handler, err := NewHandler(Dependencies{
+		Dispatcher: dispatcher,
+		Deployments: usecase.DeploymentUseCase{
+			Revisions:   revs,
+			Deployments: depStore,
+			Reconciler:  dispatcher,
+			Runner:      directRunner,
+		},
+	})
 	if err != nil {
 		t.Fatalf("NewHandler failed: %v", err)
 	}
@@ -205,5 +323,85 @@ func TestRolloutServiceNonLinuxBranchErrorInfo(t *testing.T) {
 	}
 	if !errors.Is(brancherr.NewDeferred("X", "BRANCH[G02-P05-ConfigFragmentComposition]", "x"), brancherr.ErrBranchDeferred) {
 		t.Fatal("expected deferred branch check")
+	}
+}
+
+func TestRolloutServiceDeploymentsAndRollbackTargetE2E(t *testing.T) {
+	client, dispatcher := dialRolloutBufConn(t, port.CompatibilityCheck{
+		EnrollmentID: "enroll-1",
+		Live:         true,
+		OS:           "linux",
+		Compatible:   true,
+	})
+	ctx := metadata.NewOutgoingContext(context.Background(), metadata.Pairs(metadataActorIDKey, "deploy-operator"))
+
+	// Seed v1 effective on grpcAgentID so previous_revision_id is recorded when deployment applies v2.
+	if _, err := client.AssignAgent(ctx, &fleetrolloutv1.AssignAgentRequest{
+		AgentId:    grpcAgentID,
+		RevisionId: grpcRev1ID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h1 := strings.Repeat("1", 64)
+	_ = dispatcher.NotifyStatus(ctx, port.StatusNotification{
+		AgentID: grpcAgentID,
+		Report:  domain.StatusReport{EnrollmentID: "enroll-1", HasRemoteConfigStatus: true, ReportedHashHex: h1, Status: "APPLIED", EffectiveConfigPresent: true, EffectiveConfigHashHex: h1, CurrentHealthy: true, ReportedAt: time.Now().UTC()},
+	})
+	if _, err := client.ReleaseManualOwnership(ctx, &fleetrolloutv1.ReleaseManualOwnershipRequest{AgentId: grpcAgentID}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Deferred branch checks on CreateDeployment.
+	_, err := client.CreateDeployment(ctx, &fleetrolloutv1.CreateDeploymentRequest{
+		RevisionId:     grpcRev2ID,
+		TargetAgentIds: []string{grpcAgentID},
+		IdempotencyKey: "idem-canary-000001",
+		CanaryPercent:  25,
+	})
+	if status.Code(err) != codes.Unimplemented {
+		t.Fatalf("expected Unimplemented for canary rollout, got %v", err)
+	}
+
+	// CreateDeployment -> wait for fan-out -> verify GetDeployment + ListDeployments -> RollbackDeploymentTarget.
+	depResp, err := client.CreateDeployment(ctx, &fleetrolloutv1.CreateDeploymentRequest{
+		RevisionId:     grpcRev2ID,
+		TargetAgentIds: []string{grpcAgentID},
+		IdempotencyKey: "dep-e2e-key-000001",
+	})
+	if err != nil || depResp.GetDeduplicated() {
+		t.Fatalf("CreateDeployment failed: %+v err=%v", depResp, err)
+	}
+	depID := depResp.GetDeployment().GetDeploymentId()
+
+	// Different payload on same IdempotencyKey -> AlreadyExists.
+	if _, err := client.CreateDeployment(ctx, &fleetrolloutv1.CreateDeploymentRequest{
+		RevisionId:     grpcRev1ID,
+		TargetAgentIds: []string{grpcAgentID},
+		IdempotencyKey: "dep-e2e-key-000001",
+	}); status.Code(err) != codes.AlreadyExists {
+		t.Fatalf("expected AlreadyExists on idempotency conflict, got %v", err)
+	}
+
+	// Wait for async DirectDeploymentDispatcher to transition target to IN_PROGRESS, then converge via NotifyStatus.
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		got, err := client.GetDeployment(ctx, &fleetrolloutv1.GetDeploymentRequest{DeploymentId: depID})
+		if err == nil && got.GetDeployment().GetSummary().GetInProgress() == 1 && got.GetDeployment().GetTargets()[0].GetManagedBy() == fleetrolloutv1.ManagedBy_MANAGED_BY_DEPLOYMENT {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	listResp, err := client.ListDeployments(ctx, &fleetrolloutv1.ListDeploymentsRequest{Limit: 10})
+	if err != nil || len(listResp.GetItems()) != 1 {
+		t.Fatalf("ListDeployments unexpected: %+v err=%v", listResp, err)
+	}
+
+	rbResp, err := client.RollbackDeploymentTarget(ctx, &fleetrolloutv1.RollbackDeploymentTargetRequest{
+		DeploymentId:   depID,
+		AgentId:        grpcAgentID,
+		IdempotencyKey: "rb-target-key-0001",
+	})
+	if err != nil || rbResp.GetAssignment().GetDesiredRevisionId() != grpcRev1ID {
+		t.Fatalf("RollbackDeploymentTarget failed: %+v err=%v", rbResp, err)
 	}
 }

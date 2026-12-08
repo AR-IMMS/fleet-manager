@@ -15,13 +15,14 @@ import (
 
 const (
 	assignmentsCollectionName = "fleet_assignments"
+	deploymentsCollectionName = "fleet_deployments"
 
 	uuidPattern   = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
 	sha256Pattern = "^[0-9a-f]{64}$"
 )
 
-// InitializeSchema creates fleet_assignments with strict JSON schema
-// validation and required authority/state indexes idempotently.
+// InitializeSchema creates fleet_assignments and fleet_deployments with strict JSON schema
+// validation and required authority/state/idempotency indexes idempotently.
 func InitializeSchema(ctx context.Context, database *mongo.Database) error {
 	if ctx == nil {
 		return errors.New("rollout schema context is required")
@@ -29,28 +30,34 @@ func InitializeSchema(ctx context.Context, database *mongo.Database) error {
 	if database == nil {
 		return errors.New("rollout schema database is required")
 	}
-	validator := assignmentCollectionValidator()
+	if err := ensureCollection(ctx, database, assignmentsCollectionName, assignmentCollectionValidator(), assignmentIndexes()); err != nil {
+		return err
+	}
+	return ensureCollection(ctx, database, deploymentsCollectionName, deploymentCollectionValidator(), deploymentIndexes())
+}
+
+func ensureCollection(ctx context.Context, database *mongo.Database, name string, validator bson.M, indexes []mongo.IndexModel) error {
 	opts := options.CreateCollection().
 		SetValidator(validator).
 		SetValidationLevel("strict").
 		SetValidationAction("error")
 
-	if err := database.CreateCollection(ctx, assignmentsCollectionName, opts); err != nil {
+	if err := database.CreateCollection(ctx, name, opts); err != nil {
 		var cmdErr mongo.CommandError
 		if !errors.As(err, &cmdErr) || cmdErr.Code != 48 {
-			if inspectErr := verifyCollectionValidator(ctx, database, assignmentsCollectionName, validator); inspectErr == nil {
+			if inspectErr := verifyCollectionValidator(ctx, database, name, validator); inspectErr == nil {
 				goto ensureIndexes
 			}
-			return fmt.Errorf("initialize collection %q: %w", assignmentsCollectionName, err)
+			return fmt.Errorf("initialize collection %q: %w", name, err)
 		}
-		if err := verifyCollectionValidator(ctx, database, assignmentsCollectionName, validator); err != nil {
+		if err := verifyCollectionValidator(ctx, database, name, validator); err != nil {
 			return err
 		}
 	}
 
 ensureIndexes:
-	if _, err := database.Collection(assignmentsCollectionName).Indexes().CreateMany(ctx, assignmentIndexes()); err != nil {
-		return fmt.Errorf("reconcile rollout assignment indexes: %w", err)
+	if _, err := database.Collection(name).Indexes().CreateMany(ctx, indexes); err != nil {
+		return fmt.Errorf("reconcile rollout %q indexes: %w", name, err)
 	}
 	return nil
 }
@@ -90,6 +97,78 @@ func assignmentIndexes() []mongo.IndexModel {
 		{
 			Keys:    bson.D{{Key: "state", Value: 1}, {Key: "updated_at", Value: -1}},
 			Options: options.Index().SetName("ix_assignments_state_updated"),
+		},
+	}
+}
+
+func deploymentCollectionValidator() bson.M {
+	summarySchema := bson.M{
+		"bsonType":             "object",
+		"required":             bson.A{"total", "pending_offline", "in_progress", "effective", "failed", "skipped"},
+		"additionalProperties": false,
+		"properties": bson.M{
+			"total":           bson.M{"bsonType": "int", "minimum": int32(1)},
+			"pending_offline": bson.M{"bsonType": "int", "minimum": int32(0)},
+			"in_progress":     bson.M{"bsonType": "int", "minimum": int32(0)},
+			"effective":       bson.M{"bsonType": "int", "minimum": int32(0)},
+			"failed":          bson.M{"bsonType": "int", "minimum": int32(0)},
+			"skipped":         bson.M{"bsonType": "int", "minimum": int32(0)},
+		},
+	}
+	targetSchema := bson.M{
+		"bsonType":             "object",
+		"required":             bson.A{"agent_id", "state", "updated_at"},
+		"additionalProperties": false,
+		"properties": bson.M{
+			"agent_id":             bson.M{"bsonType": "string", "pattern": uuidPattern},
+			"managed_by":           bson.M{"bsonType": "string", "enum": bson.A{"MANUAL", "DEPLOYMENT", "POLICY"}},
+			"state":                bson.M{"bsonType": "string", "enum": bson.A{"PENDING_OFFLINE", "IN_PROGRESS", "EFFECTIVE", "FAILED", "SKIPPED"}},
+			"skip_reason":          bson.M{"bsonType": "string"},
+			"previous_revision_id": bson.M{"bsonType": "string", "pattern": uuidPattern},
+			"last_error":           bson.M{"bsonType": "string", "maxLength": int32(512)},
+			"updated_at":           bson.M{"bsonType": "date"},
+		},
+	}
+	return bson.M{
+		"$jsonSchema": bson.M{
+			"bsonType":             "object",
+			"required":             bson.A{"_id", "idempotency_key", "request_hash", "revision_id", "revision_hash", "force_override", "status", "targets", "summary", "created_by", "created_at", "updated_at"},
+			"additionalProperties": false,
+			"properties": bson.M{
+				"_id":             bson.M{"bsonType": "string", "pattern": uuidPattern},
+				"idempotency_key": bson.M{"bsonType": "string", "minLength": int32(1), "maxLength": int32(128)},
+				"request_hash":    bson.M{"bsonType": "string", "pattern": sha256Pattern},
+				"revision_id":     bson.M{"bsonType": "string", "pattern": uuidPattern},
+				"revision_hash":   bson.M{"bsonType": "string", "pattern": sha256Pattern},
+				"force_override":  bson.M{"bsonType": "bool"},
+				"status":          bson.M{"bsonType": "string", "enum": bson.A{"IN_PROGRESS", "COMPLETED", "COMPLETED_WITH_FAILURES"}},
+				"targets":         bson.M{"bsonType": "array", "minItems": int32(1), "items": targetSchema},
+				"summary":         summarySchema,
+				"created_by":      bson.M{"bsonType": "string", "minLength": int32(1)},
+				"created_at":      bson.M{"bsonType": "date"},
+				"updated_at":      bson.M{"bsonType": "date"},
+			},
+		},
+	}
+}
+
+func deploymentIndexes() []mongo.IndexModel {
+	return []mongo.IndexModel{
+		{
+			Keys:    bson.D{{Key: "idempotency_key", Value: 1}},
+			Options: options.Index().SetName("ux_deployments_idempotency_key").SetUnique(true),
+		},
+		{
+			Keys:    bson.D{{Key: "created_at", Value: -1}, {Key: "_id", Value: -1}},
+			Options: options.Index().SetName("ix_deployments_created_at"),
+		},
+		{
+			Keys:    bson.D{{Key: "status", Value: 1}, {Key: "created_at", Value: -1}, {Key: "_id", Value: -1}},
+			Options: options.Index().SetName("ix_deployments_status_created"),
+		},
+		{
+			Keys:    bson.D{{Key: "targets.agent_id", Value: 1}, {Key: "targets.state", Value: 1}},
+			Options: options.Index().SetName("ix_deployments_target_agent_state"),
 		},
 	}
 }

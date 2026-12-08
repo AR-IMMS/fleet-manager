@@ -1,11 +1,14 @@
 package session
 
 import (
-	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
+	"context"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port"
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 )
 
 func principal(t *testing.T, enrollment string) domain.Principal {
@@ -87,5 +90,65 @@ func TestConcurrentReplacementAndLateClose(t *testing.T) {
 	r.Close(a, now)
 	if r.Accept(a, now) || !r.Accept(b, now) || closes.Load() != 1 || r.Get(p.AgentID(), "e1", now, time.Minute).Status != Online {
 		t.Fatal("concurrent replacement did not fence old owner")
+	}
+}
+
+type spyConnectedObserver struct {
+	mu     sync.Mutex
+	events []port.AgentConnectedEvent
+}
+
+func (s *spyConnectedObserver) OnAgentConnected(_ context.Context, ev port.AgentConnectedEvent) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.events = append(s.events, ev)
+}
+
+func TestAgentConnectedObserverFiresOnAcceptAndComponentsComplete(t *testing.T) {
+	r := NewRegistry()
+	spy := &spyConnectedObserver{}
+	r.SetAgentConnectedObserver(spy)
+
+	p := principal(t, "e1")
+	now := time.Now().UTC()
+	l := r.Open(p, func() {})
+	if !r.Accept(l, now) || !r.Accept(l, now.Add(time.Second)) {
+		t.Fatal("expected accept to succeed")
+	}
+	if len(spy.events) != 1 || spy.events[0].ComponentsComplete {
+		t.Fatalf("expected 1 connect event with ComponentsComplete=false, got %+v", spy.events)
+	}
+
+	// Message 1 without complete components does not re-notify.
+	res1 := r.ObserveReportContext(context.Background(), l, Report{
+		Sequence:     1,
+		Capabilities: ReportsAvailableComponents,
+		Components:   &domain.ComponentInventory{Hash: "h1", Complete: false},
+	}, now.Add(2*time.Second))
+	if !res1.Accepted || len(spy.events) != 1 {
+		t.Fatalf("unexpected res1=%+v events=%+v", res1, spy.events)
+	}
+
+	// Message 2 with complete components fires ComponentsComplete=true once.
+	res2 := r.ObserveReportContext(context.Background(), l, Report{
+		Sequence:     2,
+		Capabilities: ReportsAvailableComponents,
+		Components: &domain.ComponentInventory{
+			Hash:     "h1",
+			Complete: true,
+			Items:    []domain.ComponentRef{{Kind: "receiver", Type: "nop"}},
+		},
+	}, now.Add(3*time.Second))
+	if !res2.Accepted || len(spy.events) != 2 || !spy.events[1].ComponentsComplete {
+		t.Fatalf("expected second connect event with ComponentsComplete=true, got %+v", spy.events)
+	}
+
+	// Duplicate/subsequent report does not emit another event on same lease.
+	_ = r.ObserveReportContext(context.Background(), l, Report{
+		Sequence:     3,
+		Capabilities: ReportsAvailableComponents,
+	}, now.Add(4*time.Second))
+	if len(spy.events) != 2 {
+		t.Fatalf("expected no extra connect events, got %d", len(spy.events))
 	}
 }

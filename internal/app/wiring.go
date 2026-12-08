@@ -22,6 +22,7 @@ import (
 	rolloutusecase "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/application/usecase"
 	rolloutgrpc "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/delivery/grpc"
 	rolloutrestate "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/delivery/restate"
+	rolloutdomain "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/domain"
 	rolloutadapters "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/infrastructure/adapters"
 	rolloutmongo "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/infrastructure/mongodb"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/infrastructure/restateclient"
@@ -206,30 +207,59 @@ func wireRuntime(
 		if rolloutStoreErr != nil {
 			return runtime, fmt.Errorf("initialize rollout store: %w", rolloutStoreErr)
 		}
+		deploymentStore, depStoreErr := rolloutmongo.NewMongoDeploymentStore(db.Handle())
+		if depStoreErr != nil {
+			return runtime, fmt.Errorf("initialize deployment store: %w", depStoreErr)
+		}
+		revisionReader := rolloutadapters.ConfigurationRevisionReader{Store: configStore}
 		reconcilerUC := rolloutusecase.AgentReconcilerUseCase{
-			Revisions: rolloutadapters.ConfigurationRevisionReader{Store: configStore},
-			Delivery:  rolloutadapters.IdentityAgentDelivery{Registry: registry},
-			Store:     rolloutStore,
+			Revisions:   revisionReader,
+			Delivery:    rolloutadapters.IdentityAgentDelivery{Registry: registry},
+			Store:       rolloutStore,
+			Deployments: deploymentStore,
 		}
 		var rolloutDispatcher rolloutport.ReconcilerDispatcher
+		var deploymentDispatcher rolloutport.DeploymentDispatcher
 		if cfg.Restate.Enabled && cfg.Restate.IngressURL != "" {
 			rolloutDispatcher, err = restateclient.NewRestateDispatcher(cfg.Restate.IngressURL, cfg.Restate.IngressAuthKey, reconcilerUC)
 			if err != nil {
 				return runtime, fmt.Errorf("initialize rollout Restate dispatcher: %w", err)
+			}
+			deploymentDispatcher, err = restateclient.NewRestateDeploymentDispatcher(cfg.Restate.IngressURL, cfg.Restate.IngressAuthKey)
+			if err != nil {
+				return runtime, fmt.Errorf("initialize deployment Restate dispatcher: %w", err)
 			}
 		} else {
 			rolloutDispatcher, err = restateclient.NewDirectDispatcher(reconcilerUC)
 			if err != nil {
 				return runtime, fmt.Errorf("initialize rollout direct dispatcher: %w", err)
 			}
+			directDepDispatcher, depDispErr := restateclient.NewDirectDeploymentDispatcher(rolloutDispatcher, deploymentStore)
+			if depDispErr != nil {
+				return runtime, fmt.Errorf("initialize deployment direct dispatcher: %w", depDispErr)
+			}
+			deploymentDispatcher = directDepDispatcher
+			resources.add("deployment dispatcher", directDepDispatcher.Stop)
+		}
+		deploymentUC := rolloutusecase.DeploymentUseCase{
+			Revisions:      revisionReader,
+			Deployments:    deploymentStore,
+			Reconciler:     rolloutDispatcher,
+			Runner:         deploymentDispatcher,
+			MaxConcurrency: rolloutdomain.DefaultBulkFanOutConcurrency,
 		}
 		if callbacks != nil {
 			observer := newQueuedRemoteConfigObserver(rolloutDispatcher, logger)
 			registry.SetRemoteConfigObserver(observer)
 			resources.add("remote config observer", observer.Stop)
+
+			connObserver := newQueuedAgentConnectedObserver(rolloutDispatcher, logger)
+			registry.SetAgentConnectedObserver(connObserver)
+			resources.add("agent connected observer", connObserver.Stop)
 		}
 		rolloutGRPCHandler, rolloutGRPCErr := rolloutgrpc.NewHandler(rolloutgrpc.Dependencies{
-			Dispatcher: rolloutDispatcher,
+			Dispatcher:  rolloutDispatcher,
+			Deployments: deploymentUC,
 		})
 		if rolloutGRPCErr != nil {
 			return runtime, fmt.Errorf("initialize rollout gRPC adapter: %w", rolloutGRPCErr)
@@ -283,7 +313,11 @@ func wireRuntime(
 			if err != nil {
 				return runtime, err
 			}
-			runtime.restate, err = orchestration.NewHost(cfg.Restate, logger, handler.Definition(), reconcilerObject.Definition())
+			deploymentWorkflow, err := rolloutrestate.NewBulkDeploymentWorkflow(deploymentUC)
+			if err != nil {
+				return runtime, err
+			}
+			runtime.restate, err = orchestration.NewHost(cfg.Restate, logger, handler.Definition(), reconcilerObject.Definition(), deploymentWorkflow.Definition())
 			if err != nil {
 				return runtime, err
 			}

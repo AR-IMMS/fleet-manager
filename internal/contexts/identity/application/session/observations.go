@@ -50,16 +50,19 @@ type ObserveResult struct {
 
 // ObserveReportContext extends the existing session fence with component negotiation.
 func (r *Registry) ObserveReportContext(ctx context.Context, l *Lease, report Report, now time.Time) ObserveResult {
-	result, observer, event := r.observeLocked(ctx, l, report, now)
+	result, observer, event, connObserver, connEvent := r.observeLocked(ctx, l, report, now)
 	if result.Accepted && observer != nil && event != nil {
 		observer.OnRemoteConfigReported(ctx, *event)
+	}
+	if result.Accepted && connObserver != nil && connEvent != nil {
+		connObserver.OnAgentConnected(ctx, *connEvent)
 	}
 	return result
 }
 
-func (r *Registry) observeLocked(ctx context.Context, l *Lease, report Report, now time.Time) (ObserveResult, port.RemoteConfigObserver, *port.RemoteConfigReport) {
+func (r *Registry) observeLocked(ctx context.Context, l *Lease, report Report, now time.Time) (ObserveResult, port.RemoteConfigObserver, *port.RemoteConfigReport, port.AgentConnectedObserver, *port.AgentConnectedEvent) {
 	if l == nil || ctx.Err() != nil {
-		return ObserveResult{}, nil, nil
+		return ObserveResult{}, nil, nil, nil, nil
 	}
 	agentLock := r.agentLock(l.principal.AgentID())
 	agentLock.Lock()
@@ -67,14 +70,15 @@ func (r *Registry) observeLocked(ctx context.Context, l *Lease, report Report, n
 	r.mu.Lock()
 	if _, ok := r.pending[l]; !ok || r.latest[l.principal.AgentID()] != l {
 		r.mu.Unlock()
-		return ObserveResult{}, nil, nil
+		return ObserveResult{}, nil, nil, nil, nil
 	}
 	previous := l.observation
 	observer := r.remoteObserver
+	connObserver := r.connectedObserver
 	r.mu.Unlock()
 	first := previous.ReceivedAt.IsZero()
 	if !first && report.Sequence <= previous.Sequence {
-		return ObserveResult{Accepted: true, RequestFullState: true, RequestAvailableComponents: needsComponents(previous)}, nil, nil
+		return ObserveResult{Accepted: true, RequestFullState: true, RequestAvailableComponents: needsComponents(previous)}, nil, nil, nil, nil
 	}
 	gap := !first && report.Sequence-previous.Sequence != 1
 	if gap {
@@ -121,7 +125,7 @@ func (r *Registry) observeLocked(ctx context.Context, l *Lease, report Report, n
 	previous.Sequence = report.Sequence
 	previous.ReceivedAt = now
 	if l.generation == ^uint64(0) {
-		return ObserveResult{}, nil, nil
+		return ObserveResult{}, nil, nil, nil, nil
 	}
 	nextGeneration := l.generation + 1
 	if r.store != nil {
@@ -129,7 +133,7 @@ func (r *Registry) observeLocked(ctx context.Context, l *Lease, report Report, n
 		var accepted bool
 		nextGeneration, accepted = r.enqueueObservation(key, nextGeneration, previous)
 		if !accepted {
-			return ObserveResult{}, nil, nil
+			return ObserveResult{}, nil, nil, nil, nil
 		}
 	}
 	l.observation = previous
@@ -158,7 +162,18 @@ func (r *Registry) observeLocked(ctx context.Context, l *Lease, report Report, n
 		}
 		event = &e
 	}
-	return ObserveResult{Accepted: true, RequestFullState: first || gap, RequestAvailableComponents: needsComponents(previous)}, observer, event
+	var connEvent *port.AgentConnectedEvent
+	if connObserver != nil && previous.Components.Complete && !l.componentsReadyNotified {
+		l.componentsReadyNotified = true
+		connEvent = &port.AgentConnectedEvent{
+			AgentID:            l.principal.AgentID(),
+			EnrollmentID:       l.principal.EnrollmentID(),
+			Sequence:           report.Sequence,
+			ComponentsComplete: true,
+			ConnectedAt:        now,
+		}
+	}
+	return ObserveResult{Accepted: true, RequestFullState: first || gap, RequestAvailableComponents: needsComponents(previous)}, observer, event, connObserver, connEvent
 }
 
 // GetObservation returns a value copy for the requested enrollment, including

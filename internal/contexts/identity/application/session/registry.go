@@ -46,14 +46,16 @@ type Snapshot struct {
 
 // Lease is an opaque, process-local connection identity. It cannot be reused.
 type Lease struct {
-	principal        domain.Principal
-	serial           uint64
-	generation       uint64
-	disconnect       func()
-	sendRemoteConfig RemoteConfigSendFunc
-	snapshot         Snapshot
-	observation      Observation
-	openedAt         time.Time
+	principal               domain.Principal
+	serial                  uint64
+	generation              uint64
+	disconnect              func()
+	sendRemoteConfig        RemoteConfigSendFunc
+	connectedNotified       bool
+	componentsReadyNotified bool
+	snapshot                Snapshot
+	observation             Observation
+	openedAt                time.Time
 }
 
 // Registry admits pending connections and selects one authenticated owner per Agent.
@@ -62,12 +64,13 @@ type Registry struct {
 	mu sync.Mutex
 	// Agent state operations use a fixed set of locks, so unrelated Agents do
 	// not wait on Mongo I/O and registry lifetime does not grow a lock per Agent.
-	agentLocks     [64]sync.Mutex
-	serial         uint64
-	store          port.ObservationStore
-	remoteObserver port.RemoteConfigObserver
-	pending        map[*Lease]struct{}
-	latest         map[domain.AgentID]*Lease
+	agentLocks        [64]sync.Mutex
+	serial            uint64
+	store             port.ObservationStore
+	remoteObserver    port.RemoteConfigObserver
+	connectedObserver port.AgentConnectedObserver
+	pending           map[*Lease]struct{}
+	latest            map[domain.AgentID]*Lease
 
 	persistenceMu      sync.Mutex
 	persistenceQueue   chan observationKey
@@ -162,11 +165,36 @@ func (r *Registry) Accept(l *Lease, now time.Time) bool {
 	l.snapshot.Status = Online
 	l.snapshot.LastSeenAt = now
 	r.latest[id] = l
+	var connObserver port.AgentConnectedObserver
+	var connEvent *port.AgentConnectedEvent
+	if !l.connectedNotified {
+		l.connectedNotified = true
+		if r.connectedObserver != nil {
+			connObserver = r.connectedObserver
+			connEvent = &port.AgentConnectedEvent{
+				AgentID:            id,
+				EnrollmentID:       l.principal.EnrollmentID(),
+				ComponentsComplete: l.observation.Components.Complete,
+				ConnectedAt:        now,
+			}
+		}
+	}
 	r.mu.Unlock()
 	for _, closeConn := range closes {
 		closeConn()
 	}
+	if connObserver != nil && connEvent != nil {
+		connObserver.OnAgentConnected(context.Background(), *connEvent)
+	}
 	return true
+}
+
+// SetAgentConnectedObserver registers an outbound observer invoked when an Agent
+// transitions online or finishes reporting AvailableComponents.
+func (r *Registry) SetAgentConnectedObserver(observer port.AgentConnectedObserver) {
+	r.mu.Lock()
+	r.connectedObserver = observer
+	r.mu.Unlock()
 }
 
 // SetRemoteConfigObserver registers an outbound observer for RemoteConfigStatus,

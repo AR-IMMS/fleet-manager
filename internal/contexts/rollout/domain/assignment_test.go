@@ -165,6 +165,16 @@ func TestManualOwnershipPrecedenceAndNonLinuxBranchError(t *testing.T) {
 	if _, err := PrepareAssign(&existing, testAgentUUID, testEnrollID, RevisionTarget{RevisionID: testRev2UUID, SHA256: testHash('2')}, ManagedByPolicy, "pol-1", "system", now); !errors.Is(err, ErrOwnedByManual) {
 		t.Fatalf("expected ErrOwnedByManual, got %v", err)
 	}
+	if _, err := PrepareAssignWithOverride(&existing, testAgentUUID, testEnrollID, RevisionTarget{RevisionID: testRev2UUID, SHA256: testHash('2')}, ManagedByDeployment, "dep-1", "system", false, now); !errors.Is(err, ErrOwnedByManual) {
+		t.Fatalf("expected DEPLOYMENT without forceOverride to fail ErrOwnedByManual, got %v", err)
+	}
+	overridden, err := PrepareAssignWithOverride(&existing, testAgentUUID, testEnrollID, RevisionTarget{RevisionID: testRev2UUID, SHA256: testHash('2')}, ManagedByDeployment, "dep-1", "system", true, now)
+	if err != nil {
+		t.Fatalf("expected DEPLOYMENT with forceOverride=true to succeed, got %v", err)
+	}
+	if overridden.ManagedBy != ManagedByDeployment || overridden.OwnerID != "dep-1" || overridden.PreviousRevisionID != testRev1UUID {
+		t.Fatalf("unexpected overridden assignment: %+v", overridden)
+	}
 	if changed, err := existing.ReleaseManual("admin-1", now); err != nil || !changed || existing.ManagedBy != ManagedByPolicy {
 		t.Fatalf("expected ReleaseManual to unlock, got changed=%v err=%v managedBy=%s", changed, err, existing.ManagedBy)
 	}

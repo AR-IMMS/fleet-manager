@@ -119,6 +119,18 @@ type StatusReport struct {
 	ReportedAt             time.Time
 }
 
+// CanOverrideManual enforces fixed ownership precedence:
+// MANUAL blocks POLICY always, and blocks DEPLOYMENT unless forceOverride is true.
+func CanOverrideManual(existing *Assignment, managedBy ManagedBy, forceOverride bool) error {
+	if existing == nil || existing.ManagedBy != ManagedByManual {
+		return nil
+	}
+	if managedBy == ManagedByPolicy || (managedBy == ManagedByDeployment && !forceOverride) {
+		return ErrOwnedByManual
+	}
+	return nil
+}
+
 // PrepareAssign builds or updates an Assignment in DESIRED state prior to OpAMP delivery.
 // PreviousRevisionID only advances when the prior desired revision had actually applied.
 func PrepareAssign(
@@ -127,6 +139,19 @@ func PrepareAssign(
 	rev RevisionTarget,
 	managedBy ManagedBy,
 	ownerID, actorID string,
+	now time.Time,
+) (Assignment, error) {
+	return PrepareAssignWithOverride(existing, agentID, enrollmentID, rev, managedBy, ownerID, actorID, false, now)
+}
+
+// PrepareAssignWithOverride behaves like PrepareAssign while honoring forceOverride for DEPLOYMENT.
+func PrepareAssignWithOverride(
+	existing *Assignment,
+	agentID, enrollmentID string,
+	rev RevisionTarget,
+	managedBy ManagedBy,
+	ownerID, actorID string,
+	forceOverride bool,
 	now time.Time,
 ) (Assignment, error) {
 	if !IsValidUUID(agentID) {
@@ -144,12 +169,12 @@ func PrepareAssign(
 	if managedBy != ManagedByManual && managedBy != ManagedByDeployment && managedBy != ManagedByPolicy {
 		return Assignment{}, fmt.Errorf("%w: invalid managed_by authority", ErrInvalidRequest)
 	}
+	if err := CanOverrideManual(existing, managedBy, forceOverride); err != nil {
+		return Assignment{}, err
+	}
 
 	var prevRevisionID string
 	if existing != nil {
-		if existing.ManagedBy == ManagedByManual && managedBy == ManagedByPolicy {
-			return Assignment{}, ErrOwnedByManual
-		}
 		prevRevisionID = existing.PreviousRevisionID
 		if existing.DesiredRevisionID != "" &&
 			existing.DesiredRevisionID != rev.RevisionID &&

@@ -61,6 +61,7 @@ func (o *AgentReconcilerObject) Definition() sdk.ServiceDefinition {
 	return sdk.NewObject(ObjectName).
 		Handler("Assign", sdk.NewObjectHandler(o.Assign)).
 		Handler("OnAgentStatus", sdk.NewObjectHandler(o.OnAgentStatus)).
+		Handler("OnAgentConnected", sdk.NewObjectHandler(o.OnAgentConnected)).
 		Handler("Rollback", sdk.NewObjectHandler(o.Rollback)).
 		Handler("ReleaseManual", sdk.NewObjectHandler(o.ReleaseManual)).
 		Handler("GetState", sdk.NewObjectSharedHandler(o.GetState))
@@ -115,6 +116,22 @@ func (o *AgentReconcilerObject) OnAgentStatus(ctx sdk.ObjectContext, n port.Stat
 		sdk.Set(ctx, stateKey, toStateSnapshot(res.Assignment))
 	}
 	return StatusAck{Updated: res.Updated, State: string(res.Assignment.State)}, nil
+}
+
+// OnAgentConnected resumes pending-offline Deployment targets when an Agent connects or finishes inventory.
+func (o *AgentReconcilerObject) OnAgentConnected(ctx sdk.ObjectContext, n port.AgentConnectedNotification) (StatusAck, error) {
+	n.AgentID = sdk.Key(ctx)
+	resumed, err := sdk.Run(ctx, func(runCtx sdk.RunContext) (bool, error) {
+		ok, ucErr := o.uc.OnAgentConnected(runCtx, n)
+		if ucErr != nil {
+			return false, mapError(ucErr)
+		}
+		return ok, nil
+	})
+	if err != nil {
+		return StatusAck{}, err
+	}
+	return StatusAck{Updated: resumed}, nil
 }
 
 // Rollback restores previous_revision_id or an explicit target revision.

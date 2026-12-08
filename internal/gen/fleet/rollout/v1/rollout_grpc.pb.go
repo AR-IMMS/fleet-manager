@@ -19,10 +19,14 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	RolloutService_AssignAgent_FullMethodName            = "/arimms.fleet.rollout.v1.RolloutService/AssignAgent"
-	RolloutService_GetAssignment_FullMethodName          = "/arimms.fleet.rollout.v1.RolloutService/GetAssignment"
-	RolloutService_RollbackAgent_FullMethodName          = "/arimms.fleet.rollout.v1.RolloutService/RollbackAgent"
-	RolloutService_ReleaseManualOwnership_FullMethodName = "/arimms.fleet.rollout.v1.RolloutService/ReleaseManualOwnership"
+	RolloutService_AssignAgent_FullMethodName              = "/arimms.fleet.rollout.v1.RolloutService/AssignAgent"
+	RolloutService_GetAssignment_FullMethodName            = "/arimms.fleet.rollout.v1.RolloutService/GetAssignment"
+	RolloutService_RollbackAgent_FullMethodName            = "/arimms.fleet.rollout.v1.RolloutService/RollbackAgent"
+	RolloutService_ReleaseManualOwnership_FullMethodName   = "/arimms.fleet.rollout.v1.RolloutService/ReleaseManualOwnership"
+	RolloutService_CreateDeployment_FullMethodName         = "/arimms.fleet.rollout.v1.RolloutService/CreateDeployment"
+	RolloutService_ListDeployments_FullMethodName          = "/arimms.fleet.rollout.v1.RolloutService/ListDeployments"
+	RolloutService_GetDeployment_FullMethodName            = "/arimms.fleet.rollout.v1.RolloutService/GetDeployment"
+	RolloutService_RollbackDeploymentTarget_FullMethodName = "/arimms.fleet.rollout.v1.RolloutService/RollbackDeploymentTarget"
 )
 
 // RolloutServiceClient is the client API for RolloutService service.
@@ -41,6 +45,14 @@ type RolloutServiceClient interface {
 	RollbackAgent(ctx context.Context, in *RollbackAgentRequest, opts ...grpc.CallOption) (*RollbackAgentResponse, error)
 	// Releases MANUAL ownership so policy-based reconciliation can resume in G07.
 	ReleaseManualOwnership(ctx context.Context, in *ReleaseManualOwnershipRequest, opts ...grpc.CallOption) (*ReleaseManualOwnershipResponse, error)
+	// Creates an immutable target snapshot deployment and fans out asynchronously via Restate.
+	CreateDeployment(ctx context.Context, in *CreateDeploymentRequest, opts ...grpc.CallOption) (*CreateDeploymentResponse, error)
+	// Lists bulk deployments in descending creation order with cursor pagination.
+	ListDeployments(ctx context.Context, in *ListDeploymentsRequest, opts ...grpc.CallOption) (*ListDeploymentsResponse, error)
+	// Reads a deployment summary and per-target status breakdown.
+	GetDeployment(ctx context.Context, in *GetDeploymentRequest, opts ...grpc.CallOption) (*GetDeploymentResponse, error)
+	// Rolls back a single deployment target to its prior revision if still owned by this deployment.
+	RollbackDeploymentTarget(ctx context.Context, in *RollbackDeploymentTargetRequest, opts ...grpc.CallOption) (*RollbackDeploymentTargetResponse, error)
 }
 
 type rolloutServiceClient struct {
@@ -91,6 +103,46 @@ func (c *rolloutServiceClient) ReleaseManualOwnership(ctx context.Context, in *R
 	return out, nil
 }
 
+func (c *rolloutServiceClient) CreateDeployment(ctx context.Context, in *CreateDeploymentRequest, opts ...grpc.CallOption) (*CreateDeploymentResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CreateDeploymentResponse)
+	err := c.cc.Invoke(ctx, RolloutService_CreateDeployment_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *rolloutServiceClient) ListDeployments(ctx context.Context, in *ListDeploymentsRequest, opts ...grpc.CallOption) (*ListDeploymentsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListDeploymentsResponse)
+	err := c.cc.Invoke(ctx, RolloutService_ListDeployments_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *rolloutServiceClient) GetDeployment(ctx context.Context, in *GetDeploymentRequest, opts ...grpc.CallOption) (*GetDeploymentResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetDeploymentResponse)
+	err := c.cc.Invoke(ctx, RolloutService_GetDeployment_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *rolloutServiceClient) RollbackDeploymentTarget(ctx context.Context, in *RollbackDeploymentTargetRequest, opts ...grpc.CallOption) (*RollbackDeploymentTargetResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RollbackDeploymentTargetResponse)
+	err := c.cc.Invoke(ctx, RolloutService_RollbackDeploymentTarget_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // RolloutServiceServer is the server API for RolloutService service.
 // All implementations must embed UnimplementedRolloutServiceServer
 // for forward compatibility.
@@ -107,6 +159,14 @@ type RolloutServiceServer interface {
 	RollbackAgent(context.Context, *RollbackAgentRequest) (*RollbackAgentResponse, error)
 	// Releases MANUAL ownership so policy-based reconciliation can resume in G07.
 	ReleaseManualOwnership(context.Context, *ReleaseManualOwnershipRequest) (*ReleaseManualOwnershipResponse, error)
+	// Creates an immutable target snapshot deployment and fans out asynchronously via Restate.
+	CreateDeployment(context.Context, *CreateDeploymentRequest) (*CreateDeploymentResponse, error)
+	// Lists bulk deployments in descending creation order with cursor pagination.
+	ListDeployments(context.Context, *ListDeploymentsRequest) (*ListDeploymentsResponse, error)
+	// Reads a deployment summary and per-target status breakdown.
+	GetDeployment(context.Context, *GetDeploymentRequest) (*GetDeploymentResponse, error)
+	// Rolls back a single deployment target to its prior revision if still owned by this deployment.
+	RollbackDeploymentTarget(context.Context, *RollbackDeploymentTargetRequest) (*RollbackDeploymentTargetResponse, error)
 	mustEmbedUnimplementedRolloutServiceServer()
 }
 
@@ -128,6 +188,18 @@ func (UnimplementedRolloutServiceServer) RollbackAgent(context.Context, *Rollbac
 }
 func (UnimplementedRolloutServiceServer) ReleaseManualOwnership(context.Context, *ReleaseManualOwnershipRequest) (*ReleaseManualOwnershipResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ReleaseManualOwnership not implemented")
+}
+func (UnimplementedRolloutServiceServer) CreateDeployment(context.Context, *CreateDeploymentRequest) (*CreateDeploymentResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method CreateDeployment not implemented")
+}
+func (UnimplementedRolloutServiceServer) ListDeployments(context.Context, *ListDeploymentsRequest) (*ListDeploymentsResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListDeployments not implemented")
+}
+func (UnimplementedRolloutServiceServer) GetDeployment(context.Context, *GetDeploymentRequest) (*GetDeploymentResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetDeployment not implemented")
+}
+func (UnimplementedRolloutServiceServer) RollbackDeploymentTarget(context.Context, *RollbackDeploymentTargetRequest) (*RollbackDeploymentTargetResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method RollbackDeploymentTarget not implemented")
 }
 func (UnimplementedRolloutServiceServer) mustEmbedUnimplementedRolloutServiceServer() {}
 func (UnimplementedRolloutServiceServer) testEmbeddedByValue()                        {}
@@ -222,6 +294,78 @@ func _RolloutService_ReleaseManualOwnership_Handler(srv interface{}, ctx context
 	return interceptor(ctx, in, info, handler)
 }
 
+func _RolloutService_CreateDeployment_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateDeploymentRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(RolloutServiceServer).CreateDeployment(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: RolloutService_CreateDeployment_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(RolloutServiceServer).CreateDeployment(ctx, req.(*CreateDeploymentRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _RolloutService_ListDeployments_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListDeploymentsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(RolloutServiceServer).ListDeployments(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: RolloutService_ListDeployments_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(RolloutServiceServer).ListDeployments(ctx, req.(*ListDeploymentsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _RolloutService_GetDeployment_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetDeploymentRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(RolloutServiceServer).GetDeployment(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: RolloutService_GetDeployment_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(RolloutServiceServer).GetDeployment(ctx, req.(*GetDeploymentRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _RolloutService_RollbackDeploymentTarget_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RollbackDeploymentTargetRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(RolloutServiceServer).RollbackDeploymentTarget(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: RolloutService_RollbackDeploymentTarget_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(RolloutServiceServer).RollbackDeploymentTarget(ctx, req.(*RollbackDeploymentTargetRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // RolloutService_ServiceDesc is the grpc.ServiceDesc for RolloutService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -244,6 +388,22 @@ var RolloutService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ReleaseManualOwnership",
 			Handler:    _RolloutService_ReleaseManualOwnership_Handler,
+		},
+		{
+			MethodName: "CreateDeployment",
+			Handler:    _RolloutService_CreateDeployment_Handler,
+		},
+		{
+			MethodName: "ListDeployments",
+			Handler:    _RolloutService_ListDeployments_Handler,
+		},
+		{
+			MethodName: "GetDeployment",
+			Handler:    _RolloutService_GetDeployment_Handler,
+		},
+		{
+			MethodName: "RollbackDeploymentTarget",
+			Handler:    _RolloutService_RollbackDeploymentTarget_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

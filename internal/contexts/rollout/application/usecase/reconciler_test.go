@@ -177,3 +177,88 @@ func TestAssignRejectsIncompatibleOrOfflineBeforePersisting(t *testing.T) {
 		t.Fatalf("expected non-Linux rejection, got %v", err)
 	}
 }
+
+func TestOnAgentConnectedSupersedesOlderPendingAndSyncsConvergence(t *testing.T) {
+	now := time.Date(2026, 12, 9, 1, 0, 0, 0, time.UTC)
+	h1 := strings.Repeat("1", 64)
+	h2 := strings.Repeat("2", 64)
+	depStore := newMemDeploymentStore()
+	assignStore := newFakeStore()
+	revs := fakeRevisions{items: map[string]port.RevisionSnapshot{
+		ucRev1ID: {RevisionID: ucRev1ID, SHA256: h1, RawYAML: "receivers:\n  nop:\n"},
+		ucRev2ID: {RevisionID: ucRev2ID, SHA256: h2, RawYAML: "receivers:\n  otlp:\n"},
+	}}
+	delivery := &fakeDelivery{
+		compat: port.CompatibilityCheck{EnrollmentID: "enroll-1", Live: false},
+	}
+	uc := AgentReconcilerUseCase{
+		Revisions:   revs,
+		Delivery:    delivery,
+		Store:       assignStore,
+		Deployments: depStore,
+		Now:         func() time.Time { return now },
+	}
+
+	depOldID := "11111111-aaaa-4111-8111-111111111111"
+	depNewID := "22222222-bbbb-4222-8222-222222222222"
+	depOld, _ := domain.NewDeployment(depOldID, "k1", domain.RevisionTarget{RevisionID: ucRev1ID, SHA256: h1}, []string{ucAgentID}, false, "ops", now)
+	depNew, _ := domain.NewDeployment(depNewID, "k2", domain.RevisionTarget{RevisionID: ucRev2ID, SHA256: h2}, []string{ucAgentID}, false, "ops", now.Add(time.Second))
+	_, _, _ = depStore.CreateOrGetByIdempotencyKey(context.Background(), depOld)
+	_, _, _ = depStore.CreateOrGetByIdempotencyKey(context.Background(), depNew)
+	_, _, _ = depStore.UpdateTarget(context.Background(), depOldID, ucAgentID, port.DeploymentTargetUpdate{State: domain.TargetStatePendingOffline, UpdatedAt: now})
+	_, _, _ = depStore.UpdateTarget(context.Background(), depNewID, ucAgentID, port.DeploymentTargetUpdate{State: domain.TargetStatePendingOffline, UpdatedAt: now.Add(time.Second)})
+
+	// 1. Offline MANUAL agent still returns ErrOwnedByManual before offline check.
+	assignStore.byAgent[ucAgentID] = domain.Assignment{
+		AgentID:           ucAgentID,
+		ManagedBy:         domain.ManagedByManual,
+		DesiredRevisionID: ucRev1ID,
+		DesiredHash:       h1,
+		State:             domain.AssignmentStateEffective,
+	}
+	if _, err := uc.Assign(context.Background(), port.AssignCommand{
+		AgentID: ucAgentID, RevisionID: ucRev2ID, ManagedBy: domain.ManagedByDeployment, OwnerID: depNewID, ActorID: "ops", DeferIfOffline: true,
+	}); !errors.Is(err, domain.ErrOwnedByManual) {
+		t.Fatalf("expected ErrOwnedByManual even while offline, got %v", err)
+	}
+	delete(assignStore.byAgent, ucAgentID)
+
+	// 2. Connect Message 1 with INCOMPLETE_COMPONENTS keeps PENDING_OFFLINE without superseding yet? Wait: let's reconnect with full components!
+	delivery.compat = port.CompatibilityCheck{EnrollmentID: "enroll-1", Live: true, OS: "linux", Compatible: true}
+	resumed, err := uc.OnAgentConnected(context.Background(), port.AgentConnectedNotification{
+		AgentID: ucAgentID, EnrollmentID: "enroll-1", ComponentsComplete: true, ConnectedAt: now.Add(2 * time.Second),
+	})
+	if err != nil || !resumed || delivery.pushedCount != 1 {
+		t.Fatalf("expected OnAgentConnected resume push, resumed=%v pushed=%d err=%v", resumed, delivery.pushedCount, err)
+	}
+	gotOld, _ := depStore.GetByID(context.Background(), depOldID)
+	gotNew, _ := depStore.GetByID(context.Background(), depNewID)
+	if gotOld.Targets[0].State != domain.TargetStateSkipped || gotOld.Targets[0].SkipReason != domain.SkipReasonSupersededByNewerDeployment {
+		t.Fatalf("expected older deployment superseded, got %+v", gotOld.Targets[0])
+	}
+	if gotNew.Targets[0].State != domain.TargetStateInProgress {
+		t.Fatalf("expected newer deployment target IN_PROGRESS after push, got %+v", gotNew.Targets[0])
+	}
+
+	// 3. Convergence via OnAgentStatus propagates EFFECTIVE to depNew.
+	_, _, err = uc.OnAgentStatus(context.Background(), port.StatusNotification{
+		AgentID: ucAgentID,
+		Report: domain.StatusReport{
+			EnrollmentID:           "enroll-1",
+			HasRemoteConfigStatus:  true,
+			ReportedHashHex:        h2,
+			Status:                 "APPLIED",
+			EffectiveConfigPresent: true,
+			EffectiveConfigHashHex: strings.Repeat("e", 64),
+			CurrentHealthy:         true,
+			ReportedAt:             now.Add(3 * time.Second),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotNew, _ = depStore.GetByID(context.Background(), depNewID)
+	if gotNew.Targets[0].State != domain.TargetStateEffective || gotNew.Status != domain.DeploymentStatusCompleted {
+		t.Fatalf("expected deployment COMPLETED with target EFFECTIVE, got dep=%+v", gotNew)
+	}
+}

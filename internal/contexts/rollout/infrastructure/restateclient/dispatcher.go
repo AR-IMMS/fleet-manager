@@ -71,6 +71,14 @@ func (d *DirectDispatcher) NotifyStatus(ctx context.Context, notification port.S
 	return err
 }
 
+func (d *DirectDispatcher) NotifyAgentConnected(ctx context.Context, notification port.AgentConnectedNotification) error {
+	mu := d.lockFor(notification.AgentID)
+	mu.Lock()
+	defer mu.Unlock()
+	_, err := d.uc.OnAgentConnected(ctx, notification)
+	return err
+}
+
 // RestateDispatcher routes AgentReconciler invocations through Restate Ingress.
 type RestateDispatcher struct {
 	client *ingress.Client
@@ -153,6 +161,19 @@ func (d *RestateDispatcher) NotifyStatus(ctx context.Context, notification port.
 		State   string `json:"state"`
 	}](d.client, "AgentReconciler", notification.AgentID, "OnAgentStatus")
 	key := fmt.Sprintf("opamp-%s-%s-%d", notification.AgentID, notification.Report.EnrollmentID, notification.Sequence)
+	_, err := sender.Send(ctx, notification, restate.WithIdempotencyKey(key))
+	return err
+}
+
+func (d *RestateDispatcher) NotifyAgentConnected(ctx context.Context, notification port.AgentConnectedNotification) error {
+	if !domain.IsValidUUID(notification.AgentID) {
+		return nil
+	}
+	sender := ingress.Object[port.AgentConnectedNotification, struct {
+		Updated bool   `json:"updated"`
+		State   string `json:"state"`
+	}](d.client, "AgentReconciler", notification.AgentID, "OnAgentConnected")
+	key := fmt.Sprintf("connected-%s-%s-%t-%d", notification.AgentID, notification.EnrollmentID, notification.ComponentsComplete, notification.Sequence)
 	_, err := sender.Send(ctx, notification, restate.WithIdempotencyKey(key))
 	return err
 }

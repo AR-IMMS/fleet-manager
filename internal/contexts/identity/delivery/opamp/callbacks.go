@@ -173,10 +173,6 @@ func (h *CallbackAdapter) connectionCallbacks(
 				return nil
 			}
 
-			if ctx.Err() != nil || !h.registry.Accept(lease, time.Now().UTC()) {
-				closeConn(conn)
-				return nil
-			}
 			uidCopy := append([]byte(nil), message.InstanceUid...)
 			h.registry.BindRemoteConfigSender(lease, func(sendCtx context.Context, cfgHash, rawYAML []byte) error {
 				return conn.Send(sendCtx, &protobufs.ServerToAgent{
@@ -195,6 +191,10 @@ func (h *CallbackAdapter) connectionCallbacks(
 					},
 				})
 			})
+			if ctx.Err() != nil || !h.registry.Accept(lease, time.Now().UTC()) {
+				closeConn(conn)
+				return nil
+			}
 			result := h.registry.ObserveReportContext(ctx, lease, normalizeReport(message), time.Now().UTC())
 			if !result.Accepted {
 				closeConn(conn)
