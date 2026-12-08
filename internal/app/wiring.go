@@ -7,6 +7,7 @@ import (
 
 	configusecase "github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/application/usecase"
 	configgrpc "github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/delivery/grpc"
+	configcatalog "github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/infrastructure/catalog"
 	configmongo "github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/infrastructure/mongodb"
 	configvalidator "github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/infrastructure/validator"
 	configyaml "github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/infrastructure/yamlparse"
@@ -159,6 +160,14 @@ func wireRuntime(
 			Timeout:        cfg.Validator.Timeout,
 			MaxConcurrency: cfg.Validator.MaxConcurrency,
 		})
+		configCatalog, catalogErr := configcatalog.NewEmbeddedRepository()
+		if catalogErr != nil {
+			return runtime, fmt.Errorf("initialize configuration catalog: %w", catalogErr)
+		}
+		configCompiler, compilerErr := configcatalog.NewCompiler(configCatalog)
+		if compilerErr != nil {
+			return runtime, fmt.Errorf("initialize configuration composer compiler: %w", compilerErr)
+		}
 		configGRPCHandler, configGRPCErr := configgrpc.NewHandler(configgrpc.Dependencies{
 			Create: configusecase.CreateRevisionUseCase{
 				Guard:        configGuard,
@@ -174,6 +183,21 @@ func wireRuntime(
 				MaxYAMLBytes: cfg.Validator.MaxYAMLBytes,
 			},
 			Queries: configusecase.QueryRevisionUseCase{Store: configStore},
+			Catalog: configusecase.ListCatalogComponentsUseCase{Catalog: configCatalog},
+			Templates: configusecase.TemplateUseCase{
+				Templates: configCatalog,
+				Compiler:  configCompiler,
+				Guard:     configGuard,
+				Extractor: configExtractor,
+			},
+			Compose: configusecase.ComposeRevisionUseCase{
+				Compiler:     configCompiler,
+				Guard:        configGuard,
+				Extractor:    configExtractor,
+				Validator:    configValidator,
+				Store:        configStore,
+				MaxYAMLBytes: cfg.Validator.MaxYAMLBytes,
+			},
 		})
 		if configGRPCErr != nil {
 			return runtime, fmt.Errorf("initialize configuration gRPC adapter: %w", configGRPCErr)

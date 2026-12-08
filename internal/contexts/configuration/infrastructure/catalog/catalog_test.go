@@ -1,0 +1,296 @@
+package catalog
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/application/port"
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/domain"
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/infrastructure/validator"
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/infrastructure/yamlparse"
+	"github.com/AR-IMMS/fleet-manager/internal/shared/brancherr"
+	"gopkg.in/yaml.v3"
+)
+
+func TestEmbeddedRepositoryParityAndCopyOnCreate(t *testing.T) {
+	repo, err := NewEmbeddedRepository()
+	if err != nil {
+		t.Fatalf("NewEmbeddedRepository failed: %v", err)
+	}
+	if repo.Version() != "v0.1.0" {
+		t.Fatalf("expected catalog version v0.1.0, got %q", repo.Version())
+	}
+
+	components, err := repo.ListComponents(context.Background(), "")
+	if err != nil {
+		t.Fatalf("ListComponents failed: %v", err)
+	}
+	if len(components) != 17 {
+		t.Fatalf("expected 17 curated components, got %d", len(components))
+	}
+
+	// Verify Copy-on-Create isolation on ListComponents slices.
+	components[0].Type = "mutated"
+	freshComponents, err := repo.ListComponents(context.Background(), "")
+	if err != nil || freshComponents[0].Type == "mutated" {
+		t.Fatalf("catalog list must return independent clones")
+	}
+
+	// Verify exact parity with telemetry-agent builder-config.yaml if sibling repo exists.
+	builderPath := filepath.Clean(filepath.Join("..", "..", "..", "..", "..", "..", "telemetry-agent", "packaging", "collector", "builder-config.yaml"))
+	if rawBuilder, readErr := os.ReadFile(builderPath); readErr == nil {
+		assertBuilderParity(t, rawBuilder, repo)
+	} else {
+		t.Logf("skipping sibling builder-config.yaml parity check (%v)", readErr)
+	}
+
+	// Verify all 5 templates paginate cleanly and instantiate independent drafts.
+	page1, err := repo.ListTemplates(context.Background(), port.TemplateListQuery{Limit: 3})
+	if err != nil || len(page1.Items) != 3 || page1.NextCursor == "" {
+		t.Fatalf("unexpected page1: %+v err=%v", page1, err)
+	}
+	page2, err := repo.ListTemplates(context.Background(), port.TemplateListQuery{Cursor: page1.NextCursor, Limit: 3})
+	if err != nil || len(page2.Items) != 2 || page2.NextCursor != "" {
+		t.Fatalf("unexpected page2: %+v err=%v", page2, err)
+	}
+
+	draftA, err := repo.Instantiate(context.Background(), "host-metrics-otlp", `{"collection_interval":"15s"}`)
+	if err != nil {
+		t.Fatalf("instantiate 15s failed: %v", err)
+	}
+	draftB, err := repo.Instantiate(context.Background(), "host-metrics-otlp", `{}`)
+	if err != nil {
+		t.Fatalf("instantiate defaults failed: %v", err)
+	}
+	if !strings.Contains(draftA.DraftJSON, "15s") || !strings.Contains(draftB.DraftJSON, "30s") {
+		t.Fatalf("expected independent instantiated drafts: A=%s B=%s", draftA.DraftJSON, draftB.DraftJSON)
+	}
+}
+
+func assertBuilderParity(t *testing.T, rawBuilder []byte, repo *EmbeddedRepository) {
+	t.Helper()
+	var builder struct {
+		Receivers []struct {
+			GoMod string `yaml:"gomod"`
+		} `yaml:"receivers"`
+		Processors []struct {
+			GoMod string `yaml:"gomod"`
+		} `yaml:"processors"`
+		Exporters []struct {
+			GoMod string `yaml:"gomod"`
+		} `yaml:"exporters"`
+		Extensions []struct {
+			GoMod string `yaml:"gomod"`
+		} `yaml:"extensions"`
+	}
+	if err := yaml.Unmarshal(rawBuilder, &builder); err != nil {
+		t.Fatalf("parse builder-config.yaml failed: %v", err)
+	}
+	modToCanonical := map[string]string{
+		"nopreceiver":              "nop",
+		"otlpreceiver":             "otlp",
+		"hostmetricsreceiver":      "host_metrics",
+		"dockerstatsreceiver":      "docker_stats",
+		"redisreceiver":            "redis",
+		"prometheusreceiver":       "prometheus",
+		"postgresqlreceiver":       "postgresql",
+		"batchprocessor":           "batch",
+		"memorylimiterprocessor":   "memory_limiter",
+		"resourceprocessor":        "resource",
+		"nopexporter":              "nop",
+		"otlpexporter":             "otlp_grpc",
+		"otlphttpexporter":         "otlp_http",
+		"debugexporter":            "debug",
+		"opampextension":           "opamp",
+		"healthcheckextension":     "health_check",
+		"bearertokenauthextension": "bearertokenauth",
+	}
+	checkGroup := func(kind string, entries []struct {
+		GoMod string `yaml:"gomod"`
+	}) {
+		var expected []string
+		for _, entry := range entries {
+			modPath := strings.Fields(entry.GoMod)[0]
+			pkg := modPath[strings.LastIndex(modPath, "/")+1:]
+			canonical, ok := modToCanonical[pkg]
+			if !ok {
+				t.Fatalf("unmapped builder module %q for kind %s", pkg, kind)
+			}
+			expected = append(expected, canonical)
+			if _, found := repo.LookupComponent(context.Background(), kind, canonical); !found {
+				t.Fatalf("catalog missing component %s/%s from builder-config.yaml", kind, canonical)
+			}
+		}
+		listed, err := repo.ListComponents(context.Background(), kind)
+		if err != nil {
+			t.Fatalf("ListComponents(%s) failed: %v", kind, err)
+		}
+		if len(listed) != len(expected) {
+			t.Fatalf("kind %s count mismatch: catalog=%d builder=%d", kind, len(listed), len(expected))
+		}
+	}
+	checkGroup(domain.KindReceiver, builder.Receivers)
+	checkGroup(domain.KindProcessor, builder.Processors)
+	checkGroup(domain.KindExporter, builder.Exporters)
+	checkGroup(domain.KindExtension, builder.Extensions)
+}
+
+func TestCompilerDeterminismAndBranchGuards(t *testing.T) {
+	repo, err := NewEmbeddedRepository()
+	if err != nil {
+		t.Fatalf("NewEmbeddedRepository failed: %v", err)
+	}
+	compiler, err := NewCompiler(repo)
+	if err != nil {
+		t.Fatalf("NewCompiler failed: %v", err)
+	}
+
+	jsonOrderA := `{
+		"schema_version": "v1",
+		"receivers": [
+			{"type": "otlp", "config": {"protocols": {"http": {"endpoint": "0.0.0.0:4318"}, "grpc": {"endpoint": "0.0.0.0:4317"}}}},
+			{"type": "host_metrics", "config": {"scrapers": {"memory": {}, "cpu": {}}, "collection_interval": "30s"}}
+		],
+		"processors": [
+			{"type": "batch", "config": {"timeout": "5s", "send_batch_size": 512}},
+			{"type": "memory_limiter", "config": {"limit_mib": 256, "check_interval": "5s"}}
+		],
+		"exporters": [
+			{"type": "otlp_http", "config": {"headers": {"X-B": "2", "X-A": "1"}, "endpoint": "${env:OTLP_HTTP_ENDPOINT}"}}
+		],
+		"pipelines": [
+			{"signal": "metrics", "receivers": ["host_metrics", "otlp"], "processors": ["memory_limiter", "batch"], "exporters": ["otlp_http"]}
+		]
+	}`
+
+	jsonOrderB := `{
+		"pipelines": [
+			{"signal": "metrics", "exporters": ["otlp_http"], "processors": ["memory_limiter", "batch"], "receivers": ["host_metrics", "otlp"]}
+		],
+		"exporters": [
+			{"config": {"endpoint": "${env:OTLP_HTTP_ENDPOINT}", "headers": {"X-A": "1", "X-B": "2"}}, "type": "otlp_http"}
+		],
+		"processors": [
+			{"config": {"check_interval": "5s", "limit_mib": 256}, "type": "memory_limiter"},
+			{"config": {"send_batch_size": 512, "timeout": "5s"}, "type": "batch"}
+		],
+		"receivers": [
+			{"config": {"collection_interval": "30s", "scrapers": {"cpu": {}, "memory": {}}}, "type": "host_metrics"},
+			{"config": {"protocols": {"grpc": {"endpoint": "0.0.0.0:4317"}, "http": {"endpoint": "0.0.0.0:4318"}}}, "type": "otlp"}
+		],
+		"schema_version": "v1"
+	}`
+
+	yamlA, err := compiler.Compile(context.Background(), jsonOrderA)
+	if err != nil {
+		t.Fatalf("Compile order A failed: %v", err)
+	}
+	yamlB, err := compiler.Compile(context.Background(), jsonOrderB)
+	if err != nil {
+		t.Fatalf("Compile order B failed: %v", err)
+	}
+	if yamlA != yamlB || domain.ComputeSHA256(yamlA) != domain.ComputeSHA256(yamlB) {
+		t.Fatalf("expected byte-identical YAML & SHA-256;\nA:\n%s\nB:\n%s", yamlA, yamlB)
+	}
+
+	// Verify processor pipeline execution order was preserved (memory_limiter BEFORE batch).
+	memIdx := strings.Index(yamlA, "- memory_limiter")
+	batchIdx := strings.Index(yamlA, "- batch")
+	if memIdx < 0 || batchIdx < 0 || memIdx >= batchIdx {
+		t.Fatalf("expected memory_limiter before batch in pipeline processors, got:\n%s", yamlA)
+	}
+
+	// BRANCH[G03-P01-ArbitraryContribComponentCatalog]
+	_, err = compiler.Compile(context.Background(), `{"schema_version":"v1","receivers":[{"type":"kafka"}],"exporters":[{"type":"nop"}],"pipelines":[{"signal":"metrics","receivers":["kafka"],"exporters":["nop"]}]}`)
+	var be *brancherr.BranchError
+	if !errors.As(err, &be) || be.Tag != "BRANCH[G03-P01-ArbitraryContribComponentCatalog]" {
+		t.Fatalf("expected arbitrary component branch error, got %v", err)
+	}
+
+	// BRANCH[G03-P02-FallbackToRawYAML] on top-level connectors
+	_, err = compiler.Compile(context.Background(), `{"schema_version":"v1","connectors":{},"receivers":[{"type":"nop"}],"exporters":[{"type":"nop"}],"pipelines":[{"signal":"metrics","receivers":["nop"],"exporters":["nop"]}]}`)
+	if !errors.As(err, &be) || be.Tag != "BRANCH[G03-P02-FallbackToRawYAML]" || be.Fallback != "USE_RAW_YAML_EDITOR" {
+		t.Fatalf("expected fallback to raw YAML on connectors, got %v", err)
+	}
+
+	// BRANCH[G03-P02-FallbackToRawYAML] on supervisor-managed opamp extension
+	_, err = compiler.Compile(context.Background(), `{"schema_version":"v1","extensions":[{"type":"opamp"}],"receivers":[{"type":"nop"}],"exporters":[{"type":"nop"}],"pipelines":[{"signal":"metrics","receivers":["nop"],"exporters":["nop"]}]}`)
+	if !errors.As(err, &be) || be.Tag != "BRANCH[G03-P02-FallbackToRawYAML]" {
+		t.Fatalf("expected fallback on opamp extension, got %v", err)
+	}
+
+	// BRANCH[G03-P02-FallbackToRawYAML] on unknown component schema property
+	_, err = compiler.Compile(context.Background(), `{"schema_version":"v1","receivers":[{"type":"nop","config":{"unsupported_flag":true}}],"exporters":[{"type":"nop"}],"pipelines":[{"signal":"metrics","receivers":["nop"],"exporters":["nop"]}]}`)
+	if !errors.As(err, &be) || be.Tag != "BRANCH[G03-P02-FallbackToRawYAML]" {
+		t.Fatalf("expected fallback on unsupported schema property, got %v", err)
+	}
+
+	// Signal mismatch fails cleanly with ErrInvalidConfig.
+	_, err = compiler.Compile(context.Background(), `{"schema_version":"v1","receivers":[{"type":"redis","config":{"endpoint":"localhost:6379"}}],"exporters":[{"type":"nop"}],"pipelines":[{"signal":"traces","receivers":["redis"],"exporters":["nop"]}]}`)
+	if !errors.Is(err, domain.ErrInvalidConfig) {
+		t.Fatalf("expected ErrInvalidConfig on signal mismatch, got %v", err)
+	}
+}
+
+func TestAllStarterTemplatesValidateWithRealOtelcol(t *testing.T) {
+	binPath := os.Getenv("FLEET_TEST_OTELCOL_BIN")
+	if binPath == "" {
+		t.Skip("FLEET_TEST_OTELCOL_BIN not set")
+	}
+
+	repo, err := NewEmbeddedRepository()
+	if err != nil {
+		t.Fatalf("NewEmbeddedRepository failed: %v", err)
+	}
+	compiler, err := NewCompiler(repo)
+	if err != nil {
+		t.Fatalf("NewCompiler failed: %v", err)
+	}
+	guard := yamlparse.NewSecretGuard()
+	extractor := yamlparse.NewExtractor()
+	val := validator.NewOtelcolValidator(validator.Options{BinaryPath: binPath})
+
+	page, err := repo.ListTemplates(context.Background(), port.TemplateListQuery{Limit: 20})
+	if err != nil {
+		t.Fatalf("ListTemplates failed: %v", err)
+	}
+	if len(page.Items) != 5 {
+		t.Fatalf("expected 5 starter templates, got %d", len(page.Items))
+	}
+
+	for _, tmpl := range page.Items {
+		t.Run(tmpl.TemplateID, func(t *testing.T) {
+			draft, err := repo.Instantiate(context.Background(), tmpl.TemplateID, "")
+			if err != nil {
+				t.Fatalf("Instantiate failed: %v", err)
+			}
+			compiledYAML, err := compiler.Compile(context.Background(), draft.DraftJSON)
+			if err != nil {
+				t.Fatalf("Compile failed: %v", err)
+			}
+			envVars, err := guard.Check(compiledYAML)
+			if err != nil {
+				t.Fatalf("SecretGuard failed: %v", err)
+			}
+			refs, err := extractor.Extract(compiledYAML)
+			if err != nil {
+				t.Fatalf("Extractor failed: %v", err)
+			}
+			if !slices.Equal(refs, tmpl.RequiredComponents) {
+				t.Fatalf("extracted components %+v != template %+v", refs, tmpl.RequiredComponents)
+			}
+			res, err := val.Validate(context.Background(), compiledYAML, envVars)
+			if err != nil {
+				t.Fatalf("OtelcolValidator error: %v", err)
+			}
+			if !res.Valid {
+				t.Fatalf("template %s failed native otelcol validate: diagnostics=%v\nyaml:\n%s", tmpl.TemplateID, res.Diagnostics, compiledYAML)
+			}
+		})
+	}
+}

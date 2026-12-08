@@ -19,10 +19,14 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	ConfigurationService_CreateRevision_FullMethodName = "/arimms.fleet.config.v1.ConfigurationService/CreateRevision"
-	ConfigurationService_GetRevision_FullMethodName    = "/arimms.fleet.config.v1.ConfigurationService/GetRevision"
-	ConfigurationService_ListRevisions_FullMethodName  = "/arimms.fleet.config.v1.ConfigurationService/ListRevisions"
-	ConfigurationService_ValidateConfig_FullMethodName = "/arimms.fleet.config.v1.ConfigurationService/ValidateConfig"
+	ConfigurationService_CreateRevision_FullMethodName        = "/arimms.fleet.config.v1.ConfigurationService/CreateRevision"
+	ConfigurationService_GetRevision_FullMethodName           = "/arimms.fleet.config.v1.ConfigurationService/GetRevision"
+	ConfigurationService_ListRevisions_FullMethodName         = "/arimms.fleet.config.v1.ConfigurationService/ListRevisions"
+	ConfigurationService_ValidateConfig_FullMethodName        = "/arimms.fleet.config.v1.ConfigurationService/ValidateConfig"
+	ConfigurationService_ListCatalogComponents_FullMethodName = "/arimms.fleet.config.v1.ConfigurationService/ListCatalogComponents"
+	ConfigurationService_ListTemplates_FullMethodName         = "/arimms.fleet.config.v1.ConfigurationService/ListTemplates"
+	ConfigurationService_InstantiateTemplate_FullMethodName   = "/arimms.fleet.config.v1.ConfigurationService/InstantiateTemplate"
+	ConfigurationService_ComposeRevision_FullMethodName       = "/arimms.fleet.config.v1.ConfigurationService/ComposeRevision"
 )
 
 // ConfigurationServiceClient is the client API for ConfigurationService service.
@@ -42,6 +46,14 @@ type ConfigurationServiceClient interface {
 	ListRevisions(ctx context.Context, in *ListRevisionsRequest, opts ...grpc.CallOption) (*ListRevisionsResponse, error)
 	// Dry-runs Secret Guard + native otelcol validate without persisting a revision.
 	ValidateConfig(ctx context.Context, in *ValidateConfigRequest, opts ...grpc.CallOption) (*ValidateConfigResponse, error)
+	// Lists curated ar-imms-otelcol components and their parameter schemas.
+	ListCatalogComponents(ctx context.Context, in *ListCatalogComponentsRequest, opts ...grpc.CallOption) (*ListCatalogComponentsResponse, error)
+	// Lists Copy-on-Create starter integration templates with cursor pagination.
+	ListTemplates(ctx context.Context, in *ListTemplatesRequest, opts ...grpc.CallOption) (*ListTemplatesResponse, error)
+	// Instantiates an independent Copy-on-Create Composer draft and YAML preview.
+	InstantiateTemplate(ctx context.Context, in *InstantiateTemplateRequest, opts ...grpc.CallOption) (*InstantiateTemplateResponse, error)
+	// Compiles Composer JSON (1-way) into deterministic OTel YAML and optionally persists a revision.
+	ComposeRevision(ctx context.Context, in *ComposeRevisionRequest, opts ...grpc.CallOption) (*ComposeRevisionResponse, error)
 }
 
 type configurationServiceClient struct {
@@ -92,6 +104,46 @@ func (c *configurationServiceClient) ValidateConfig(ctx context.Context, in *Val
 	return out, nil
 }
 
+func (c *configurationServiceClient) ListCatalogComponents(ctx context.Context, in *ListCatalogComponentsRequest, opts ...grpc.CallOption) (*ListCatalogComponentsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListCatalogComponentsResponse)
+	err := c.cc.Invoke(ctx, ConfigurationService_ListCatalogComponents_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *configurationServiceClient) ListTemplates(ctx context.Context, in *ListTemplatesRequest, opts ...grpc.CallOption) (*ListTemplatesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListTemplatesResponse)
+	err := c.cc.Invoke(ctx, ConfigurationService_ListTemplates_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *configurationServiceClient) InstantiateTemplate(ctx context.Context, in *InstantiateTemplateRequest, opts ...grpc.CallOption) (*InstantiateTemplateResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(InstantiateTemplateResponse)
+	err := c.cc.Invoke(ctx, ConfigurationService_InstantiateTemplate_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *configurationServiceClient) ComposeRevision(ctx context.Context, in *ComposeRevisionRequest, opts ...grpc.CallOption) (*ComposeRevisionResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ComposeRevisionResponse)
+	err := c.cc.Invoke(ctx, ConfigurationService_ComposeRevision_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ConfigurationServiceServer is the server API for ConfigurationService service.
 // All implementations must embed UnimplementedConfigurationServiceServer
 // for forward compatibility.
@@ -109,6 +161,14 @@ type ConfigurationServiceServer interface {
 	ListRevisions(context.Context, *ListRevisionsRequest) (*ListRevisionsResponse, error)
 	// Dry-runs Secret Guard + native otelcol validate without persisting a revision.
 	ValidateConfig(context.Context, *ValidateConfigRequest) (*ValidateConfigResponse, error)
+	// Lists curated ar-imms-otelcol components and their parameter schemas.
+	ListCatalogComponents(context.Context, *ListCatalogComponentsRequest) (*ListCatalogComponentsResponse, error)
+	// Lists Copy-on-Create starter integration templates with cursor pagination.
+	ListTemplates(context.Context, *ListTemplatesRequest) (*ListTemplatesResponse, error)
+	// Instantiates an independent Copy-on-Create Composer draft and YAML preview.
+	InstantiateTemplate(context.Context, *InstantiateTemplateRequest) (*InstantiateTemplateResponse, error)
+	// Compiles Composer JSON (1-way) into deterministic OTel YAML and optionally persists a revision.
+	ComposeRevision(context.Context, *ComposeRevisionRequest) (*ComposeRevisionResponse, error)
 	mustEmbedUnimplementedConfigurationServiceServer()
 }
 
@@ -130,6 +190,18 @@ func (UnimplementedConfigurationServiceServer) ListRevisions(context.Context, *L
 }
 func (UnimplementedConfigurationServiceServer) ValidateConfig(context.Context, *ValidateConfigRequest) (*ValidateConfigResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ValidateConfig not implemented")
+}
+func (UnimplementedConfigurationServiceServer) ListCatalogComponents(context.Context, *ListCatalogComponentsRequest) (*ListCatalogComponentsResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListCatalogComponents not implemented")
+}
+func (UnimplementedConfigurationServiceServer) ListTemplates(context.Context, *ListTemplatesRequest) (*ListTemplatesResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListTemplates not implemented")
+}
+func (UnimplementedConfigurationServiceServer) InstantiateTemplate(context.Context, *InstantiateTemplateRequest) (*InstantiateTemplateResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method InstantiateTemplate not implemented")
+}
+func (UnimplementedConfigurationServiceServer) ComposeRevision(context.Context, *ComposeRevisionRequest) (*ComposeRevisionResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ComposeRevision not implemented")
 }
 func (UnimplementedConfigurationServiceServer) mustEmbedUnimplementedConfigurationServiceServer() {}
 func (UnimplementedConfigurationServiceServer) testEmbeddedByValue()                              {}
@@ -224,6 +296,78 @@ func _ConfigurationService_ValidateConfig_Handler(srv interface{}, ctx context.C
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ConfigurationService_ListCatalogComponents_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListCatalogComponentsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ConfigurationServiceServer).ListCatalogComponents(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ConfigurationService_ListCatalogComponents_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ConfigurationServiceServer).ListCatalogComponents(ctx, req.(*ListCatalogComponentsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ConfigurationService_ListTemplates_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListTemplatesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ConfigurationServiceServer).ListTemplates(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ConfigurationService_ListTemplates_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ConfigurationServiceServer).ListTemplates(ctx, req.(*ListTemplatesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ConfigurationService_InstantiateTemplate_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(InstantiateTemplateRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ConfigurationServiceServer).InstantiateTemplate(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ConfigurationService_InstantiateTemplate_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ConfigurationServiceServer).InstantiateTemplate(ctx, req.(*InstantiateTemplateRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ConfigurationService_ComposeRevision_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ComposeRevisionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ConfigurationServiceServer).ComposeRevision(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ConfigurationService_ComposeRevision_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ConfigurationServiceServer).ComposeRevision(ctx, req.(*ComposeRevisionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // ConfigurationService_ServiceDesc is the grpc.ServiceDesc for ConfigurationService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -246,6 +390,22 @@ var ConfigurationService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ValidateConfig",
 			Handler:    _ConfigurationService_ValidateConfig_Handler,
+		},
+		{
+			MethodName: "ListCatalogComponents",
+			Handler:    _ConfigurationService_ListCatalogComponents_Handler,
+		},
+		{
+			MethodName: "ListTemplates",
+			Handler:    _ConfigurationService_ListTemplates_Handler,
+		},
+		{
+			MethodName: "InstantiateTemplate",
+			Handler:    _ConfigurationService_InstantiateTemplate_Handler,
+		},
+		{
+			MethodName: "ComposeRevision",
+			Handler:    _ConfigurationService_ComposeRevision_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

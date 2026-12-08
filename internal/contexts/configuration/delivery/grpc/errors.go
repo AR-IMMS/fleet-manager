@@ -39,6 +39,8 @@ func mapError(err error) error {
 	switch {
 	case errors.Is(err, domain.ErrRevisionNotFound):
 		return status.Error(codes.NotFound, "configuration revision not found")
+	case errors.Is(err, domain.ErrTemplateNotFound):
+		return status.Error(codes.NotFound, "configuration integration template not found")
 	case errors.Is(err, domain.ErrUnsupportedConfmapScheme):
 		return status.Error(codes.InvalidArgument, err.Error())
 	case errors.Is(err, domain.ErrInvalidRequest), errors.Is(err, domain.ErrInvalidConfig):

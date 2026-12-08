@@ -11,6 +11,7 @@ import (
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/application/port"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/application/usecase"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/domain"
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/infrastructure/catalog"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/infrastructure/validator"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/infrastructure/yamlparse"
 	fleetconfigv1 "github.com/AR-IMMS/fleet-manager/internal/gen/fleet/config/v1"
@@ -72,6 +73,14 @@ func dialBufConn(t *testing.T, val port.ConfigValidator) (fleetconfigv1.Configur
 	store := newMemRevisionStore()
 	guard := yamlparse.NewSecretGuard()
 	extractor := yamlparse.NewExtractor()
+	catRepo, err := catalog.NewEmbeddedRepository()
+	if err != nil {
+		t.Fatalf("NewEmbeddedRepository failed: %v", err)
+	}
+	compiler, err := catalog.NewCompiler(catRepo)
+	if err != nil {
+		t.Fatalf("NewCompiler failed: %v", err)
+	}
 
 	handler, err := NewHandler(Dependencies{
 		Create: usecase.CreateRevisionUseCase{
@@ -86,6 +95,20 @@ func dialBufConn(t *testing.T, val port.ConfigValidator) (fleetconfigv1.Configur
 			Validator: val,
 		},
 		Queries: usecase.QueryRevisionUseCase{Store: store},
+		Catalog: usecase.ListCatalogComponentsUseCase{Catalog: catRepo},
+		Templates: usecase.TemplateUseCase{
+			Templates: catRepo,
+			Compiler:  compiler,
+			Guard:     guard,
+			Extractor: extractor,
+		},
+		Compose: usecase.ComposeRevisionUseCase{
+			Compiler:  compiler,
+			Guard:     guard,
+			Extractor: extractor,
+			Validator: val,
+			Store:     store,
+		},
 	})
 	if err != nil {
 		t.Fatalf("NewHandler failed: %v", err)
@@ -280,4 +303,138 @@ service:
 	if status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("expected InvalidArgument from real otelcol, got %v", err)
 	}
+}
+
+func TestConfigurationServiceCatalogTemplatesAndComposerE2E(t *testing.T) {
+	client, store := dialBufConn(t, fakeValidator{res: port.ValidationResult{Valid: true}})
+
+	// 1. ListCatalogComponents (read-only, no actor required)
+	catAll, err := client.ListCatalogComponents(context.Background(), &fleetconfigv1.ListCatalogComponentsRequest{})
+	if err != nil || catAll.GetCatalogVersion() != "v0.1.0" || len(catAll.GetItems()) != 17 {
+		t.Fatalf("unexpected ListCatalogComponents response: %+v err=%v", catAll, err)
+	}
+	var sawDockerStats, sawHostMetrics, sawOpAMPManaged bool
+	for _, item := range catAll.GetItems() {
+		switch {
+		case item.GetKind() == "receiver" && item.GetType() == "docker_stats":
+			sawDockerStats = true
+		case item.GetKind() == "receiver" && item.GetType() == "host_metrics":
+			sawHostMetrics = true
+		case item.GetKind() == "extension" && item.GetType() == "opamp" && item.GetSupervisorManaged():
+			sawOpAMPManaged = true
+		}
+	}
+	if !sawDockerStats || !sawHostMetrics || !sawOpAMPManaged {
+		t.Fatalf("missing expected catalog flags docker_stats=%v host_metrics=%v opamp=%v", sawDockerStats, sawHostMetrics, sawOpAMPManaged)
+	}
+
+	// 2. ListTemplates pagination (5 starter templates)
+	p1, err := client.ListTemplates(context.Background(), &fleetconfigv1.ListTemplatesRequest{Limit: 3})
+	if err != nil || len(p1.GetItems()) != 3 || p1.GetNextCursor() == "" {
+		t.Fatalf("unexpected templates page1: %+v err=%v", p1, err)
+	}
+	p2, err := client.ListTemplates(context.Background(), &fleetconfigv1.ListTemplatesRequest{Cursor: p1.GetNextCursor(), Limit: 3})
+	if err != nil || len(p2.GetItems()) != 2 || p2.GetNextCursor() != "" {
+		t.Fatalf("unexpected templates page2: %+v err=%v", p2, err)
+	}
+
+	// 3. InstantiateTemplate Copy-on-Create + inherit_live branch guard
+	_, err = client.InstantiateTemplate(context.Background(), &fleetconfigv1.InstantiateTemplateRequest{
+		TemplateId:  "host-metrics-otlp",
+		InheritLive: true,
+	})
+	if status.Code(err) != codes.Unimplemented || extractBranchTag(err) != "BRANCH[G03-P01-LiveTemplateInheritance]" {
+		t.Fatalf("expected Unimplemented + BRANCH[G03-P01-LiveTemplateInheritance], got %v", err)
+	}
+
+	inst, err := client.InstantiateTemplate(context.Background(), &fleetconfigv1.InstantiateTemplateRequest{
+		TemplateId: "host-metrics-otlp",
+		ParamsJson: `{"collection_interval":"15s"}`,
+	})
+	if err != nil || !strings.Contains(inst.GetRawYamlPreview(), "15s") || len(inst.GetRequiredComponents()) == 0 {
+		t.Fatalf("unexpected InstantiateTemplate response: %+v err=%v", inst, err)
+	}
+
+	// 4. ComposeRevision dry_run=true works without actor metadata and does not persist.
+	dry, err := client.ComposeRevision(context.Background(), &fleetconfigv1.ComposeRevisionRequest{
+		ComposerJson: inst.GetDraftJson(),
+		DryRun:       true,
+	})
+	if err != nil || !dry.GetValid() || dry.GetRevision() != nil || len(store.byID) != 0 {
+		t.Fatalf("unexpected dry_run ComposeRevision response: %+v store=%d err=%v", dry, len(store.byID), err)
+	}
+
+	// 5. ComposeRevision dry_run=false requires actor metadata.
+	_, err = client.ComposeRevision(context.Background(), &fleetconfigv1.ComposeRevisionRequest{
+		ComposerJson: inst.GetDraftJson(),
+		DryRun:       false,
+	})
+	if status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("expected PermissionDenied for non-dry-run without actor, got %v", err)
+	}
+
+	// 6. ComposeRevision dry_run=false with actor persists REVISION_SOURCE_COMPOSER and deduplicates shuffled JSON.
+	actorCtx := metadata.NewOutgoingContext(context.Background(), metadata.Pairs(metadataActorIDKey, "composer-user"))
+	c1, err := client.ComposeRevision(actorCtx, &fleetconfigv1.ComposeRevisionRequest{
+		ComposerJson: inst.GetDraftJson(),
+		DryRun:       false,
+		Description:  "Host metrics composer revision",
+	})
+	if err != nil || !c1.GetValid() || c1.GetDeduplicated() || c1.GetRevision() == nil {
+		t.Fatalf("unexpected ComposeRevision #1: %+v err=%v", c1, err)
+	}
+	if c1.GetRevision().GetSource() != fleetconfigv1.RevisionSource_REVISION_SOURCE_COMPOSER {
+		t.Fatalf("expected REVISION_SOURCE_COMPOSER, got %v", c1.GetRevision().GetSource())
+	}
+
+	shuffledJSON := `{
+		"pipelines": [{"exporters": ["otlp_http"], "processors": ["memory_limiter", "batch"], "receivers": ["host_metrics"], "signal": "metrics"}],
+		"exporters": [{"config": {"headers": {"Authorization": "Bearer ${env:OTLP_TOKEN}"}, "endpoint": "${env:OTLP_HTTP_ENDPOINT}"}, "type": "otlp_http"}],
+		"processors": [{"config": {"spike_limit_mib": 64, "limit_mib": 256, "check_interval": "5s"}, "type": "memory_limiter"}, {"config": {"timeout": "5s", "send_batch_size": 512}, "type": "batch"}],
+		"receivers": [{"config": {"scrapers": {"network": {}, "memory": {}, "load": {}, "filesystem": {}, "disk": {}, "cpu": {}}, "collection_interval": "15s"}, "type": "host_metrics"}],
+		"schema_version": "v1"
+	}`
+	c2, err := client.ComposeRevision(actorCtx, &fleetconfigv1.ComposeRevisionRequest{
+		ComposerJson: shuffledJSON,
+		DryRun:       false,
+	})
+	if err != nil || !c2.GetDeduplicated() || c2.GetRevision().GetRevisionId() != c1.GetRevision().GetRevisionId() {
+		t.Fatalf("expected deterministic SHA-256 deduplication across shuffled JSON keys, c2=%+v err=%v", c2, err)
+	}
+
+	// 7. Unknown component -> Unimplemented + BRANCH[G03-P01-ArbitraryContribComponentCatalog].
+	_, err = client.ComposeRevision(actorCtx, &fleetconfigv1.ComposeRevisionRequest{
+		ComposerJson: `{"schema_version":"v1","receivers":[{"type":"kafka"}],"exporters":[{"type":"nop"}],"pipelines":[{"signal":"metrics","receivers":["kafka"],"exporters":["nop"]}]}`,
+		DryRun:       true,
+	})
+	if status.Code(err) != codes.Unimplemented || extractBranchTag(err) != "BRANCH[G03-P01-ArbitraryContribComponentCatalog]" {
+		t.Fatalf("expected ArbitraryContribComponentCatalog branch, got %v", err)
+	}
+
+	// 8. Unsupported top-level key -> FailedPrecondition + BRANCH[G03-P02-FallbackToRawYAML].
+	_, err = client.ComposeRevision(actorCtx, &fleetconfigv1.ComposeRevisionRequest{
+		ComposerJson: `{"schema_version":"v1","connectors":{},"receivers":[{"type":"nop"}],"exporters":[{"type":"nop"}],"pipelines":[{"signal":"metrics","receivers":["nop"],"exporters":["nop"]}]}`,
+		DryRun:       true,
+	})
+	if status.Code(err) != codes.FailedPrecondition || extractBranchTag(err) != "BRANCH[G03-P02-FallbackToRawYAML]" {
+		t.Fatalf("expected FallbackToRawYAML branch, got %v", err)
+	}
+
+	// 9. Plaintext secret in composer config -> FailedPrecondition + BRANCH[G02-P04-VaultKMSSecretInjection].
+	_, err = client.ComposeRevision(actorCtx, &fleetconfigv1.ComposeRevisionRequest{
+		ComposerJson: `{"schema_version":"v1","receivers":[{"type":"nop"}],"exporters":[{"type":"otlp_http","config":{"endpoint":"https://collector.example:4318","headers":{"Authorization":"Bearer leaked-composer-token"}}}],"pipelines":[{"signal":"metrics","receivers":["nop"],"exporters":["otlp_http"]}]}`,
+		DryRun:       true,
+	})
+	if status.Code(err) != codes.FailedPrecondition || extractBranchTag(err) != "BRANCH[G02-P04-VaultKMSSecretInjection]" {
+		t.Fatalf("expected SecretLiteralDetected branch, got %v", err)
+	}
+}
+
+func extractBranchTag(err error) string {
+	for _, detail := range status.Convert(err).Details() {
+		if ei, ok := detail.(*errdetails.ErrorInfo); ok {
+			return ei.GetMetadata()["branchTag"]
+		}
+	}
+	return ""
 }

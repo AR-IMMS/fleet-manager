@@ -16,17 +16,23 @@ import (
 
 // Dependencies holds the Configuration application use cases required by gRPC.
 type Dependencies struct {
-	Create   usecase.CreateRevisionUseCase
-	Validate usecase.ValidateConfigUseCase
-	Queries  usecase.QueryRevisionUseCase
+	Create    usecase.CreateRevisionUseCase
+	Validate  usecase.ValidateConfigUseCase
+	Queries   usecase.QueryRevisionUseCase
+	Catalog   usecase.ListCatalogComponentsUseCase
+	Templates usecase.TemplateUseCase
+	Compose   usecase.ComposeRevisionUseCase
 }
 
 // Handler implements fleetconfigv1.ConfigurationServiceServer.
 type Handler struct {
 	fleetconfigv1.UnimplementedConfigurationServiceServer
-	create   usecase.CreateRevisionUseCase
-	validate usecase.ValidateConfigUseCase
-	queries  usecase.QueryRevisionUseCase
+	create    usecase.CreateRevisionUseCase
+	validate  usecase.ValidateConfigUseCase
+	queries   usecase.QueryRevisionUseCase
+	catalog   usecase.ListCatalogComponentsUseCase
+	templates usecase.TemplateUseCase
+	compose   usecase.ComposeRevisionUseCase
 }
 
 // NewHandler verifies required use-case dependencies before registration.
@@ -40,10 +46,22 @@ func NewHandler(deps Dependencies) (*Handler, error) {
 	if deps.Queries.Store == nil {
 		return nil, fmt.Errorf("configuration QueryRevision store is required")
 	}
+	if deps.Catalog.Catalog == nil {
+		return nil, fmt.Errorf("configuration Catalog use case repository is required")
+	}
+	if deps.Templates.Templates == nil || deps.Templates.Compiler == nil || deps.Templates.Guard == nil || deps.Templates.Extractor == nil {
+		return nil, fmt.Errorf("configuration Templates dependencies are required")
+	}
+	if deps.Compose.Compiler == nil || deps.Compose.Guard == nil || deps.Compose.Extractor == nil || deps.Compose.Validator == nil || deps.Compose.Store == nil {
+		return nil, fmt.Errorf("configuration ComposeRevision dependencies are required")
+	}
 	return &Handler{
-		create:   deps.Create,
-		validate: deps.Validate,
-		queries:  deps.Queries,
+		create:    deps.Create,
+		validate:  deps.Validate,
+		queries:   deps.Queries,
+		catalog:   deps.Catalog,
+		templates: deps.Templates,
+		compose:   deps.Compose,
 	}, nil
 }
 
@@ -139,6 +157,116 @@ func (h *Handler) ValidateConfig(ctx context.Context, req *fleetconfigv1.Validat
 		RequiredComponents: toProtoComponents(report.RequiredComponents),
 		Diagnostics:        report.Diagnostics,
 	}, nil
+}
+
+// ListCatalogComponents returns curated ar-imms-otelcol components and their schemas.
+func (h *Handler) ListCatalogComponents(ctx context.Context, req *fleetconfigv1.ListCatalogComponentsRequest) (*fleetconfigv1.ListCatalogComponentsResponse, error) {
+	if req == nil {
+		req = &fleetconfigv1.ListCatalogComponentsRequest{}
+	}
+	version, items, err := h.catalog.Execute(ctx, req.GetKind())
+	if err != nil {
+		return nil, mapError(err)
+	}
+	out := make([]*fleetconfigv1.CatalogComponent, 0, len(items))
+	for _, item := range items {
+		out = append(out, &fleetconfigv1.CatalogComponent{
+			Kind:              item.Kind,
+			Type:              item.Type,
+			DisplayName:       item.DisplayName,
+			Description:       item.Description,
+			SupportedSignals:  append([]string(nil), item.SupportedSignals...),
+			JsonSchema:        item.JSONSchema,
+			SupervisorManaged: item.SupervisorManaged,
+		})
+	}
+	return &fleetconfigv1.ListCatalogComponentsResponse{
+		CatalogVersion: version,
+		Items:          out,
+	}, nil
+}
+
+// ListTemplates returns cursor-paginated Copy-on-Create starter integration templates.
+func (h *Handler) ListTemplates(ctx context.Context, req *fleetconfigv1.ListTemplatesRequest) (*fleetconfigv1.ListTemplatesResponse, error) {
+	if req == nil {
+		req = &fleetconfigv1.ListTemplatesRequest{}
+	}
+	page, err := h.templates.List(ctx, port.TemplateListQuery{
+		Cursor: req.GetCursor(),
+		Limit:  int(req.GetLimit()),
+	})
+	if err != nil {
+		return nil, mapError(err)
+	}
+	items := make([]*fleetconfigv1.IntegrationTemplateSummary, 0, len(page.Items))
+	for _, tmpl := range page.Items {
+		items = append(items, &fleetconfigv1.IntegrationTemplateSummary{
+			TemplateId:         tmpl.TemplateID,
+			Name:               tmpl.Name,
+			Description:        tmpl.Description,
+			ParamsSchemaJson:   tmpl.ParamsSchemaJSON,
+			RequiredComponents: toProtoComponents(tmpl.RequiredComponents),
+		})
+	}
+	return &fleetconfigv1.ListTemplatesResponse{
+		Items:      items,
+		NextCursor: page.NextCursor,
+	}, nil
+}
+
+// InstantiateTemplate materializes an independent Copy-on-Create Composer draft and YAML preview.
+func (h *Handler) InstantiateTemplate(ctx context.Context, req *fleetconfigv1.InstantiateTemplateRequest) (*fleetconfigv1.InstantiateTemplateResponse, error) {
+	if req == nil {
+		return nil, mapError(fmt.Errorf("%w: request is required", domain.ErrInvalidRequest))
+	}
+	res, err := h.templates.Instantiate(ctx, usecase.InstantiateTemplateRequest{
+		TemplateID:  req.GetTemplateId(),
+		ParamsJSON:  req.GetParamsJson(),
+		InheritLive: req.GetInheritLive(),
+	})
+	if err != nil {
+		return nil, mapError(err)
+	}
+	return &fleetconfigv1.InstantiateTemplateResponse{
+		DraftJson:          res.DraftJSON,
+		RawYamlPreview:     res.RawYAMLPreview,
+		RequiredComponents: toProtoComponents(res.RequiredComponents),
+	}, nil
+}
+
+// ComposeRevision performs 1-way JSON -> YAML compilation and validates/persists when dry_run is false.
+func (h *Handler) ComposeRevision(ctx context.Context, req *fleetconfigv1.ComposeRevisionRequest) (*fleetconfigv1.ComposeRevisionResponse, error) {
+	if req == nil {
+		return nil, mapError(fmt.Errorf("%w: request is required", domain.ErrInvalidRequest))
+	}
+	var actorID string
+	if !req.GetDryRun() {
+		actor, err := requireActorContext(ctx)
+		if err != nil {
+			return nil, err
+		}
+		actorID = actor.ActorID
+	}
+	res, err := h.compose.Execute(ctx, usecase.ComposeRevisionRequest{
+		ComposerJSON: req.GetComposerJson(),
+		DryRun:       req.GetDryRun(),
+		Description:  req.GetDescription(),
+		ActorID:      actorID,
+	})
+	if err != nil {
+		return nil, mapError(err)
+	}
+	resp := &fleetconfigv1.ComposeRevisionResponse{
+		Valid:              res.Valid,
+		RawYaml:            res.RawYAML,
+		RequiredComponents: toProtoComponents(res.RequiredComponents),
+		Diagnostics:        res.Diagnostics,
+		Deduplicated:       res.Deduplicated,
+	}
+	if res.Revision != nil {
+		resp.Revision = toProtoRevision(*res.Revision)
+	}
+	return resp, nil
 }
 
 func isSecretBranchError(err error, _ *error) bool {

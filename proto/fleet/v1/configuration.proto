@@ -22,6 +22,18 @@ service ConfigurationService {
 
   // Dry-runs Secret Guard + native otelcol validate without persisting a revision.
   rpc ValidateConfig(ValidateConfigRequest) returns (ValidateConfigResponse);
+
+  // Lists curated ar-imms-otelcol components and their parameter schemas.
+  rpc ListCatalogComponents(ListCatalogComponentsRequest) returns (ListCatalogComponentsResponse);
+
+  // Lists Copy-on-Create starter integration templates with cursor pagination.
+  rpc ListTemplates(ListTemplatesRequest) returns (ListTemplatesResponse);
+
+  // Instantiates an independent Copy-on-Create Composer draft and YAML preview.
+  rpc InstantiateTemplate(InstantiateTemplateRequest) returns (InstantiateTemplateResponse);
+
+  // Compiles Composer JSON (1-way) into deterministic OTel YAML and optionally persists a revision.
+  rpc ComposeRevision(ComposeRevisionRequest) returns (ComposeRevisionResponse);
 }
 
 enum RevisionSource {
@@ -38,7 +50,7 @@ enum RevisionStatus {
 message ComponentRef {
   // Allowed values: "receiver", "processor", "exporter", "connector", "extension".
   string kind = 1;
-  // Factory type before '/', e.g. "otlp", "hostmetrics", "spanmetrics".
+  // Factory type before '/', e.g. "otlp", "host_metrics", "docker_stats".
   string type = 2;
 }
 
@@ -102,4 +114,68 @@ message ValidateConfigResponse {
   bool valid = 1;
   repeated ComponentRef required_components = 2;
   repeated string diagnostics = 3;
+}
+
+message ListCatalogComponentsRequest {
+  string kind = 1;
+}
+
+message CatalogComponent {
+  string kind = 1;
+  string type = 2;
+  string display_name = 3;
+  string description = 4;
+  repeated string supported_signals = 5;
+  string json_schema = 6;
+  bool supervisor_managed = 7;
+}
+
+message ListCatalogComponentsResponse {
+  string catalog_version = 1;
+  repeated CatalogComponent items = 2;
+}
+
+message ListTemplatesRequest {
+  string cursor = 1;
+  uint32 limit = 2;
+}
+
+message IntegrationTemplateSummary {
+  string template_id = 1;
+  string name = 2;
+  string description = 3;
+  string params_schema_json = 4;
+  repeated ComponentRef required_components = 5;
+}
+
+message ListTemplatesResponse {
+  repeated IntegrationTemplateSummary items = 1;
+  string next_cursor = 2;
+}
+
+message InstantiateTemplateRequest {
+  string template_id = 1;
+  string params_json = 2;
+  bool inherit_live = 3;
+}
+
+message InstantiateTemplateResponse {
+  string draft_json = 1;
+  string raw_yaml_preview = 2;
+  repeated ComponentRef required_components = 3;
+}
+
+message ComposeRevisionRequest {
+  string composer_json = 1;
+  bool dry_run = 2;
+  string description = 3;
+}
+
+message ComposeRevisionResponse {
+  bool valid = 1;
+  string raw_yaml = 2;
+  repeated ComponentRef required_components = 3;
+  repeated string diagnostics = 4;
+  Revision revision = 5;
+  bool deduplicated = 6;
 }

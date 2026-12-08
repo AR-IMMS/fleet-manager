@@ -121,7 +121,7 @@ type ComponentRef struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Allowed values: "receiver", "processor", "exporter", "connector", "extension".
 	Kind string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
-	// Factory type before '/', e.g. "otlp", "hostmetrics", "spanmetrics".
+	// Factory type before '/', e.g. "otlp", "host_metrics", "docker_stats".
 	Type          string `protobuf:"bytes,2,opt,name=type,proto3" json:"type,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -787,6 +787,638 @@ func (x *ValidateConfigResponse) GetDiagnostics() []string {
 	return nil
 }
 
+type ListCatalogComponentsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Kind          string                 `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListCatalogComponentsRequest) Reset() {
+	*x = ListCatalogComponentsRequest{}
+	mi := &file_fleet_v1_configuration_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListCatalogComponentsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListCatalogComponentsRequest) ProtoMessage() {}
+
+func (x *ListCatalogComponentsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_fleet_v1_configuration_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListCatalogComponentsRequest.ProtoReflect.Descriptor instead.
+func (*ListCatalogComponentsRequest) Descriptor() ([]byte, []int) {
+	return file_fleet_v1_configuration_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *ListCatalogComponentsRequest) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+type CatalogComponent struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	Kind              string                 `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	Type              string                 `protobuf:"bytes,2,opt,name=type,proto3" json:"type,omitempty"`
+	DisplayName       string                 `protobuf:"bytes,3,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
+	Description       string                 `protobuf:"bytes,4,opt,name=description,proto3" json:"description,omitempty"`
+	SupportedSignals  []string               `protobuf:"bytes,5,rep,name=supported_signals,json=supportedSignals,proto3" json:"supported_signals,omitempty"`
+	JsonSchema        string                 `protobuf:"bytes,6,opt,name=json_schema,json=jsonSchema,proto3" json:"json_schema,omitempty"`
+	SupervisorManaged bool                   `protobuf:"varint,7,opt,name=supervisor_managed,json=supervisorManaged,proto3" json:"supervisor_managed,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *CatalogComponent) Reset() {
+	*x = CatalogComponent{}
+	mi := &file_fleet_v1_configuration_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CatalogComponent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CatalogComponent) ProtoMessage() {}
+
+func (x *CatalogComponent) ProtoReflect() protoreflect.Message {
+	mi := &file_fleet_v1_configuration_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CatalogComponent.ProtoReflect.Descriptor instead.
+func (*CatalogComponent) Descriptor() ([]byte, []int) {
+	return file_fleet_v1_configuration_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *CatalogComponent) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *CatalogComponent) GetType() string {
+	if x != nil {
+		return x.Type
+	}
+	return ""
+}
+
+func (x *CatalogComponent) GetDisplayName() string {
+	if x != nil {
+		return x.DisplayName
+	}
+	return ""
+}
+
+func (x *CatalogComponent) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *CatalogComponent) GetSupportedSignals() []string {
+	if x != nil {
+		return x.SupportedSignals
+	}
+	return nil
+}
+
+func (x *CatalogComponent) GetJsonSchema() string {
+	if x != nil {
+		return x.JsonSchema
+	}
+	return ""
+}
+
+func (x *CatalogComponent) GetSupervisorManaged() bool {
+	if x != nil {
+		return x.SupervisorManaged
+	}
+	return false
+}
+
+type ListCatalogComponentsResponse struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	CatalogVersion string                 `protobuf:"bytes,1,opt,name=catalog_version,json=catalogVersion,proto3" json:"catalog_version,omitempty"`
+	Items          []*CatalogComponent    `protobuf:"bytes,2,rep,name=items,proto3" json:"items,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *ListCatalogComponentsResponse) Reset() {
+	*x = ListCatalogComponentsResponse{}
+	mi := &file_fleet_v1_configuration_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListCatalogComponentsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListCatalogComponentsResponse) ProtoMessage() {}
+
+func (x *ListCatalogComponentsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_fleet_v1_configuration_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListCatalogComponentsResponse.ProtoReflect.Descriptor instead.
+func (*ListCatalogComponentsResponse) Descriptor() ([]byte, []int) {
+	return file_fleet_v1_configuration_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *ListCatalogComponentsResponse) GetCatalogVersion() string {
+	if x != nil {
+		return x.CatalogVersion
+	}
+	return ""
+}
+
+func (x *ListCatalogComponentsResponse) GetItems() []*CatalogComponent {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+type ListTemplatesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Cursor        string                 `protobuf:"bytes,1,opt,name=cursor,proto3" json:"cursor,omitempty"`
+	Limit         uint32                 `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListTemplatesRequest) Reset() {
+	*x = ListTemplatesRequest{}
+	mi := &file_fleet_v1_configuration_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListTemplatesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListTemplatesRequest) ProtoMessage() {}
+
+func (x *ListTemplatesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_fleet_v1_configuration_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListTemplatesRequest.ProtoReflect.Descriptor instead.
+func (*ListTemplatesRequest) Descriptor() ([]byte, []int) {
+	return file_fleet_v1_configuration_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *ListTemplatesRequest) GetCursor() string {
+	if x != nil {
+		return x.Cursor
+	}
+	return ""
+}
+
+func (x *ListTemplatesRequest) GetLimit() uint32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+type IntegrationTemplateSummary struct {
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	TemplateId         string                 `protobuf:"bytes,1,opt,name=template_id,json=templateId,proto3" json:"template_id,omitempty"`
+	Name               string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Description        string                 `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
+	ParamsSchemaJson   string                 `protobuf:"bytes,4,opt,name=params_schema_json,json=paramsSchemaJson,proto3" json:"params_schema_json,omitempty"`
+	RequiredComponents []*ComponentRef        `protobuf:"bytes,5,rep,name=required_components,json=requiredComponents,proto3" json:"required_components,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
+func (x *IntegrationTemplateSummary) Reset() {
+	*x = IntegrationTemplateSummary{}
+	mi := &file_fleet_v1_configuration_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *IntegrationTemplateSummary) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*IntegrationTemplateSummary) ProtoMessage() {}
+
+func (x *IntegrationTemplateSummary) ProtoReflect() protoreflect.Message {
+	mi := &file_fleet_v1_configuration_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use IntegrationTemplateSummary.ProtoReflect.Descriptor instead.
+func (*IntegrationTemplateSummary) Descriptor() ([]byte, []int) {
+	return file_fleet_v1_configuration_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *IntegrationTemplateSummary) GetTemplateId() string {
+	if x != nil {
+		return x.TemplateId
+	}
+	return ""
+}
+
+func (x *IntegrationTemplateSummary) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *IntegrationTemplateSummary) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *IntegrationTemplateSummary) GetParamsSchemaJson() string {
+	if x != nil {
+		return x.ParamsSchemaJson
+	}
+	return ""
+}
+
+func (x *IntegrationTemplateSummary) GetRequiredComponents() []*ComponentRef {
+	if x != nil {
+		return x.RequiredComponents
+	}
+	return nil
+}
+
+type ListTemplatesResponse struct {
+	state         protoimpl.MessageState        `protogen:"open.v1"`
+	Items         []*IntegrationTemplateSummary `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	NextCursor    string                        `protobuf:"bytes,2,opt,name=next_cursor,json=nextCursor,proto3" json:"next_cursor,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListTemplatesResponse) Reset() {
+	*x = ListTemplatesResponse{}
+	mi := &file_fleet_v1_configuration_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListTemplatesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListTemplatesResponse) ProtoMessage() {}
+
+func (x *ListTemplatesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_fleet_v1_configuration_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListTemplatesResponse.ProtoReflect.Descriptor instead.
+func (*ListTemplatesResponse) Descriptor() ([]byte, []int) {
+	return file_fleet_v1_configuration_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *ListTemplatesResponse) GetItems() []*IntegrationTemplateSummary {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+func (x *ListTemplatesResponse) GetNextCursor() string {
+	if x != nil {
+		return x.NextCursor
+	}
+	return ""
+}
+
+type InstantiateTemplateRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TemplateId    string                 `protobuf:"bytes,1,opt,name=template_id,json=templateId,proto3" json:"template_id,omitempty"`
+	ParamsJson    string                 `protobuf:"bytes,2,opt,name=params_json,json=paramsJson,proto3" json:"params_json,omitempty"`
+	InheritLive   bool                   `protobuf:"varint,3,opt,name=inherit_live,json=inheritLive,proto3" json:"inherit_live,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InstantiateTemplateRequest) Reset() {
+	*x = InstantiateTemplateRequest{}
+	mi := &file_fleet_v1_configuration_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InstantiateTemplateRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InstantiateTemplateRequest) ProtoMessage() {}
+
+func (x *InstantiateTemplateRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_fleet_v1_configuration_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InstantiateTemplateRequest.ProtoReflect.Descriptor instead.
+func (*InstantiateTemplateRequest) Descriptor() ([]byte, []int) {
+	return file_fleet_v1_configuration_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *InstantiateTemplateRequest) GetTemplateId() string {
+	if x != nil {
+		return x.TemplateId
+	}
+	return ""
+}
+
+func (x *InstantiateTemplateRequest) GetParamsJson() string {
+	if x != nil {
+		return x.ParamsJson
+	}
+	return ""
+}
+
+func (x *InstantiateTemplateRequest) GetInheritLive() bool {
+	if x != nil {
+		return x.InheritLive
+	}
+	return false
+}
+
+type InstantiateTemplateResponse struct {
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	DraftJson          string                 `protobuf:"bytes,1,opt,name=draft_json,json=draftJson,proto3" json:"draft_json,omitempty"`
+	RawYamlPreview     string                 `protobuf:"bytes,2,opt,name=raw_yaml_preview,json=rawYamlPreview,proto3" json:"raw_yaml_preview,omitempty"`
+	RequiredComponents []*ComponentRef        `protobuf:"bytes,3,rep,name=required_components,json=requiredComponents,proto3" json:"required_components,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
+func (x *InstantiateTemplateResponse) Reset() {
+	*x = InstantiateTemplateResponse{}
+	mi := &file_fleet_v1_configuration_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InstantiateTemplateResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InstantiateTemplateResponse) ProtoMessage() {}
+
+func (x *InstantiateTemplateResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_fleet_v1_configuration_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InstantiateTemplateResponse.ProtoReflect.Descriptor instead.
+func (*InstantiateTemplateResponse) Descriptor() ([]byte, []int) {
+	return file_fleet_v1_configuration_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *InstantiateTemplateResponse) GetDraftJson() string {
+	if x != nil {
+		return x.DraftJson
+	}
+	return ""
+}
+
+func (x *InstantiateTemplateResponse) GetRawYamlPreview() string {
+	if x != nil {
+		return x.RawYamlPreview
+	}
+	return ""
+}
+
+func (x *InstantiateTemplateResponse) GetRequiredComponents() []*ComponentRef {
+	if x != nil {
+		return x.RequiredComponents
+	}
+	return nil
+}
+
+type ComposeRevisionRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ComposerJson  string                 `protobuf:"bytes,1,opt,name=composer_json,json=composerJson,proto3" json:"composer_json,omitempty"`
+	DryRun        bool                   `protobuf:"varint,2,opt,name=dry_run,json=dryRun,proto3" json:"dry_run,omitempty"`
+	Description   string                 `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ComposeRevisionRequest) Reset() {
+	*x = ComposeRevisionRequest{}
+	mi := &file_fleet_v1_configuration_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ComposeRevisionRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ComposeRevisionRequest) ProtoMessage() {}
+
+func (x *ComposeRevisionRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_fleet_v1_configuration_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ComposeRevisionRequest.ProtoReflect.Descriptor instead.
+func (*ComposeRevisionRequest) Descriptor() ([]byte, []int) {
+	return file_fleet_v1_configuration_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *ComposeRevisionRequest) GetComposerJson() string {
+	if x != nil {
+		return x.ComposerJson
+	}
+	return ""
+}
+
+func (x *ComposeRevisionRequest) GetDryRun() bool {
+	if x != nil {
+		return x.DryRun
+	}
+	return false
+}
+
+func (x *ComposeRevisionRequest) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+type ComposeRevisionResponse struct {
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	Valid              bool                   `protobuf:"varint,1,opt,name=valid,proto3" json:"valid,omitempty"`
+	RawYaml            string                 `protobuf:"bytes,2,opt,name=raw_yaml,json=rawYaml,proto3" json:"raw_yaml,omitempty"`
+	RequiredComponents []*ComponentRef        `protobuf:"bytes,3,rep,name=required_components,json=requiredComponents,proto3" json:"required_components,omitempty"`
+	Diagnostics        []string               `protobuf:"bytes,4,rep,name=diagnostics,proto3" json:"diagnostics,omitempty"`
+	Revision           *Revision              `protobuf:"bytes,5,opt,name=revision,proto3" json:"revision,omitempty"`
+	Deduplicated       bool                   `protobuf:"varint,6,opt,name=deduplicated,proto3" json:"deduplicated,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
+func (x *ComposeRevisionResponse) Reset() {
+	*x = ComposeRevisionResponse{}
+	mi := &file_fleet_v1_configuration_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ComposeRevisionResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ComposeRevisionResponse) ProtoMessage() {}
+
+func (x *ComposeRevisionResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_fleet_v1_configuration_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ComposeRevisionResponse.ProtoReflect.Descriptor instead.
+func (*ComposeRevisionResponse) Descriptor() ([]byte, []int) {
+	return file_fleet_v1_configuration_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *ComposeRevisionResponse) GetValid() bool {
+	if x != nil {
+		return x.Valid
+	}
+	return false
+}
+
+func (x *ComposeRevisionResponse) GetRawYaml() string {
+	if x != nil {
+		return x.RawYaml
+	}
+	return ""
+}
+
+func (x *ComposeRevisionResponse) GetRequiredComponents() []*ComponentRef {
+	if x != nil {
+		return x.RequiredComponents
+	}
+	return nil
+}
+
+func (x *ComposeRevisionResponse) GetDiagnostics() []string {
+	if x != nil {
+		return x.Diagnostics
+	}
+	return nil
+}
+
+func (x *ComposeRevisionResponse) GetRevision() *Revision {
+	if x != nil {
+		return x.Revision
+	}
+	return nil
+}
+
+func (x *ComposeRevisionResponse) GetDeduplicated() bool {
+	if x != nil {
+		return x.Deduplicated
+	}
+	return false
+}
+
 var File_fleet_v1_configuration_proto protoreflect.FileDescriptor
 
 const file_fleet_v1_configuration_proto_rawDesc = "" +
@@ -844,19 +1476,73 @@ const file_fleet_v1_configuration_proto_rawDesc = "" +
 	"\x16ValidateConfigResponse\x12\x14\n" +
 	"\x05valid\x18\x01 \x01(\bR\x05valid\x12U\n" +
 	"\x13required_components\x18\x02 \x03(\v2$.arimms.fleet.config.v1.ComponentRefR\x12requiredComponents\x12 \n" +
-	"\vdiagnostics\x18\x03 \x03(\tR\vdiagnostics*m\n" +
+	"\vdiagnostics\x18\x03 \x03(\tR\vdiagnostics\"2\n" +
+	"\x1cListCatalogComponentsRequest\x12\x12\n" +
+	"\x04kind\x18\x01 \x01(\tR\x04kind\"\xfc\x01\n" +
+	"\x10CatalogComponent\x12\x12\n" +
+	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x12\n" +
+	"\x04type\x18\x02 \x01(\tR\x04type\x12!\n" +
+	"\fdisplay_name\x18\x03 \x01(\tR\vdisplayName\x12 \n" +
+	"\vdescription\x18\x04 \x01(\tR\vdescription\x12+\n" +
+	"\x11supported_signals\x18\x05 \x03(\tR\x10supportedSignals\x12\x1f\n" +
+	"\vjson_schema\x18\x06 \x01(\tR\n" +
+	"jsonSchema\x12-\n" +
+	"\x12supervisor_managed\x18\a \x01(\bR\x11supervisorManaged\"\x88\x01\n" +
+	"\x1dListCatalogComponentsResponse\x12'\n" +
+	"\x0fcatalog_version\x18\x01 \x01(\tR\x0ecatalogVersion\x12>\n" +
+	"\x05items\x18\x02 \x03(\v2(.arimms.fleet.config.v1.CatalogComponentR\x05items\"D\n" +
+	"\x14ListTemplatesRequest\x12\x16\n" +
+	"\x06cursor\x18\x01 \x01(\tR\x06cursor\x12\x14\n" +
+	"\x05limit\x18\x02 \x01(\rR\x05limit\"\xf8\x01\n" +
+	"\x1aIntegrationTemplateSummary\x12\x1f\n" +
+	"\vtemplate_id\x18\x01 \x01(\tR\n" +
+	"templateId\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
+	"\vdescription\x18\x03 \x01(\tR\vdescription\x12,\n" +
+	"\x12params_schema_json\x18\x04 \x01(\tR\x10paramsSchemaJson\x12U\n" +
+	"\x13required_components\x18\x05 \x03(\v2$.arimms.fleet.config.v1.ComponentRefR\x12requiredComponents\"\x82\x01\n" +
+	"\x15ListTemplatesResponse\x12H\n" +
+	"\x05items\x18\x01 \x03(\v22.arimms.fleet.config.v1.IntegrationTemplateSummaryR\x05items\x12\x1f\n" +
+	"\vnext_cursor\x18\x02 \x01(\tR\n" +
+	"nextCursor\"\x81\x01\n" +
+	"\x1aInstantiateTemplateRequest\x12\x1f\n" +
+	"\vtemplate_id\x18\x01 \x01(\tR\n" +
+	"templateId\x12\x1f\n" +
+	"\vparams_json\x18\x02 \x01(\tR\n" +
+	"paramsJson\x12!\n" +
+	"\finherit_live\x18\x03 \x01(\bR\vinheritLive\"\xbd\x01\n" +
+	"\x1bInstantiateTemplateResponse\x12\x1d\n" +
+	"\n" +
+	"draft_json\x18\x01 \x01(\tR\tdraftJson\x12(\n" +
+	"\x10raw_yaml_preview\x18\x02 \x01(\tR\x0erawYamlPreview\x12U\n" +
+	"\x13required_components\x18\x03 \x03(\v2$.arimms.fleet.config.v1.ComponentRefR\x12requiredComponents\"x\n" +
+	"\x16ComposeRevisionRequest\x12#\n" +
+	"\rcomposer_json\x18\x01 \x01(\tR\fcomposerJson\x12\x17\n" +
+	"\adry_run\x18\x02 \x01(\bR\x06dryRun\x12 \n" +
+	"\vdescription\x18\x03 \x01(\tR\vdescription\"\xa5\x02\n" +
+	"\x17ComposeRevisionResponse\x12\x14\n" +
+	"\x05valid\x18\x01 \x01(\bR\x05valid\x12\x19\n" +
+	"\braw_yaml\x18\x02 \x01(\tR\arawYaml\x12U\n" +
+	"\x13required_components\x18\x03 \x03(\v2$.arimms.fleet.config.v1.ComponentRefR\x12requiredComponents\x12 \n" +
+	"\vdiagnostics\x18\x04 \x03(\tR\vdiagnostics\x12<\n" +
+	"\brevision\x18\x05 \x01(\v2 .arimms.fleet.config.v1.RevisionR\brevision\x12\"\n" +
+	"\fdeduplicated\x18\x06 \x01(\bR\fdeduplicated*m\n" +
 	"\x0eRevisionSource\x12\x1f\n" +
 	"\x1bREVISION_SOURCE_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18REVISION_SOURCE_RAW_YAML\x10\x01\x12\x1c\n" +
 	"\x18REVISION_SOURCE_COMPOSER\x10\x02*P\n" +
 	"\x0eRevisionStatus\x12\x1f\n" +
 	"\x1bREVISION_STATUS_UNSPECIFIED\x10\x00\x12\x1d\n" +
-	"\x19REVISION_STATUS_VALIDATED\x10\x012\xce\x03\n" +
+	"\x19REVISION_STATUS_VALIDATED\x10\x012\xb7\a\n" +
 	"\x14ConfigurationService\x12o\n" +
 	"\x0eCreateRevision\x12-.arimms.fleet.config.v1.CreateRevisionRequest\x1a..arimms.fleet.config.v1.CreateRevisionResponse\x12f\n" +
 	"\vGetRevision\x12*.arimms.fleet.config.v1.GetRevisionRequest\x1a+.arimms.fleet.config.v1.GetRevisionResponse\x12l\n" +
 	"\rListRevisions\x12,.arimms.fleet.config.v1.ListRevisionsRequest\x1a-.arimms.fleet.config.v1.ListRevisionsResponse\x12o\n" +
-	"\x0eValidateConfig\x12-.arimms.fleet.config.v1.ValidateConfigRequest\x1a..arimms.fleet.config.v1.ValidateConfigResponseBMZKgithub.com/AR-IMMS/fleet-manager/internal/gen/fleet/config/v1;fleetconfigv1b\x06proto3"
+	"\x0eValidateConfig\x12-.arimms.fleet.config.v1.ValidateConfigRequest\x1a..arimms.fleet.config.v1.ValidateConfigResponse\x12\x84\x01\n" +
+	"\x15ListCatalogComponents\x124.arimms.fleet.config.v1.ListCatalogComponentsRequest\x1a5.arimms.fleet.config.v1.ListCatalogComponentsResponse\x12l\n" +
+	"\rListTemplates\x12,.arimms.fleet.config.v1.ListTemplatesRequest\x1a-.arimms.fleet.config.v1.ListTemplatesResponse\x12~\n" +
+	"\x13InstantiateTemplate\x122.arimms.fleet.config.v1.InstantiateTemplateRequest\x1a3.arimms.fleet.config.v1.InstantiateTemplateResponse\x12r\n" +
+	"\x0fComposeRevision\x12..arimms.fleet.config.v1.ComposeRevisionRequest\x1a/.arimms.fleet.config.v1.ComposeRevisionResponseBMZKgithub.com/AR-IMMS/fleet-manager/internal/gen/fleet/config/v1;fleetconfigv1b\x06proto3"
 
 var (
 	file_fleet_v1_configuration_proto_rawDescOnce sync.Once
@@ -871,50 +1557,74 @@ func file_fleet_v1_configuration_proto_rawDescGZIP() []byte {
 }
 
 var file_fleet_v1_configuration_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_fleet_v1_configuration_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_fleet_v1_configuration_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
 var file_fleet_v1_configuration_proto_goTypes = []any{
-	(RevisionSource)(0),            // 0: arimms.fleet.config.v1.RevisionSource
-	(RevisionStatus)(0),            // 1: arimms.fleet.config.v1.RevisionStatus
-	(*ComponentRef)(nil),           // 2: arimms.fleet.config.v1.ComponentRef
-	(*Revision)(nil),               // 3: arimms.fleet.config.v1.Revision
-	(*RevisionSummary)(nil),        // 4: arimms.fleet.config.v1.RevisionSummary
-	(*CreateRevisionRequest)(nil),  // 5: arimms.fleet.config.v1.CreateRevisionRequest
-	(*CreateRevisionResponse)(nil), // 6: arimms.fleet.config.v1.CreateRevisionResponse
-	(*GetRevisionRequest)(nil),     // 7: arimms.fleet.config.v1.GetRevisionRequest
-	(*GetRevisionResponse)(nil),    // 8: arimms.fleet.config.v1.GetRevisionResponse
-	(*ListRevisionsRequest)(nil),   // 9: arimms.fleet.config.v1.ListRevisionsRequest
-	(*ListRevisionsResponse)(nil),  // 10: arimms.fleet.config.v1.ListRevisionsResponse
-	(*ValidateConfigRequest)(nil),  // 11: arimms.fleet.config.v1.ValidateConfigRequest
-	(*ValidateConfigResponse)(nil), // 12: arimms.fleet.config.v1.ValidateConfigResponse
-	(*timestamppb.Timestamp)(nil),  // 13: google.protobuf.Timestamp
+	(RevisionSource)(0),                   // 0: arimms.fleet.config.v1.RevisionSource
+	(RevisionStatus)(0),                   // 1: arimms.fleet.config.v1.RevisionStatus
+	(*ComponentRef)(nil),                  // 2: arimms.fleet.config.v1.ComponentRef
+	(*Revision)(nil),                      // 3: arimms.fleet.config.v1.Revision
+	(*RevisionSummary)(nil),               // 4: arimms.fleet.config.v1.RevisionSummary
+	(*CreateRevisionRequest)(nil),         // 5: arimms.fleet.config.v1.CreateRevisionRequest
+	(*CreateRevisionResponse)(nil),        // 6: arimms.fleet.config.v1.CreateRevisionResponse
+	(*GetRevisionRequest)(nil),            // 7: arimms.fleet.config.v1.GetRevisionRequest
+	(*GetRevisionResponse)(nil),           // 8: arimms.fleet.config.v1.GetRevisionResponse
+	(*ListRevisionsRequest)(nil),          // 9: arimms.fleet.config.v1.ListRevisionsRequest
+	(*ListRevisionsResponse)(nil),         // 10: arimms.fleet.config.v1.ListRevisionsResponse
+	(*ValidateConfigRequest)(nil),         // 11: arimms.fleet.config.v1.ValidateConfigRequest
+	(*ValidateConfigResponse)(nil),        // 12: arimms.fleet.config.v1.ValidateConfigResponse
+	(*ListCatalogComponentsRequest)(nil),  // 13: arimms.fleet.config.v1.ListCatalogComponentsRequest
+	(*CatalogComponent)(nil),              // 14: arimms.fleet.config.v1.CatalogComponent
+	(*ListCatalogComponentsResponse)(nil), // 15: arimms.fleet.config.v1.ListCatalogComponentsResponse
+	(*ListTemplatesRequest)(nil),          // 16: arimms.fleet.config.v1.ListTemplatesRequest
+	(*IntegrationTemplateSummary)(nil),    // 17: arimms.fleet.config.v1.IntegrationTemplateSummary
+	(*ListTemplatesResponse)(nil),         // 18: arimms.fleet.config.v1.ListTemplatesResponse
+	(*InstantiateTemplateRequest)(nil),    // 19: arimms.fleet.config.v1.InstantiateTemplateRequest
+	(*InstantiateTemplateResponse)(nil),   // 20: arimms.fleet.config.v1.InstantiateTemplateResponse
+	(*ComposeRevisionRequest)(nil),        // 21: arimms.fleet.config.v1.ComposeRevisionRequest
+	(*ComposeRevisionResponse)(nil),       // 22: arimms.fleet.config.v1.ComposeRevisionResponse
+	(*timestamppb.Timestamp)(nil),         // 23: google.protobuf.Timestamp
 }
 var file_fleet_v1_configuration_proto_depIdxs = []int32{
 	2,  // 0: arimms.fleet.config.v1.Revision.required_components:type_name -> arimms.fleet.config.v1.ComponentRef
 	0,  // 1: arimms.fleet.config.v1.Revision.source:type_name -> arimms.fleet.config.v1.RevisionSource
 	1,  // 2: arimms.fleet.config.v1.Revision.status:type_name -> arimms.fleet.config.v1.RevisionStatus
-	13, // 3: arimms.fleet.config.v1.Revision.created_at:type_name -> google.protobuf.Timestamp
+	23, // 3: arimms.fleet.config.v1.Revision.created_at:type_name -> google.protobuf.Timestamp
 	2,  // 4: arimms.fleet.config.v1.RevisionSummary.required_components:type_name -> arimms.fleet.config.v1.ComponentRef
 	0,  // 5: arimms.fleet.config.v1.RevisionSummary.source:type_name -> arimms.fleet.config.v1.RevisionSource
 	1,  // 6: arimms.fleet.config.v1.RevisionSummary.status:type_name -> arimms.fleet.config.v1.RevisionStatus
-	13, // 7: arimms.fleet.config.v1.RevisionSummary.created_at:type_name -> google.protobuf.Timestamp
+	23, // 7: arimms.fleet.config.v1.RevisionSummary.created_at:type_name -> google.protobuf.Timestamp
 	3,  // 8: arimms.fleet.config.v1.CreateRevisionResponse.revision:type_name -> arimms.fleet.config.v1.Revision
 	3,  // 9: arimms.fleet.config.v1.GetRevisionResponse.revision:type_name -> arimms.fleet.config.v1.Revision
 	0,  // 10: arimms.fleet.config.v1.ListRevisionsRequest.source:type_name -> arimms.fleet.config.v1.RevisionSource
 	4,  // 11: arimms.fleet.config.v1.ListRevisionsResponse.items:type_name -> arimms.fleet.config.v1.RevisionSummary
 	2,  // 12: arimms.fleet.config.v1.ValidateConfigResponse.required_components:type_name -> arimms.fleet.config.v1.ComponentRef
-	5,  // 13: arimms.fleet.config.v1.ConfigurationService.CreateRevision:input_type -> arimms.fleet.config.v1.CreateRevisionRequest
-	7,  // 14: arimms.fleet.config.v1.ConfigurationService.GetRevision:input_type -> arimms.fleet.config.v1.GetRevisionRequest
-	9,  // 15: arimms.fleet.config.v1.ConfigurationService.ListRevisions:input_type -> arimms.fleet.config.v1.ListRevisionsRequest
-	11, // 16: arimms.fleet.config.v1.ConfigurationService.ValidateConfig:input_type -> arimms.fleet.config.v1.ValidateConfigRequest
-	6,  // 17: arimms.fleet.config.v1.ConfigurationService.CreateRevision:output_type -> arimms.fleet.config.v1.CreateRevisionResponse
-	8,  // 18: arimms.fleet.config.v1.ConfigurationService.GetRevision:output_type -> arimms.fleet.config.v1.GetRevisionResponse
-	10, // 19: arimms.fleet.config.v1.ConfigurationService.ListRevisions:output_type -> arimms.fleet.config.v1.ListRevisionsResponse
-	12, // 20: arimms.fleet.config.v1.ConfigurationService.ValidateConfig:output_type -> arimms.fleet.config.v1.ValidateConfigResponse
-	17, // [17:21] is the sub-list for method output_type
-	13, // [13:17] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	14, // 13: arimms.fleet.config.v1.ListCatalogComponentsResponse.items:type_name -> arimms.fleet.config.v1.CatalogComponent
+	2,  // 14: arimms.fleet.config.v1.IntegrationTemplateSummary.required_components:type_name -> arimms.fleet.config.v1.ComponentRef
+	17, // 15: arimms.fleet.config.v1.ListTemplatesResponse.items:type_name -> arimms.fleet.config.v1.IntegrationTemplateSummary
+	2,  // 16: arimms.fleet.config.v1.InstantiateTemplateResponse.required_components:type_name -> arimms.fleet.config.v1.ComponentRef
+	2,  // 17: arimms.fleet.config.v1.ComposeRevisionResponse.required_components:type_name -> arimms.fleet.config.v1.ComponentRef
+	3,  // 18: arimms.fleet.config.v1.ComposeRevisionResponse.revision:type_name -> arimms.fleet.config.v1.Revision
+	5,  // 19: arimms.fleet.config.v1.ConfigurationService.CreateRevision:input_type -> arimms.fleet.config.v1.CreateRevisionRequest
+	7,  // 20: arimms.fleet.config.v1.ConfigurationService.GetRevision:input_type -> arimms.fleet.config.v1.GetRevisionRequest
+	9,  // 21: arimms.fleet.config.v1.ConfigurationService.ListRevisions:input_type -> arimms.fleet.config.v1.ListRevisionsRequest
+	11, // 22: arimms.fleet.config.v1.ConfigurationService.ValidateConfig:input_type -> arimms.fleet.config.v1.ValidateConfigRequest
+	13, // 23: arimms.fleet.config.v1.ConfigurationService.ListCatalogComponents:input_type -> arimms.fleet.config.v1.ListCatalogComponentsRequest
+	16, // 24: arimms.fleet.config.v1.ConfigurationService.ListTemplates:input_type -> arimms.fleet.config.v1.ListTemplatesRequest
+	19, // 25: arimms.fleet.config.v1.ConfigurationService.InstantiateTemplate:input_type -> arimms.fleet.config.v1.InstantiateTemplateRequest
+	21, // 26: arimms.fleet.config.v1.ConfigurationService.ComposeRevision:input_type -> arimms.fleet.config.v1.ComposeRevisionRequest
+	6,  // 27: arimms.fleet.config.v1.ConfigurationService.CreateRevision:output_type -> arimms.fleet.config.v1.CreateRevisionResponse
+	8,  // 28: arimms.fleet.config.v1.ConfigurationService.GetRevision:output_type -> arimms.fleet.config.v1.GetRevisionResponse
+	10, // 29: arimms.fleet.config.v1.ConfigurationService.ListRevisions:output_type -> arimms.fleet.config.v1.ListRevisionsResponse
+	12, // 30: arimms.fleet.config.v1.ConfigurationService.ValidateConfig:output_type -> arimms.fleet.config.v1.ValidateConfigResponse
+	15, // 31: arimms.fleet.config.v1.ConfigurationService.ListCatalogComponents:output_type -> arimms.fleet.config.v1.ListCatalogComponentsResponse
+	18, // 32: arimms.fleet.config.v1.ConfigurationService.ListTemplates:output_type -> arimms.fleet.config.v1.ListTemplatesResponse
+	20, // 33: arimms.fleet.config.v1.ConfigurationService.InstantiateTemplate:output_type -> arimms.fleet.config.v1.InstantiateTemplateResponse
+	22, // 34: arimms.fleet.config.v1.ConfigurationService.ComposeRevision:output_type -> arimms.fleet.config.v1.ComposeRevisionResponse
+	27, // [27:35] is the sub-list for method output_type
+	19, // [19:27] is the sub-list for method input_type
+	19, // [19:19] is the sub-list for extension type_name
+	19, // [19:19] is the sub-list for extension extendee
+	0,  // [0:19] is the sub-list for field type_name
 }
 
 func init() { file_fleet_v1_configuration_proto_init() }
@@ -928,7 +1638,7 @@ func file_fleet_v1_configuration_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_fleet_v1_configuration_proto_rawDesc), len(file_fleet_v1_configuration_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   11,
+			NumMessages:   21,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

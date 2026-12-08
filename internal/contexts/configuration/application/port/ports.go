@@ -49,3 +49,40 @@ type RevisionStore interface {
 	GetByID(ctx context.Context, revisionID string) (domain.Revision, error)
 	List(ctx context.Context, query RevisionListQuery) (RevisionPage, error)
 }
+
+// CatalogRepository provides read-only access to the curated ar-imms-otelcol component catalog.
+type CatalogRepository interface {
+	Version() string
+	ListComponents(ctx context.Context, kind string) ([]domain.CatalogComponent, error)
+	LookupComponent(ctx context.Context, kind, typ string) (domain.CatalogComponent, bool)
+}
+
+// TemplateListQuery controls cursor-based listing of starter integration templates.
+type TemplateListQuery struct {
+	Cursor string
+	Limit  int
+}
+
+// TemplatePage holds a page of Copy-on-Create templates and the next opaque cursor.
+type TemplatePage struct {
+	Items      []domain.IntegrationTemplate
+	NextCursor string
+}
+
+// InstantiatedDraft holds a Copy-on-Create Composer JSON snapshot ready for editing/compilation.
+type InstantiatedDraft struct {
+	DraftJSON          string
+	RequiredComponents []domain.ComponentRef
+}
+
+// TemplateRepository provides read-only starter templates and Copy-on-Create instantiation.
+type TemplateRepository interface {
+	ListTemplates(ctx context.Context, query TemplateListQuery) (TemplatePage, error)
+	GetTemplate(ctx context.Context, templateID string) (domain.IntegrationTemplate, error)
+	Instantiate(ctx context.Context, templateID string, paramsJSON string) (InstantiatedDraft, error)
+}
+
+// ComposerCompiler performs 1-way deterministic compilation from Composer JSON v1 into LF OTel YAML.
+type ComposerCompiler interface {
+	Compile(ctx context.Context, composerJSON string) (normalizedYAML string, err error)
+}
