@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/session"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/usecase"
 	identitygrpc "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/delivery/grpc"
 	identityhttp "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/delivery/http"
@@ -74,6 +75,7 @@ func wireRuntime(
 	if err != nil {
 		return runtime, fmt.Errorf("initialize identity authenticator: %w", err)
 	}
+	registry := session.NewRegistry()
 	var callbacks *identityopamp.CallbackAdapter
 	if cfg.Enabled {
 		var callbackErr error
@@ -85,6 +87,14 @@ func wireRuntime(
 		if callbackErr != nil {
 			return runtime, fmt.Errorf("initialize OpAMP callbacks: %w", callbackErr)
 		}
+		registry = callbacks.Sessions()
+	}
+	registry.SetObservationStore(identitymongo.NewMongoObservationStore(db.Handle()))
+	if cfg.Enabled {
+		if err := registry.StartObservationPersistence(4, logger); err != nil {
+			return runtime, fmt.Errorf("start observation persistence: %w", err)
+		}
+		resources.add("observation persistence", registry.StopObservationPersistence)
 	}
 	var enrollmentRoutes []*identityhttp.EnrollmentRoutes
 	if cfg.Enrollment.Enabled {

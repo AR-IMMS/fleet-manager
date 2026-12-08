@@ -1,20 +1,14 @@
 package session
 
 import (
+	"context"
 	"time"
 
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 )
 
-// Description contains only selected, bounded, reported resource attributes.
-// These values are evidence, never proof of Agent identity or Node placement.
-type Description struct {
-	ServiceName    string
-	ServiceVersion string
-	Hostname       string
-	OS             string
-	Architecture   string
-}
+type Description = domain.Description
+type Observation = domain.Observation
 
 // Report is one normalized partial OpAMP report. Nil fields are omitted, not
 // explicit clears. No protobuf objects, configuration bodies or errors survive.
@@ -27,32 +21,30 @@ type Report struct {
 	EffectiveConfigPresent bool
 }
 
-// Observation contains connection-scoped reported facts and per-field receipt
-// times. Consumers must evaluate freshness and enrollment independently.
-type Observation struct {
-	Description            Description
-	DescriptionAt          time.Time
-	Health                 string
-	HealthAt               time.Time
-	RemoteConfigStatus     string
-	RemoteConfigStatusAt   time.Time
-	EffectiveConfigSeenAt  time.Time
-	AdvertisedCapabilities uint64
-	CapabilitiesAt         time.Time
-	Sequence               uint64
-	ReceivedAt             time.Time
-}
-
 // Observe accepts reports only from the current live owner. A discontinuity
 // discards potentially incomplete prior state and requests a full report.
 // Duplicate or older messages cannot overwrite observations or refresh them.
 func (r *Registry) Observe(l *Lease, report Report, now time.Time) (accepted, requestFullState bool) {
+	return r.ObserveContext(context.Background(), l, report, now)
+}
+
+// ObserveContext accepts a report into process memory after reserving bounded
+// asynchronous persistence capacity. A store error does not change the OpAMP
+// response; workers retry while the process remains alive.
+func (r *Registry) ObserveContext(ctx context.Context, l *Lease, report Report, now time.Time) (accepted, requestFullState bool) {
+	if l == nil || ctx.Err() != nil {
+		return false, false
+	}
+	agentLock := r.agentLock(l.principal.AgentID())
+	agentLock.Lock()
+	defer agentLock.Unlock()
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	if _, ok := r.pending[l]; !ok || r.latest[l.principal.AgentID()] != l {
+		r.mu.Unlock()
 		return false, false
 	}
 	previous := l.observation
+	r.mu.Unlock()
 	first := previous.ReceivedAt.IsZero()
 	if !first && report.Sequence <= previous.Sequence {
 		return true, true
@@ -83,7 +75,20 @@ func (r *Registry) Observe(l *Lease, report Report, now time.Time) (accepted, re
 	previous.CapabilitiesAt = now
 	previous.Sequence = report.Sequence
 	previous.ReceivedAt = now
+	if l.generation == ^uint64(0) {
+		return false, false
+	}
+	nextGeneration := l.generation + 1
+	if r.store != nil {
+		key := observationKey{agentID: l.principal.AgentID(), enrollmentID: l.principal.EnrollmentID()}
+		var accepted bool
+		nextGeneration, accepted = r.enqueueObservation(key, nextGeneration, previous)
+		if !accepted {
+			return false, false
+		}
+	}
 	l.observation = previous
+	l.generation = nextGeneration
 	return true, first || gap
 }
 
@@ -91,6 +96,9 @@ func (r *Registry) Observe(l *Lease, report Report, now time.Time) (accepted, re
 // last-known data on disconnect. No old-generation data crosses re-enrollment.
 // A new connection starts unknown until it sends its own reports.
 func (r *Registry) GetObservation(agentID domain.AgentID, enrollmentID string) (Observation, bool) {
+	agentLock := r.agentLock(agentID)
+	agentLock.Lock()
+	defer agentLock.Unlock()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	l := r.latest[agentID]

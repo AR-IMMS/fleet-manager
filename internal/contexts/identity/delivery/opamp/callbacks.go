@@ -171,7 +171,7 @@ func (h *CallbackAdapter) connectionCallbacks(
 				closeConn(conn)
 				return nil
 			}
-			accepted, fullState := h.registry.Observe(lease, normalizeReport(message), time.Now().UTC())
+			accepted, fullState := h.registry.ObserveContext(ctx, lease, normalizeReport(message), time.Now().UTC())
 			if !accepted {
 				closeConn(conn)
 				return nil

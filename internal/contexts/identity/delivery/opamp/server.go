@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	platformconfig "github.com/AR-IMMS/fleet-manager/internal/platform/config"
 	"github.com/gorilla/websocket"
@@ -19,16 +20,17 @@ import (
 // OpAMPServer owns one SDK listener and its connections. Start and Stop are
 // serialized by application composition; a successfully started server cannot restart.
 type OpAMPServer struct {
-	server    server.OpAMPServer
-	callbacks *CallbackAdapter
-	config    platformconfig.OpAMPConfig
-	listener  *connectionListener
-	cancel    context.CancelFunc
-	sessions  *connectionSessions
-	started   bool
-	stopped   bool
-	stopErr   error
-	mu        sync.Mutex
+	server     server.OpAMPServer
+	callbacks  *CallbackAdapter
+	config     platformconfig.OpAMPConfig
+	listener   *connectionListener
+	cancel     context.CancelFunc
+	expiryDone chan struct{}
+	sessions   *connectionSessions
+	started    bool
+	stopped    bool
+	stopErr    error
+	mu         sync.Mutex
 }
 
 // NewServer validates settings without opening a listener or reading TLS files.
@@ -91,6 +93,20 @@ func (s *OpAMPServer) Start() error {
 		s.stopped = true
 		return fmt.Errorf("start OpAMP server")
 	}
+	s.expiryDone = make(chan struct{})
+	go func() {
+		defer close(s.expiryDone)
+		ticker := time.NewTicker(5 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-ticker.C:
+				s.callbacks.Sessions().Expire(now.UTC())
+			}
+		}
+	}()
 	s.started = true
 	return nil
 }
@@ -110,6 +126,11 @@ func (s *OpAMPServer) Stop(ctx context.Context) error {
 	s.sessions.drain()
 	s.cancel()
 	s.listener.closeConnections()
+	select {
+	case <-s.expiryDone:
+	case <-ctx.Done():
+		s.stopErr = ctx.Err()
+	}
 	if err := s.server.Stop(ctx); err != nil && !errors.Is(err, net.ErrClosed) {
 		s.stopErr = fmt.Errorf("stop OpAMP server: %w", err)
 	}

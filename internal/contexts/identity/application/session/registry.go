@@ -2,9 +2,12 @@
 package session
 
 import (
+	"context"
+	"log/slog"
 	"sync"
 	"time"
 
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 )
 
@@ -33,18 +36,33 @@ type Snapshot struct {
 type Lease struct {
 	principal   domain.Principal
 	serial      uint64
+	generation  uint64
 	disconnect  func()
 	snapshot    Snapshot
 	observation Observation
+	openedAt    time.Time
 }
 
 // Registry admits pending connections and selects one authenticated owner per Agent.
 // Socket callbacks execute outside its lock; callers still authorize every message.
 type Registry struct {
-	mu      sync.Mutex
-	serial  uint64
-	pending map[*Lease]struct{}
-	latest  map[domain.AgentID]*Lease
+	mu sync.Mutex
+	// Agent state operations use a fixed set of locks, so unrelated Agents do
+	// not wait on Mongo I/O and registry lifetime does not grow a lock per Agent.
+	agentLocks [64]sync.Mutex
+	serial     uint64
+	store      port.ObservationStore
+	pending    map[*Lease]struct{}
+	latest     map[domain.AgentID]*Lease
+
+	persistenceMu      sync.Mutex
+	persistenceQueue   chan observationKey
+	persistencePending map[observationKey]*pendingObservation
+	persistenceCancel  context.CancelFunc
+	persistenceDone    chan struct{}
+	persistenceLogger  *slog.Logger
+	persistenceStarted bool
+	persistenceStopped bool
 }
 
 // NewRegistry starts with no connectivity evidence, including after restart.
@@ -64,14 +82,29 @@ func (r *Registry) Open(p domain.Principal, disconnect func()) *Lease {
 		return nil
 	}
 	r.serial++
-	l := &Lease{principal: p, serial: r.serial, disconnect: disconnect, snapshot: Snapshot{AgentID: p.AgentID(), EnrollmentID: p.EnrollmentID(), Status: Unknown}}
+	l := &Lease{principal: p, serial: r.serial, openedAt: time.Now().UTC(), disconnect: disconnect, snapshot: Snapshot{AgentID: p.AgentID(), EnrollmentID: p.EnrollmentID(), Status: Unknown}}
 	r.pending[l] = struct{}{}
 	return l
+}
+
+func (r *Registry) agentLock(id domain.AgentID) *sync.Mutex {
+	// FNV-1a selects a stable shard without allocating a per-Agent lock entry.
+	hash := uint32(2166136261)
+	for _, value := range id.String() {
+		hash = (hash ^ uint32(value)) * 16777619
+	}
+	return &r.agentLocks[hash%uint32(len(r.agentLocks))]
 }
 
 // Accept records an already-authorized message, rejecting superseded leases.
 // A delayed first report from an older admitted connection cannot steal ownership.
 func (r *Registry) Accept(l *Lease, now time.Time) bool {
+	if l == nil {
+		return false
+	}
+	agentLock := r.agentLock(l.principal.AgentID())
+	agentLock.Lock()
+	defer agentLock.Unlock()
 	r.mu.Lock()
 	if _, ok := r.pending[l]; !ok {
 		r.mu.Unlock()
@@ -82,6 +115,9 @@ func (r *Registry) Accept(l *Lease, now time.Time) bool {
 	if old != nil && old.serial > l.serial {
 		r.mu.Unlock()
 		return false
+	}
+	if old != nil && old.principal.EnrollmentID() == l.principal.EnrollmentID() {
+		l.generation = old.generation
 	}
 	if old == nil && len(r.latest) >= maxTracked {
 		// Only discard ended evidence; never evict a live owner to admit another Agent.
@@ -121,6 +157,12 @@ func (r *Registry) Accept(l *Lease, now time.Time) bool {
 
 // Close ends only the given lease; late close callbacks cannot end a newer owner.
 func (r *Registry) Close(l *Lease, now time.Time) {
+	if l == nil {
+		return
+	}
+	agentLock := r.agentLock(l.principal.AgentID())
+	agentLock.Lock()
+	defer agentLock.Unlock()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.endLocked(l, now)
@@ -140,14 +182,25 @@ func (r *Registry) endLocked(l *Lease, now time.Time) {
 // A retry for an older enrollment cannot invalidate a newly enrolled Agent.
 func (r *Registry) InvalidateEnrollment(agentID domain.AgentID, enrollmentID string) {
 	r.mu.Lock()
-	var closes []func()
+	candidates := make([]*Lease, 0)
 	for l := range r.pending {
 		if l.principal.AgentID() == agentID && l.principal.EnrollmentID() == enrollmentID {
-			closes = append(closes, l.disconnect)
-			r.endLocked(l, time.Now().UTC())
+			candidates = append(candidates, l)
 		}
 	}
 	r.mu.Unlock()
+	var closes []func()
+	lock := r.agentLock(agentID)
+	for _, l := range candidates {
+		lock.Lock()
+		r.mu.Lock()
+		if _, ok := r.pending[l]; ok && l.principal.EnrollmentID() == enrollmentID {
+			closes = append(closes, l.disconnect)
+			r.endLocked(l, time.Now().UTC())
+		}
+		r.mu.Unlock()
+		lock.Unlock()
+	}
 	for _, closeConn := range closes {
 		closeConn()
 	}
@@ -156,6 +209,9 @@ func (r *Registry) InvalidateEnrollment(agentID domain.AgentID, enrollmentID str
 // Get returns evidence for an exact enrollment. Silence past the caller's
 // freshness budget becomes UNKNOWN, not proof of a disconnected socket.
 func (r *Registry) Get(agentID domain.AgentID, enrollmentID string, now time.Time, freshness time.Duration) Snapshot {
+	agentLock := r.agentLock(agentID)
+	agentLock.Lock()
+	defer agentLock.Unlock()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	l := r.latest[agentID]
