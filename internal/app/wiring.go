@@ -5,6 +5,11 @@ import (
 	"fmt"
 	"log/slog"
 
+	configusecase "github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/application/usecase"
+	configgrpc "github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/delivery/grpc"
+	configmongo "github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/infrastructure/mongodb"
+	configvalidator "github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/infrastructure/validator"
+	configyaml "github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/infrastructure/yamlparse"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/session"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/usecase"
 	identitygrpc "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/delivery/grpc"
@@ -63,6 +68,9 @@ func wireRuntime(
 
 	if err := identitymongo.InitializeSchema(ctx, db.Handle()); err != nil {
 		return runtime, fmt.Errorf("initialize identity schema: %w", err)
+	}
+	if err := configmongo.InitializeSchema(ctx, db.Handle()); err != nil {
+		return runtime, fmt.Errorf("initialize configuration schema: %w", err)
 	}
 	runtime.credentialStore, err = identitymongo.NewMongoCredentialStore(db.Handle())
 	if err != nil {
@@ -130,13 +138,43 @@ func wireRuntime(
 		if grpcErr != nil {
 			return runtime, fmt.Errorf("initialize enrollment gRPC adapter: %w", grpcErr)
 		}
+		configStore, configStoreErr := configmongo.NewMongoRevisionStore(db.Handle())
+		if configStoreErr != nil {
+			return runtime, fmt.Errorf("initialize configuration store: %w", configStoreErr)
+		}
+		configGuard := configyaml.NewSecretGuard()
+		configExtractor := configyaml.NewExtractor()
+		configValidator := configvalidator.NewOtelcolValidator(configvalidator.Options{
+			BinaryPath:     cfg.Validator.BinaryPath,
+			Timeout:        cfg.Validator.Timeout,
+			MaxConcurrency: cfg.Validator.MaxConcurrency,
+		})
+		configGRPCHandler, configGRPCErr := configgrpc.NewHandler(configgrpc.Dependencies{
+			Create: configusecase.CreateRevisionUseCase{
+				Guard:        configGuard,
+				Extractor:    configExtractor,
+				Validator:    configValidator,
+				Store:        configStore,
+				MaxYAMLBytes: cfg.Validator.MaxYAMLBytes,
+			},
+			Validate: configusecase.ValidateConfigUseCase{
+				Guard:        configGuard,
+				Extractor:    configExtractor,
+				Validator:    configValidator,
+				MaxYAMLBytes: cfg.Validator.MaxYAMLBytes,
+			},
+			Queries: configusecase.QueryRevisionUseCase{Store: configStore},
+		})
+		if configGRPCErr != nil {
+			return runtime, fmt.Errorf("initialize configuration gRPC adapter: %w", configGRPCErr)
+		}
 		runtime.grpc, err = grpcapi.NewServer(grpcapi.ServerOptions{
 			ListenAddress: cfg.GRPC.ListenAddress,
 			TLSCertFile:   cfg.HTTP.TLSCertFile,
 			TLSKeyFile:    cfg.HTTP.TLSKeyFile,
 			ClientCAFile:  cfg.HTTP.ClientCAFile,
 			AllowedCoreCN: cfg.Enrollment.CoreClientCN,
-		}, grpcHandler)
+		}, grpcHandler, configGRPCHandler)
 		if err != nil {
 			return runtime, fmt.Errorf("initialize gRPC server: %w", err)
 		}

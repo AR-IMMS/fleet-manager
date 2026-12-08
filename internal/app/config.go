@@ -24,6 +24,9 @@ type GRPCConfig = platformconfig.GRPCConfig
 // EnrollmentConfig contains enrollment route and secret escrow settings.
 type EnrollmentConfig = platformconfig.EnrollmentConfig
 
+// ValidatorConfig contains native OTel Collector validator settings.
+type ValidatorConfig = platformconfig.ValidatorConfig
+
 // LookupEnv reads a runtime setting.
 type LookupEnv = platformconfig.LookupEnv
 
