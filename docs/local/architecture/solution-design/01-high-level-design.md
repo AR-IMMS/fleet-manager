@@ -132,6 +132,10 @@ sequenceDiagram
 
 Invariants: immutable revision ≠ content digest ≠ assignment generation ≠ protocol hash. Freeze targets at confirm, recheck trust/scope before dispatch, fence competing writes. Local rollback does not automatically change desired assignment; suppress reoffer of rejected intent until authorized retry/rollback. Cancel cannot undo applied changes. `Applied` ≠ `Healthy` ≠ `Telemetry verified`. No success without matching evidence. Policies reuse deployments; overlapping enforcing intents blocked until conflict contract exists.
 
+## Observation persistence guarantee
+
+The current OpAMP observation path accepts a report into process memory after it reserves bounded persistence capacity. Per-Agent lock shards protect ownership and observation updates; a bounded worker queue coalesces pending snapshots by exact Agent and enrollment. Workers retry transient MongoDB failures while the process remains alive, and MongoDB rejects writes with an older generation. An accepted report therefore means **in-process acceptance**, not a durable database acknowledgment. A process crash or shutdown before the worker flushes a snapshot can lose that latest observation. This persistence behavior does not change OpAMP responses or shared API contracts.
+
 ## 6. Deployment diagram (target, not live inventory)
 
 ```mermaid

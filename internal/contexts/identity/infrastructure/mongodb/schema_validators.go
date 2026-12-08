@@ -24,6 +24,7 @@ func supportCollectionNames() []string {
 		gatesCollectionName,
 		gateOperationsName,
 		enrollmentOutboxName,
+		observationsCollectionName,
 	}
 }
 

@@ -228,7 +228,6 @@ func TestFleetServiceAllEightRPCsAndValidation(t *testing.T) {
 		agentResp.GetAgent().GetEnrollmentId() != testEnrollmentID {
 		t.Fatalf("unexpected GetAgent response: %+v", agentResp)
 	}
-
 	limit := uint32(10)
 	nodeFilter := "node-1"
 	statusFilter := fleetv1.TrustStatus_TRUST_STATUS_ACTIVE
@@ -245,7 +244,6 @@ func TestFleetServiceAllEightRPCsAndValidation(t *testing.T) {
 		listResp.Items[1].EnrollmentId != nil || listResp.Items[1].NodeId != nil {
 		t.Fatalf("unexpected ListAgents response: %+v", listResp)
 	}
-
 	byNodeResp, err := client.GetActiveAgentByNode(ctx, &fleetv1.GetActiveAgentByNodeRequest{NodeId: "node-1"})
 	if err != nil {
 		t.Fatalf("GetActiveAgentByNode error: %v", err)
@@ -317,6 +315,24 @@ func TestFleetServiceAllEightRPCsAndValidation(t *testing.T) {
 		if status.Code(err) != tc.wantCode {
 			t.Fatalf("error %v mapped to code=%v, want %v", tc.domainErr, status.Code(err), tc.wantCode)
 		}
+	}
+}
+
+func TestGeneratedFleetContractExcludesUnapprovedInventoryFields(t *testing.T) {
+	agentFields := (&fleetv1.AgentView{}).ProtoReflect().Descriptor().Fields()
+	if agentFields.ByName("inventory") != nil {
+		t.Fatal("AgentView includes inventory outside the pinned G01.2 proto")
+	}
+
+	listFields := (&fleetv1.ListAgentsRequest{}).ProtoReflect().Descriptor().Fields()
+	if listFields.ByName("search") != nil {
+		t.Error("ListAgentsRequest includes proposed field search outside the pinned G01.2 proto")
+	}
+	if listFields.ByName("connectivity_status") != nil {
+		t.Error("ListAgentsRequest includes proposed field connectivity_status outside the pinned G01.2 proto")
+	}
+	if listFields.ByName("health_status") != nil {
+		t.Error("ListAgentsRequest includes proposed field health_status outside the pinned G01.2 proto")
 	}
 }
 
