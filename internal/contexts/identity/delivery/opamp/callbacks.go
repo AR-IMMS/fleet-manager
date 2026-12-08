@@ -17,6 +17,12 @@ import (
 	"github.com/open-telemetry/opamp-go/server/types"
 )
 
+const serverCapabilities = uint64(
+	protobufs.ServerCapabilities_ServerCapabilities_AcceptsStatus |
+		protobufs.ServerCapabilities_ServerCapabilities_OffersRemoteConfig |
+		protobufs.ServerCapabilities_ServerCapabilities_AcceptsEffectiveConfig,
+)
+
 // ConnectionAuthenticator is the delivery-owned authentication dependency.
 // Implementations must honor cancellation and return safe application error classifications.
 type ConnectionAuthenticator interface {
@@ -171,19 +177,38 @@ func (h *CallbackAdapter) connectionCallbacks(
 				closeConn(conn)
 				return nil
 			}
-			accepted, fullState := h.registry.ObserveContext(ctx, lease, normalizeReport(message), time.Now().UTC())
-			if !accepted {
+			uidCopy := append([]byte(nil), message.InstanceUid...)
+			h.registry.BindRemoteConfigSender(lease, func(sendCtx context.Context, cfgHash, rawYAML []byte) error {
+				return conn.Send(sendCtx, &protobufs.ServerToAgent{
+					InstanceUid:  uidCopy,
+					Capabilities: serverCapabilities,
+					RemoteConfig: &protobufs.AgentRemoteConfig{
+						Config: &protobufs.AgentConfigMap{
+							ConfigMap: map[string]*protobufs.AgentConfigObject{
+								"": {
+									Body:        append([]byte(nil), rawYAML...),
+									ContentType: "text/yaml",
+								},
+							},
+						},
+						ConfigHash: append([]byte(nil), cfgHash...),
+					},
+				})
+			})
+			result := h.registry.ObserveReportContext(ctx, lease, normalizeReport(message), time.Now().UTC())
+			if !result.Accepted {
 				closeConn(conn)
 				return nil
 			}
-			// Advertise only implemented status acceptance, not remote configuration
-			// or effective configuration delivery/inspection.
 			response := &protobufs.ServerToAgent{
 				InstanceUid:  append([]byte(nil), message.InstanceUid...),
-				Capabilities: uint64(protobufs.ServerCapabilities_ServerCapabilities_AcceptsStatus),
+				Capabilities: serverCapabilities,
 			}
-			if fullState {
-				response.Flags = uint64(protobufs.ServerToAgentFlags_ServerToAgentFlags_ReportFullState)
+			if result.RequestFullState {
+				response.Flags |= uint64(protobufs.ServerToAgentFlags_ServerToAgentFlags_ReportFullState)
+			}
+			if result.RequestAvailableComponents {
+				response.Flags |= uint64(protobufs.ServerToAgentFlags_ServerToAgentFlags_ReportAvailableComponents)
 			}
 			return response
 		},

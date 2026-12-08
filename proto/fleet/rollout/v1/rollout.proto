@@ -1,0 +1,96 @@
+syntax = "proto3";
+
+package arimms.fleet.rollout.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/AR-IMMS/fleet-manager/internal/gen/fleet/rollout/v1;fleetrolloutv1";
+
+// Internal unary Rollout API for Core Backend over mTLS.
+// Mutating RPCs require gRPC metadata x-arimms-actor-id (fail-closed PermissionDenied)
+// and an idempotency key (x-idempotency-key metadata or request.idempotency_key).
+service RolloutService {
+  // Assigns a validated configuration revision to one online Linux Agent (MANUAL ownership).
+  rpc AssignAgent(AssignAgentRequest) returns (AssignAgentResponse);
+
+  // Reads the single active assignment and convergence hashes for one Agent.
+  rpc GetAssignment(GetAssignmentRequest) returns (GetAssignmentResponse);
+
+  // Rolls back one Agent to previous_revision_id or an explicit validated target revision.
+  rpc RollbackAgent(RollbackAgentRequest) returns (RollbackAgentResponse);
+
+  // Releases MANUAL ownership so policy-based reconciliation can resume in G07.
+  rpc ReleaseManualOwnership(ReleaseManualOwnershipRequest) returns (ReleaseManualOwnershipResponse);
+}
+
+enum ManagedBy {
+  MANAGED_BY_UNSPECIFIED = 0;
+  MANAGED_BY_MANUAL = 1;
+  MANAGED_BY_DEPLOYMENT = 2;
+  MANAGED_BY_POLICY = 3;
+}
+
+enum AssignmentState {
+  ASSIGNMENT_STATE_UNSPECIFIED = 0;
+  ASSIGNMENT_STATE_DESIRED = 1;
+  ASSIGNMENT_STATE_RECEIVED = 2;
+  ASSIGNMENT_STATE_APPLYING = 3;
+  ASSIGNMENT_STATE_APPLIED = 4;
+  ASSIGNMENT_STATE_EFFECTIVE = 5;
+  ASSIGNMENT_STATE_FAILED = 6;
+  ASSIGNMENT_STATE_CONFLICT = 7;
+}
+
+message Assignment {
+  string agent_id = 1;
+  string enrollment_id = 2;
+  ManagedBy managed_by = 3;
+  string owner_id = 4;
+  string desired_revision_id = 5;
+  string desired_hash = 6;
+  string previous_revision_id = 7;
+  string reported_hash = 8;
+  string effective_hash = 9;
+  AssignmentState state = 10;
+  string last_error = 11;
+  string updated_by = 12;
+  google.protobuf.Timestamp updated_at = 13;
+  google.protobuf.Timestamp effective_at = 14;
+}
+
+message AssignAgentRequest {
+  string agent_id = 1;
+  string revision_id = 2;
+  string idempotency_key = 3;
+}
+
+message AssignAgentResponse {
+  Assignment assignment = 1;
+}
+
+message GetAssignmentRequest {
+  string agent_id = 1;
+}
+
+message GetAssignmentResponse {
+  Assignment assignment = 1;
+}
+
+message RollbackAgentRequest {
+  string agent_id = 1;
+  string target_revision_id = 2;
+  string idempotency_key = 3;
+}
+
+message RollbackAgentResponse {
+  Assignment assignment = 1;
+}
+
+message ReleaseManualOwnershipRequest {
+  string agent_id = 1;
+  string idempotency_key = 2;
+}
+
+message ReleaseManualOwnershipResponse {
+  Assignment assignment = 1;
+}

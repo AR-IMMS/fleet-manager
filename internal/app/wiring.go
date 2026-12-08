@@ -17,6 +17,13 @@ import (
 	identityopamp "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/delivery/opamp"
 	identityrestate "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/delivery/restate"
 	identitymongo "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/infrastructure/mongodb"
+	rolloutport "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/application/port"
+	rolloutusecase "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/application/usecase"
+	rolloutgrpc "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/delivery/grpc"
+	rolloutrestate "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/delivery/restate"
+	rolloutadapters "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/infrastructure/adapters"
+	rolloutmongo "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/infrastructure/mongodb"
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/infrastructure/restateclient"
 	"github.com/AR-IMMS/fleet-manager/internal/platform/grpcapi"
 	httpserver "github.com/AR-IMMS/fleet-manager/internal/platform/httpserver"
 	"github.com/AR-IMMS/fleet-manager/internal/platform/mongodb"
@@ -71,6 +78,9 @@ func wireRuntime(
 	}
 	if err := configmongo.InitializeSchema(ctx, db.Handle()); err != nil {
 		return runtime, fmt.Errorf("initialize configuration schema: %w", err)
+	}
+	if err := rolloutmongo.InitializeSchema(ctx, db.Handle()); err != nil {
+		return runtime, fmt.Errorf("initialize rollout schema: %w", err)
 	}
 	runtime.credentialStore, err = identitymongo.NewMongoCredentialStore(db.Handle())
 	if err != nil {
@@ -168,13 +178,45 @@ func wireRuntime(
 		if configGRPCErr != nil {
 			return runtime, fmt.Errorf("initialize configuration gRPC adapter: %w", configGRPCErr)
 		}
+		rolloutStore, rolloutStoreErr := rolloutmongo.NewMongoAssignmentStore(db.Handle())
+		if rolloutStoreErr != nil {
+			return runtime, fmt.Errorf("initialize rollout store: %w", rolloutStoreErr)
+		}
+		reconcilerUC := rolloutusecase.AgentReconcilerUseCase{
+			Revisions: rolloutadapters.ConfigurationRevisionReader{Store: configStore},
+			Delivery:  rolloutadapters.IdentityAgentDelivery{Registry: registry},
+			Store:     rolloutStore,
+		}
+		var rolloutDispatcher rolloutport.ReconcilerDispatcher
+		if cfg.Restate.Enabled && cfg.Restate.IngressURL != "" {
+			rolloutDispatcher, err = restateclient.NewRestateDispatcher(cfg.Restate.IngressURL, cfg.Restate.IngressAuthKey, reconcilerUC)
+			if err != nil {
+				return runtime, fmt.Errorf("initialize rollout Restate dispatcher: %w", err)
+			}
+		} else {
+			rolloutDispatcher, err = restateclient.NewDirectDispatcher(reconcilerUC)
+			if err != nil {
+				return runtime, fmt.Errorf("initialize rollout direct dispatcher: %w", err)
+			}
+		}
+		if callbacks != nil {
+			observer := newQueuedRemoteConfigObserver(rolloutDispatcher, logger)
+			registry.SetRemoteConfigObserver(observer)
+			resources.add("remote config observer", observer.Stop)
+		}
+		rolloutGRPCHandler, rolloutGRPCErr := rolloutgrpc.NewHandler(rolloutgrpc.Dependencies{
+			Dispatcher: rolloutDispatcher,
+		})
+		if rolloutGRPCErr != nil {
+			return runtime, fmt.Errorf("initialize rollout gRPC adapter: %w", rolloutGRPCErr)
+		}
 		runtime.grpc, err = grpcapi.NewServer(grpcapi.ServerOptions{
 			ListenAddress: cfg.GRPC.ListenAddress,
 			TLSCertFile:   cfg.HTTP.TLSCertFile,
 			TLSKeyFile:    cfg.HTTP.TLSKeyFile,
 			ClientCAFile:  cfg.HTTP.ClientCAFile,
 			AllowedCoreCN: cfg.Enrollment.CoreClientCN,
-		}, grpcHandler, configGRPCHandler)
+		}, grpcHandler, configGRPCHandler, rolloutGRPCHandler)
 		if err != nil {
 			return runtime, fmt.Errorf("initialize gRPC server: %w", err)
 		}
@@ -213,7 +255,11 @@ func wireRuntime(
 			if err != nil {
 				return runtime, err
 			}
-			runtime.restate, err = orchestration.NewHost(cfg.Restate, logger, handler.Definition())
+			reconcilerObject, err := rolloutrestate.NewAgentReconcilerObject(reconcilerUC)
+			if err != nil {
+				return runtime, err
+			}
+			runtime.restate, err = orchestration.NewHost(cfg.Restate, logger, handler.Definition(), reconcilerObject.Definition())
 			if err != nil {
 				return runtime, err
 			}

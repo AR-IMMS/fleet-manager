@@ -1,0 +1,170 @@
+// Package grpc exposes RolloutService over the private mTLS gRPC server.
+package grpc
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/application/port"
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/domain"
+	fleetrolloutv1 "github.com/AR-IMMS/fleet-manager/internal/gen/fleet/rollout/v1"
+	"google.golang.org/grpc"
+	"google.golang.org/protobuf/types/known/timestamppb"
+)
+
+// Dependencies holds the Rollout application dispatcher required by gRPC.
+type Dependencies struct {
+	Dispatcher port.ReconcilerDispatcher
+}
+
+// Handler implements fleetrolloutv1.RolloutServiceServer.
+type Handler struct {
+	fleetrolloutv1.UnimplementedRolloutServiceServer
+	dispatcher port.ReconcilerDispatcher
+}
+
+// NewHandler verifies required Rollout dispatcher dependencies before registration.
+func NewHandler(deps Dependencies) (*Handler, error) {
+	if deps.Dispatcher == nil {
+		return nil, fmt.Errorf("rollout dispatcher is required")
+	}
+	return &Handler{dispatcher: deps.Dispatcher}, nil
+}
+
+// Register binds RolloutService onto registrar.
+func (h *Handler) Register(registrar grpc.ServiceRegistrar) {
+	fleetrolloutv1.RegisterRolloutServiceServer(registrar, h)
+}
+
+// AssignAgent assigns a validated revision to a single online Linux Agent under MANUAL ownership.
+func (h *Handler) AssignAgent(ctx context.Context, req *fleetrolloutv1.AssignAgentRequest) (*fleetrolloutv1.AssignAgentResponse, error) {
+	if req == nil {
+		return nil, mapError(fmt.Errorf("%w: request is required", domain.ErrInvalidRequest))
+	}
+	caller, err := requireCallerContext(ctx, req.GetIdempotencyKey())
+	if err != nil {
+		return nil, err
+	}
+	assignment, err := h.dispatcher.Assign(ctx, port.AssignCommand{
+		AgentID:        req.GetAgentId(),
+		RevisionID:     req.GetRevisionId(),
+		ManagedBy:      domain.ManagedByManual,
+		OwnerID:        caller.ActorID,
+		ActorID:        caller.ActorID,
+		IdempotencyKey: caller.IdempotencyKey,
+	})
+	if err != nil {
+		return nil, mapError(err)
+	}
+	return &fleetrolloutv1.AssignAgentResponse{Assignment: toProtoAssignment(assignment)}, nil
+}
+
+// GetAssignment reads the current convergence state of a single Agent assignment.
+func (h *Handler) GetAssignment(ctx context.Context, req *fleetrolloutv1.GetAssignmentRequest) (*fleetrolloutv1.GetAssignmentResponse, error) {
+	if req == nil {
+		return nil, mapError(fmt.Errorf("%w: request is required", domain.ErrInvalidRequest))
+	}
+	assignment, err := h.dispatcher.GetAssignment(ctx, req.GetAgentId())
+	if err != nil {
+		return nil, mapError(err)
+	}
+	return &fleetrolloutv1.GetAssignmentResponse{Assignment: toProtoAssignment(assignment)}, nil
+}
+
+// RollbackAgent restores previous_revision_id (or an explicit target revision).
+func (h *Handler) RollbackAgent(ctx context.Context, req *fleetrolloutv1.RollbackAgentRequest) (*fleetrolloutv1.RollbackAgentResponse, error) {
+	if req == nil {
+		return nil, mapError(fmt.Errorf("%w: request is required", domain.ErrInvalidRequest))
+	}
+	caller, err := requireCallerContext(ctx, req.GetIdempotencyKey())
+	if err != nil {
+		return nil, err
+	}
+	assignment, err := h.dispatcher.Rollback(ctx, port.RollbackCommand{
+		AgentID:          req.GetAgentId(),
+		TargetRevisionID: req.GetTargetRevisionId(),
+		ActorID:          caller.ActorID,
+		IdempotencyKey:   caller.IdempotencyKey,
+	})
+	if err != nil {
+		return nil, mapError(err)
+	}
+	return &fleetrolloutv1.RollbackAgentResponse{Assignment: toProtoAssignment(assignment)}, nil
+}
+
+// ReleaseManualOwnership unlocks a MANUAL assignment so Policy reconciliation can resume.
+func (h *Handler) ReleaseManualOwnership(ctx context.Context, req *fleetrolloutv1.ReleaseManualOwnershipRequest) (*fleetrolloutv1.ReleaseManualOwnershipResponse, error) {
+	if req == nil {
+		return nil, mapError(fmt.Errorf("%w: request is required", domain.ErrInvalidRequest))
+	}
+	caller, err := requireCallerContext(ctx, req.GetIdempotencyKey())
+	if err != nil {
+		return nil, err
+	}
+	assignment, err := h.dispatcher.ReleaseManual(ctx, port.ReleaseManualCommand{
+		AgentID:        req.GetAgentId(),
+		ActorID:        caller.ActorID,
+		IdempotencyKey: caller.IdempotencyKey,
+	})
+	if err != nil {
+		return nil, mapError(err)
+	}
+	return &fleetrolloutv1.ReleaseManualOwnershipResponse{Assignment: toProtoAssignment(assignment)}, nil
+}
+
+func toProtoAssignment(a domain.Assignment) *fleetrolloutv1.Assignment {
+	var effAt *timestamppb.Timestamp
+	if !a.EffectiveAt.IsZero() {
+		effAt = timestamppb.New(a.EffectiveAt)
+	}
+	return &fleetrolloutv1.Assignment{
+		AgentId:            a.AgentID,
+		EnrollmentId:       a.EnrollmentID,
+		ManagedBy:          toProtoManagedBy(a.ManagedBy),
+		OwnerId:            a.OwnerID,
+		DesiredRevisionId:  a.DesiredRevisionID,
+		DesiredHash:        a.DesiredHash,
+		PreviousRevisionId: a.PreviousRevisionID,
+		ReportedHash:       a.ReportedHash,
+		EffectiveHash:      a.EffectiveHash,
+		State:              toProtoState(a.State),
+		LastError:          a.LastError,
+		UpdatedBy:          a.UpdatedBy,
+		UpdatedAt:          timestamppb.New(a.UpdatedAt),
+		EffectiveAt:        effAt,
+	}
+}
+
+func toProtoManagedBy(m domain.ManagedBy) fleetrolloutv1.ManagedBy {
+	switch m {
+	case domain.ManagedByManual:
+		return fleetrolloutv1.ManagedBy_MANAGED_BY_MANUAL
+	case domain.ManagedByDeployment:
+		return fleetrolloutv1.ManagedBy_MANAGED_BY_DEPLOYMENT
+	case domain.ManagedByPolicy:
+		return fleetrolloutv1.ManagedBy_MANAGED_BY_POLICY
+	default:
+		return fleetrolloutv1.ManagedBy_MANAGED_BY_UNSPECIFIED
+	}
+}
+
+func toProtoState(s domain.AssignmentState) fleetrolloutv1.AssignmentState {
+	switch s {
+	case domain.AssignmentStateDesired:
+		return fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_DESIRED
+	case domain.AssignmentStateReceived:
+		return fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_RECEIVED
+	case domain.AssignmentStateApplying:
+		return fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_APPLYING
+	case domain.AssignmentStateApplied:
+		return fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_APPLIED
+	case domain.AssignmentStateEffective:
+		return fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_EFFECTIVE
+	case domain.AssignmentStateFailed:
+		return fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_FAILED
+	case domain.AssignmentStateConflict:
+		return fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_CONFLICT
+	default:
+		return fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_UNSPECIFIED
+	}
+}

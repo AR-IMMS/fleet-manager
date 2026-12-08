@@ -289,10 +289,6 @@ linters:
             - github.com/AR-IMMS/fleet-manager/internal/shared
             - github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/application
             - github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/domain
-            - github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/application/port
-            - github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/domain
-            - github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port
-            - github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain
           deny:
             - pkg: github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/infrastructure
               desc: application must depend on ports, not adapters
@@ -304,6 +300,88 @@ linters:
               desc: application must not import app
             - pkg: github.com/AR-IMMS/fleet-manager/internal/platform
               desc: application must not import platform
+        rollout-ports:
+          list-mode: strict
+          files:
+            - "**/internal/contexts/rollout/application/port/*.go"
+          allow:
+            - $gostd
+            - github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/domain
+        rollout-persistence:
+          list-mode: strict
+          files:
+            - "**/internal/contexts/rollout/infrastructure/mongodb/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/domain
+            - github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/application/port
+            - github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/infrastructure/mongodb
+            - github.com/AR-IMMS/fleet-manager/internal/platform
+            - github.com/AR-IMMS/fleet-manager/internal/shared
+            - go.mongodb.org/mongo-driver
+          deny:
+            - pkg: github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/application/usecase
+              desc: persistence must depend on ports, not use cases
+            - pkg: github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/delivery
+              desc: persistence must not import delivery
+            - pkg: github.com/AR-IMMS/fleet-manager/internal/contexts/operations
+              desc: rollout must not import operations
+        rollout-adapters:
+          list-mode: strict
+          files:
+            - "**/internal/contexts/rollout/infrastructure/adapters/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/domain
+            - github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/application/port
+            - github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/application/port
+            - github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/domain
+            - github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/session
+            - github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain
+            - github.com/AR-IMMS/fleet-manager/internal/shared
+          deny:
+            - pkg: github.com/AR-IMMS/fleet-manager/internal/contexts/operations
+              desc: rollout must not import operations
+        rollout-restateclient:
+          list-mode: strict
+          files:
+            - "**/internal/contexts/rollout/infrastructure/restateclient/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/domain
+            - github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/application/port
+            - github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/application/usecase
+            - github.com/restatedev/sdk-go
+          deny:
+            - pkg: github.com/AR-IMMS/fleet-manager/internal/contexts/operations
+              desc: rollout must not import operations
+        rollout-delivery:
+          list-mode: strict
+          files:
+            - "**/internal/contexts/rollout/delivery/**/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/AR-IMMS/fleet-manager/internal/contexts/rollout
+            - github.com/AR-IMMS/fleet-manager/internal/gen/fleet/rollout/v1
+            - github.com/AR-IMMS/fleet-manager/internal/platform
+            - github.com/AR-IMMS/fleet-manager/internal/shared
+            - github.com/restatedev/sdk-go
+            - google.golang.org/grpc
+            - google.golang.org/protobuf
+            - google.golang.org/genproto/googleapis/rpc/errdetails
+          deny:
+            - pkg: github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/infrastructure
+              desc: delivery must invoke use cases or ports, not infrastructure adapters
+            - pkg: github.com/AR-IMMS/fleet-manager/internal/contexts/identity
+              desc: rollout delivery must not import identity directly
+            - pkg: github.com/AR-IMMS/fleet-manager/internal/contexts/configuration
+              desc: rollout delivery must not import configuration directly
+            - pkg: github.com/AR-IMMS/fleet-manager/internal/contexts/operations
+              desc: rollout must not import operations
         operations-context:
           list-mode: lax
           files:
@@ -390,6 +468,7 @@ linters:
             - "!**/internal/platform/orchestration/*.go"
             - "!**/internal/contexts/identity/delivery/restate/*.go"
             - "!**/internal/contexts/rollout/delivery/restate/*.go"
+            - "!**/internal/contexts/rollout/infrastructure/restateclient/*.go"
           deny:
             - pkg: github.com/restatedev/sdk-go
               desc: Restate SDK belongs only to orchestration hosting and Restate delivery

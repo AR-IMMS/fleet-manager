@@ -3,13 +3,25 @@ package session
 
 import (
 	"context"
+	"errors"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 )
+
+var (
+	// ErrAgentOffline indicates no live authenticated OpAMP lease for push delivery.
+	ErrAgentOffline = errors.New("agent does not have a live OpAMP session")
+	// ErrRemotePushFailed indicates the live OpAMP socket rejected the RemoteConfig send.
+	ErrRemotePushFailed = errors.New("failed to push RemoteConfig over OpAMP session")
+)
+
+// RemoteConfigSendFunc delivers an AgentRemoteConfig frame over an active connection.
+type RemoteConfigSendFunc func(ctx context.Context, cfgHash []byte, rawYAML []byte) error
 
 const maxTracked = 1024
 
@@ -34,13 +46,14 @@ type Snapshot struct {
 
 // Lease is an opaque, process-local connection identity. It cannot be reused.
 type Lease struct {
-	principal   domain.Principal
-	serial      uint64
-	generation  uint64
-	disconnect  func()
-	snapshot    Snapshot
-	observation Observation
-	openedAt    time.Time
+	principal        domain.Principal
+	serial           uint64
+	generation       uint64
+	disconnect       func()
+	sendRemoteConfig RemoteConfigSendFunc
+	snapshot         Snapshot
+	observation      Observation
+	openedAt         time.Time
 }
 
 // Registry admits pending connections and selects one authenticated owner per Agent.
@@ -49,11 +62,12 @@ type Registry struct {
 	mu sync.Mutex
 	// Agent state operations use a fixed set of locks, so unrelated Agents do
 	// not wait on Mongo I/O and registry lifetime does not grow a lock per Agent.
-	agentLocks [64]sync.Mutex
-	serial     uint64
-	store      port.ObservationStore
-	pending    map[*Lease]struct{}
-	latest     map[domain.AgentID]*Lease
+	agentLocks     [64]sync.Mutex
+	serial         uint64
+	store          port.ObservationStore
+	remoteObserver port.RemoteConfigObserver
+	pending        map[*Lease]struct{}
+	latest         map[domain.AgentID]*Lease
 
 	persistenceMu      sync.Mutex
 	persistenceQueue   chan observationKey
@@ -155,6 +169,75 @@ func (r *Registry) Accept(l *Lease, now time.Time) bool {
 	return true
 }
 
+// SetRemoteConfigObserver registers an outbound observer for RemoteConfigStatus,
+// EffectiveConfig, and Health updates without coupling session to rollout.
+func (r *Registry) SetRemoteConfigObserver(observer port.RemoteConfigObserver) {
+	r.mu.Lock()
+	r.remoteObserver = observer
+	r.mu.Unlock()
+}
+
+// BindRemoteConfigSender attaches the connection-scoped RemoteConfig sender to a
+// live lease after UID authorization.
+func (r *Registry) BindRemoteConfigSender(l *Lease, send RemoteConfigSendFunc) {
+	if l == nil || send == nil {
+		return
+	}
+	agentLock := r.agentLock(l.principal.AgentID())
+	agentLock.Lock()
+	defer agentLock.Unlock()
+	r.mu.Lock()
+	if _, ok := r.pending[l]; ok {
+		l.sendRemoteConfig = send
+	}
+	r.mu.Unlock()
+}
+
+// CurrentEnrollmentID returns the active enrollment ID for an Agent if it holds
+// a live online OpAMP lease.
+func (r *Registry) CurrentEnrollmentID(agentID domain.AgentID) (string, bool) {
+	agentLock := r.agentLock(agentID)
+	agentLock.Lock()
+	defer agentLock.Unlock()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	l := r.latest[agentID]
+	if l == nil || l.snapshot.Status != Online {
+		return "", false
+	}
+	if _, ok := r.pending[l]; !ok {
+		return "", false
+	}
+	return l.principal.EnrollmentID(), true
+}
+
+// PushRemoteConfig delivers raw OTel YAML and its 32-byte hash over the live
+// authorized OpAMP connection for the exact agent and enrollment generation.
+func (r *Registry) PushRemoteConfig(ctx context.Context, agentID domain.AgentID, enrollmentID string, cfgHash []byte, rawYAML []byte) error {
+	if ctx == nil || ctx.Err() != nil {
+		return ErrRemotePushFailed
+	}
+	agentLock := r.agentLock(agentID)
+	agentLock.Lock()
+	r.mu.Lock()
+	l := r.latest[agentID]
+	var send RemoteConfigSendFunc
+	if l != nil && l.snapshot.Status == Online && l.principal.EnrollmentID() == enrollmentID {
+		if _, ok := r.pending[l]; ok {
+			send = l.sendRemoteConfig
+		}
+	}
+	r.mu.Unlock()
+	agentLock.Unlock()
+	if send == nil {
+		return ErrAgentOffline
+	}
+	if err := send(ctx, slices.Clone(cfgHash), slices.Clone(rawYAML)); err != nil {
+		return errors.Join(ErrRemotePushFailed, err)
+	}
+	return nil
+}
+
 // Close ends only the given lease; late close callbacks cannot end a newer owner.
 func (r *Registry) Close(l *Lease, now time.Time) {
 	if l == nil {
@@ -176,6 +259,7 @@ func (r *Registry) endLocked(l *Lease, now time.Time) {
 	l.snapshot.Status = Offline
 	l.snapshot.DisconnectedAt = now
 	l.disconnect = nil
+	l.sendRemoteConfig = nil
 }
 
 // InvalidateEnrollment fences pending and current sockets after durable unlink.

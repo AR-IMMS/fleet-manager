@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port"
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/session"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/usecase"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/delivery/opamp"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
@@ -63,13 +64,15 @@ func (a acceptingAuthorizer) BindAndAuthorize(_ context.Context, _ domain.Princi
 }
 
 type opampHarness struct {
-	t          *testing.T
-	root       string
-	collector  string
-	pidFile    string
-	childLog   string
-	processes  []*supervisorProcess
-	logBuffers []*safeBuffer
+	t                *testing.T
+	root             string
+	collector        string
+	pidFile          string
+	childLog         string
+	processes        []*supervisorProcess
+	logBuffers       []*safeBuffer
+	reportComponents bool
+	registry         *session.Registry
 }
 
 func newHarness(t *testing.T) *opampHarness {
@@ -84,8 +87,8 @@ func newHarness(t *testing.T) *opampHarness {
 		t.Fatalf("read Supervisor build information: %v", err)
 	}
 	if info.Path != "github.com/open-telemetry/opentelemetry-collector-contrib/cmd/opampsupervisor" ||
-		(info.Main.Version != "v0.160.0" && info.Main.Version != "v0.160.0+dirty") {
-		t.Fatalf("expected pinned Supervisor module v0.160.0, got path=%q version=%q", info.Path, info.Main.Version)
+		(info.Main.Version != "v0.165.0" && info.Main.Version != "v0.165.0+dirty") {
+		t.Fatalf("expected pinned Supervisor module v0.165.0, got path=%q version=%q", info.Path, info.Main.Version)
 	}
 	h := &opampHarness{
 		t:         t,
@@ -137,6 +140,7 @@ func (h *opampHarness) serverWithVerifier(t *testing.T, verifier port.IdentityVe
 	if err != nil {
 		t.Fatal(err)
 	}
+	h.registry = callbacks.Sessions()
 	server, err := opamp.NewServer(platformconfig.OpAMPConfig{
 		ListenAddress:   "127.0.0.1:0",
 		OpAMPPath:       "/v1/opamp",
@@ -174,7 +178,8 @@ func (a eventAuthorizer) BindAndAuthorize(ctx context.Context, principal domain.
 }
 
 type supervisorConfig struct {
-	Server struct {
+	Capabilities map[string]bool `yaml:"capabilities,omitempty"`
+	Server       struct {
 		Endpoint string            `yaml:"endpoint"`
 		Headers  map[string]string `yaml:"headers"`
 	} `yaml:"server"`
@@ -208,6 +213,14 @@ func (h *opampHarness) startWithCredential(t *testing.T, endpoint, stateDir, cre
 		t.Fatal("create Supervisor state directory", err)
 	}
 	cfg := supervisorConfig{}
+	if h.reportComponents {
+		cfg.Capabilities = map[string]bool{
+			"reports_available_components": true,
+			"accepts_remote_config":        true,
+			"reports_effective_config":     true,
+			"reports_health":               true,
+		}
+	}
 	cfg.Server.Endpoint = endpoint
 	cfg.Server.Headers = map[string]string{"Authorization": "Bearer " + credential}
 	portListener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -416,5 +429,5 @@ func TestSupervisorUIDContinuityWithRetainedAndFreshState(t *testing.T) {
 		t.Fatalf("fresh Supervisor state reused UID %x; expected a new UID", first.uid)
 	}
 	thirdProcess.stop()
-	t.Logf("Supervisor v0.160.0 UID continuity: retained=%x fresh=%x", first.uid, third.uid)
+	t.Logf("Supervisor v0.165.0 UID continuity: retained=%x fresh=%x", first.uid, third.uid)
 }

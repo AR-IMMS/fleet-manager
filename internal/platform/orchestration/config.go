@@ -17,6 +17,8 @@ import (
 type Config struct {
 	EnrollmentIngressURL  string
 	EnrollmentEventKey    string
+	IngressURL            string
+	IngressAuthKey        string
 	Enabled               bool
 	ListenAddress         string
 	IdentityKeys          []string
@@ -29,6 +31,8 @@ func LoadConfig(reader env.Reader) (Config, error) {
 	var c Config
 	c.EnrollmentIngressURL = reader.Optional("RESTATE_ENROLLMENT_INGRESS_URL")
 	c.EnrollmentEventKey = reader.Optional("FLEET_ENROLLMENT_EVENT_KEY")
+	c.IngressURL = reader.Optional("RESTATE_INGRESS_URL")
+	c.IngressAuthKey = reader.Optional("RESTATE_INGRESS_AUTH_KEY")
 	var err error
 	for _, item := range []struct {
 		key  string
