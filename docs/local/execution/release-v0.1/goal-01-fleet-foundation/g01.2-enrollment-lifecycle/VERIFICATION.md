@@ -2,7 +2,11 @@
 
 **Updated:** 2026-12-07  
 **Scope:** G01.1 (`AC03`, `AC07`, `AC18`, `AC19` follow-up) and G01.2 (`AC01`–`AC17`) across `fleet-manager`, `core-backend`, `ar-imms-infra`, and `telemetry-agent`.  
-**Frozen shared contract baseline:** `04ba464b3aeb1cbabe193e9ad4c9c5b1002d97e4` (`docs/shared` synchronized on `feat/fleet-implement`).
+**Pinned shared contract revision:** `04ba464b3aeb1cbabe193e9ad4c9c5b1002d97e4` (`docs/shared` synchronized on `feat/fleet-implement`). The G01.2 target remains proposed for joint freeze.
+
+### Inventory extension status — 2026-12-08
+
+The pinned proto at `04ba464b3aeb1cbabe193e9ad4c9c5b1002d97e4` defines identity-only `AgentView` and `ListAgents`; it does not include `AgentView.inventory` or inventory-list filters. Those fields exist only in the dirty `docs/shared` working copy, which is not the pinned contract. Fleet and Core's `feat/fleet-implement` branches pin the same revision, and Core's generated TypeScript binding at `a6a70dad2a0330ed8a1fe4df01d3b069952c8ad8` matches the identity-only shape. Fleet's generated Go binding has been restored to the pinned schema. Canonical `shared-docs` `main` at `cfdd2d708a4cbc85853d14bb7f3c5a1b1a78f1c8` keeps the C03 projection and G01.2 contracts proposed; joint approval is not established. Keep the draft out of Fleet handlers and generated output until Core/Fleet owners freeze it and both bindings and adapter tests cover it.
 
 ---
 

@@ -76,6 +76,7 @@ func TestMessageBindsUIDAndDisconnectsRevokedSession(t *testing.T) {
 			t.Errorf("close client: %v", err)
 		}
 	}()
+	response.ConnectionCallbacks.OnConnected(context.Background(), conn)
 	message := &protobufs.AgentToServer{InstanceUid: uid}
 	got := response.ConnectionCallbacks.OnMessage(context.Background(), conn, message)
 	if got == nil || string(got.InstanceUid) != string(uid) {
