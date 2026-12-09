@@ -31,11 +31,12 @@ func validateOpAMPEndpoint(value string) error {
 
 // ExchangeInvitationUseCase coordinates invitation exchange.
 type ExchangeInvitationUseCase struct {
-	Store         port.EnrollmentStore
-	Lifetimes     EnrollmentLifetimes
-	Entropy       io.Reader
-	Now           func() time.Time
-	OpAMPEndpoint string
+	Store            port.EnrollmentStore
+	Lifetimes        EnrollmentLifetimes
+	Entropy          io.Reader
+	Now              func() time.Time
+	OpAMPEndpoint    string
+	EnrolledObserver port.AgentEnrolledObserver
 }
 
 // Execute validates an invitation and returns one generated credential pair. The
@@ -105,7 +106,19 @@ func (s ExchangeInvitationUseCase) Execute(
 			OTLPCredential: &domain.OTLPCredential{ID: otlpCredentialID, Token: otlpCredential, Scope: "otlp.write", ExpiresAt: &otlpExpiry},
 		},
 	}
-	return s.Store.Enroll(ctx, attempt)
+	res, err := s.Store.Enroll(ctx, attempt)
+	if err != nil {
+		return domain.EnrollmentResult{}, err
+	}
+	if s.EnrolledObserver != nil {
+		s.EnrolledObserver.OnAgentEnrolled(ctx, port.AgentEnrolledEvent{
+			AgentID:      agentID,
+			EnrollmentID: res.EnrollmentID,
+			NodeID:       res.NodeID,
+			EnrolledAt:   now(s.Now),
+		})
+	}
+	return res, nil
 }
 
 // RecoverEnrollmentUseCase coordinates enrollment recovery.

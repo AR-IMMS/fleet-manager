@@ -8,19 +8,26 @@ import (
 
 	identityport "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port"
 	rolloutport "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/application/port"
+	rolloutusecase "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/application/usecase"
 )
 
 type queuedAgentConnectedObserver struct {
 	dispatcher rolloutport.ReconcilerDispatcher
+	drift      rolloutusecase.DriftReconcilerUseCase
 	logger     *slog.Logger
 	queue      chan identityport.AgentConnectedEvent
 	stopOnce   sync.Once
 	done       chan struct{}
 }
 
-func newQueuedAgentConnectedObserver(dispatcher rolloutport.ReconcilerDispatcher, logger *slog.Logger) *queuedAgentConnectedObserver {
+func newQueuedAgentConnectedObserver(
+	dispatcher rolloutport.ReconcilerDispatcher,
+	drift rolloutusecase.DriftReconcilerUseCase,
+	logger *slog.Logger,
+) *queuedAgentConnectedObserver {
 	o := &queuedAgentConnectedObserver{
 		dispatcher: dispatcher,
+		drift:      drift,
 		logger:     logger,
 		queue:      make(chan identityport.AgentConnectedEvent, 256),
 		done:       make(chan struct{}),
@@ -50,10 +57,13 @@ func (o *queuedAgentConnectedObserver) run() {
 			ComponentsComplete: ev.ComponentsComplete,
 			ConnectedAt:        ev.ConnectedAt,
 		})
-		cancel()
 		if err != nil && o.logger != nil {
 			o.logger.Warn("failed to notify AgentReconciler of Agent connection", "agent_id", ev.AgentID.String(), "error", err)
 		}
+		if dErr := o.drift.OnAgentConnected(ctx, ev.AgentID.String()); dErr != nil && o.logger != nil {
+			o.logger.Warn("failed to evaluate Policy/Drift on Agent connection", "agent_id", ev.AgentID.String(), "error", dErr)
+		}
+		cancel()
 	}
 }
 
@@ -66,5 +76,33 @@ func (o *queuedAgentConnectedObserver) Stop(ctx context.Context) error {
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
+	}
+}
+
+type enrolledPolicyBridge struct {
+	mu     sync.RWMutex
+	logger *slog.Logger
+	drift  *rolloutusecase.DriftReconcilerUseCase
+}
+
+func newEnrolledPolicyBridge(logger *slog.Logger) *enrolledPolicyBridge {
+	return &enrolledPolicyBridge{logger: logger}
+}
+
+func (b *enrolledPolicyBridge) Bind(drift rolloutusecase.DriftReconcilerUseCase) {
+	b.mu.Lock()
+	b.drift = &drift
+	b.mu.Unlock()
+}
+
+func (b *enrolledPolicyBridge) OnAgentEnrolled(ctx context.Context, ev identityport.AgentEnrolledEvent) {
+	b.mu.RLock()
+	drift := b.drift
+	b.mu.RUnlock()
+	if drift == nil {
+		return
+	}
+	if err := drift.OnAgentConnected(ctx, ev.AgentID.String()); err != nil && b.logger != nil {
+		b.logger.Warn("failed to evaluate Policy on enrollment", "agent_id", ev.AgentID.String(), "error", err)
 	}
 }

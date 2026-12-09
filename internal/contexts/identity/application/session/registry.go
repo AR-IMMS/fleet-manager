@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -62,6 +63,8 @@ type Lease struct {
 	customCapabilities      map[string]struct{}
 	connectedNotified       bool
 	componentsReadyNotified bool
+	effectiveConfigHashHex  string
+	reportedConfigHashHex   string
 	snapshot                Snapshot
 	observation             Observation
 	openedAt                time.Time
@@ -252,6 +255,50 @@ func (r *Registry) CurrentEnrollmentID(agentID domain.AgentID) (string, bool) {
 		return "", false
 	}
 	return l.principal.EnrollmentID(), true
+}
+
+// GetLiveConfigEvidence returns the latest applied/effective hash and health state observed on the active lease.
+func (r *Registry) GetLiveConfigEvidence(agentID domain.AgentID, enrollmentID string) (reportedHashHex, effectiveHashHex, remoteConfigStatus string, healthy bool) {
+	agentLock := r.agentLock(agentID)
+	agentLock.Lock()
+	defer agentLock.Unlock()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	l := r.latest[agentID]
+	if l == nil || l.snapshot.Status != Online || l.principal.EnrollmentID() != enrollmentID {
+		return "", "", "", false
+	}
+	if _, ok := r.pending[l]; !ok {
+		return "", "", "", false
+	}
+	return l.reportedConfigHashHex, l.effectiveConfigHashHex, l.observation.RemoteConfigStatus, l.observation.Health == "HEALTHY"
+}
+
+// ListLiveAgents returns bounded live descriptors for all online leases for Policy/Drift evaluation.
+func (r *Registry) ListLiveAgents() []domain.LiveAgentDescriptor {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	out := make([]domain.LiveAgentDescriptor, 0, len(r.latest))
+	for _, l := range r.latest {
+		if l == nil || l.snapshot.Status != Online {
+			continue
+		}
+		if _, ok := r.pending[l]; !ok {
+			continue
+		}
+		out = append(out, domain.LiveAgentDescriptor{
+			AgentID:                l.principal.AgentID(),
+			EnrollmentID:           l.principal.EnrollmentID(),
+			OS:                     l.observation.Description.OS,
+			Env:                    l.observation.Description.Env,
+			HostTags:               maps.Clone(l.observation.Description.HostTags),
+			ComponentsComplete:     l.observation.Components.Complete,
+			EffectiveConfigHashHex: l.effectiveConfigHashHex,
+			ReportedConfigHashHex:  l.reportedConfigHashHex,
+		})
+	}
+	return out
 }
 
 // PushRemoteConfig delivers raw OTel YAML and its 32-byte hash over the live

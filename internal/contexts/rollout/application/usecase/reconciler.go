@@ -16,11 +16,12 @@ import (
 // AgentReconcilerUseCase executes serialized single-agent assignment, status convergence,
 // and rollback operations behind either Restate Virtual Object or DirectDispatcher.
 type AgentReconcilerUseCase struct {
-	Revisions   port.RevisionReader
-	Delivery    port.AgentDeliveryPort
-	Store       port.AssignmentStore
-	Deployments port.DeploymentStore
-	Now         func() time.Time
+	Revisions                   port.RevisionReader
+	Delivery                    port.AgentDeliveryPort
+	Store                       port.AssignmentStore
+	Deployments                 port.DeploymentStore
+	MaxConsecutiveDriftFailures int
+	Now                         func() time.Time
 }
 
 func (uc AgentReconcilerUseCase) nowUTC() time.Time {
@@ -97,6 +98,12 @@ func (uc AgentReconcilerUseCase) PrepareAndPersistDesired(ctx context.Context, c
 	if err != nil {
 		return domain.Assignment{}, port.RevisionSnapshot{}, err
 	}
+	if compat.LiveRemoteConfigStatus == "APPLIED" &&
+		compat.LiveReportedHashHex == rev.SHA256 &&
+		compat.LiveEffectiveHashHex != "" &&
+		compat.LiveHealthy {
+		assignment.MarkAlreadyEffective(compat.LiveReportedHashHex, compat.LiveEffectiveHashHex, uc.nowUTC())
+	}
 	if err := uc.Store.Upsert(ctx, assignment); err != nil {
 		return domain.Assignment{}, port.RevisionSnapshot{}, err
 	}
@@ -105,6 +112,12 @@ func (uc AgentReconcilerUseCase) PrepareAndPersistDesired(ctx context.Context, c
 
 // DeliverAndMarkReceived pushes RemoteConfig over OpAMP and advances DESIRED -> RECEIVED.
 func (uc AgentReconcilerUseCase) DeliverAndMarkReceived(ctx context.Context, assignment domain.Assignment, rev port.RevisionSnapshot) (domain.Assignment, error) {
+	if assignment.State == domain.AssignmentStateEffective &&
+		assignment.DesiredHash == rev.SHA256 &&
+		assignment.ReportedHash == rev.SHA256 &&
+		assignment.EffectiveHash != "" {
+		return assignment, nil
+	}
 	hashBytes, err := hex.DecodeString(rev.SHA256)
 	if err != nil || len(hashBytes) != 32 {
 		return assignment, fmt.Errorf("%w: invalid revision sha256 digest", domain.ErrInvalidRequest)
@@ -197,6 +210,9 @@ func (uc AgentReconcilerUseCase) OnAgentStatus(ctx context.Context, n port.Statu
 	}
 	if !current.ApplyStatusReport(n.Report) {
 		return current, false, nil
+	}
+	if current.ManagedBy == domain.ManagedByPolicy && current.State == domain.AssignmentStateFailed {
+		current.RecordDriftFailure(uc.MaxConsecutiveDriftFailures, current.LastError, uc.nowUTC())
 	}
 	if err := uc.Store.Upsert(ctx, current); err != nil {
 		return domain.Assignment{}, false, err
@@ -301,6 +317,37 @@ func (uc AgentReconcilerUseCase) ReleaseManual(ctx context.Context, cmd port.Rel
 		if err := uc.Store.Upsert(ctx, current); err != nil {
 			return domain.Assignment{}, err
 		}
+	}
+	return current, nil
+}
+
+// MarkConflict transitions a non-MANUAL assignment into CONFLICT fail-safe without sending RemoteConfig.
+func (uc AgentReconcilerUseCase) MarkConflict(ctx context.Context, cmd port.MarkConflictCommand) (domain.Assignment, error) {
+	if ctx == nil || uc.Store == nil {
+		return domain.Assignment{}, fmt.Errorf("%w: reconciler store is required", domain.ErrStoreUnavailable)
+	}
+	if !domain.IsValidUUID(cmd.AgentID) {
+		return domain.Assignment{}, fmt.Errorf("%w: agent_id must be a canonical lowercase UUID", domain.ErrInvalidRequest)
+	}
+	current, err := uc.Store.GetByAgentID(ctx, cmd.AgentID)
+	if err != nil {
+		if !errors.Is(err, domain.ErrAssignmentNotFound) {
+			return domain.Assignment{}, err
+		}
+		current = domain.Assignment{
+			AgentID:      cmd.AgentID,
+			EnrollmentID: cmd.EnrollmentID,
+		}
+	}
+	if current.ManagedBy == domain.ManagedByManual {
+		return current, domain.ErrOwnedByManual
+	}
+	if current.EnrollmentID == "" {
+		current.EnrollmentID = cmd.EnrollmentID
+	}
+	current.MarkConflict(cmd.OwnerID, cmd.ConflictError, cmd.ActorID, uc.nowUTC())
+	if err := uc.Store.Upsert(ctx, current); err != nil {
+		return domain.Assignment{}, err
 	}
 	return current, nil
 }

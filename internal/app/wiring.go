@@ -23,14 +23,8 @@ import (
 	opsadapters "github.com/AR-IMMS/fleet-manager/internal/contexts/operations/infrastructure/adapters"
 	opsmongo "github.com/AR-IMMS/fleet-manager/internal/contexts/operations/infrastructure/mongodb"
 	opspreview "github.com/AR-IMMS/fleet-manager/internal/contexts/operations/infrastructure/preview"
-	rolloutport "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/application/port"
-	rolloutusecase "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/application/usecase"
-	rolloutgrpc "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/delivery/grpc"
 	rolloutrestate "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/delivery/restate"
-	rolloutdomain "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/domain"
-	rolloutadapters "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/infrastructure/adapters"
 	rolloutmongo "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/infrastructure/mongodb"
-	"github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/infrastructure/restateclient"
 	"github.com/AR-IMMS/fleet-manager/internal/platform/grpcapi"
 	httpserver "github.com/AR-IMMS/fleet-manager/internal/platform/httpserver"
 	"github.com/AR-IMMS/fleet-manager/internal/platform/mongodb"
@@ -125,6 +119,7 @@ func wireRuntime(
 		resources.add("observation persistence", registry.StopObservationPersistence)
 	}
 	var enrollmentRoutes []*identityhttp.EnrollmentRoutes
+	enrolledBridge := newEnrolledPolicyBridge(logger)
 	if cfg.Enrollment.Enabled {
 		enrollmentStore, storeErr := identitymongo.NewMongoEnrollmentStore(db.Handle(), cfg.Enrollment.EncryptionKey)
 		if storeErr != nil {
@@ -143,8 +138,13 @@ func wireRuntime(
 			unlinkUseCase.Sessions = callbacks.Sessions()
 		}
 		routes, handlerErr := identityhttp.NewEnrollmentRoutes(&identityhttp.EnrollmentUseCases{
-			Exchange: usecase.ExchangeInvitationUseCase{Store: enrollmentStore, Lifetimes: lifetimes, OpAMPEndpoint: cfg.Enrollment.OpAMPEndpoint},
-			Recover:  usecase.RecoverEnrollmentUseCase{Store: enrollmentStore, Lifetimes: lifetimes},
+			Exchange: usecase.ExchangeInvitationUseCase{
+				Store:            enrollmentStore,
+				Lifetimes:        lifetimes,
+				OpAMPEndpoint:    cfg.Enrollment.OpAMPEndpoint,
+				EnrolledObserver: enrolledBridge,
+			},
+			Recover: usecase.RecoverEnrollmentUseCase{Store: enrollmentStore, Lifetimes: lifetimes},
 		})
 		if handlerErr != nil {
 			return runtime, fmt.Errorf("initialize enrollment HTTP adapter: %w", handlerErr)
@@ -211,67 +211,11 @@ func wireRuntime(
 		if configGRPCErr != nil {
 			return runtime, fmt.Errorf("initialize configuration gRPC adapter: %w", configGRPCErr)
 		}
-		rolloutStore, rolloutStoreErr := rolloutmongo.NewMongoAssignmentStore(db.Handle())
-		if rolloutStoreErr != nil {
-			return runtime, fmt.Errorf("initialize rollout store: %w", rolloutStoreErr)
+		rolloutDeps, rolloutErr := wireRolloutRuntime(ctx, cfg, db, configStore, registry, callbacks, enrolledBridge, logger, resources)
+		if rolloutErr != nil {
+			return runtime, rolloutErr
 		}
-		deploymentStore, depStoreErr := rolloutmongo.NewMongoDeploymentStore(db.Handle())
-		if depStoreErr != nil {
-			return runtime, fmt.Errorf("initialize deployment store: %w", depStoreErr)
-		}
-		revisionReader := rolloutadapters.ConfigurationRevisionReader{Store: configStore}
-		reconcilerUC := rolloutusecase.AgentReconcilerUseCase{
-			Revisions:   revisionReader,
-			Delivery:    rolloutadapters.IdentityAgentDelivery{Registry: registry},
-			Store:       rolloutStore,
-			Deployments: deploymentStore,
-		}
-		var rolloutDispatcher rolloutport.ReconcilerDispatcher
-		var deploymentDispatcher rolloutport.DeploymentDispatcher
-		if cfg.Restate.Enabled && cfg.Restate.IngressURL != "" {
-			rolloutDispatcher, err = restateclient.NewRestateDispatcher(cfg.Restate.IngressURL, cfg.Restate.IngressAuthKey, reconcilerUC)
-			if err != nil {
-				return runtime, fmt.Errorf("initialize rollout Restate dispatcher: %w", err)
-			}
-			deploymentDispatcher, err = restateclient.NewRestateDeploymentDispatcher(cfg.Restate.IngressURL, cfg.Restate.IngressAuthKey)
-			if err != nil {
-				return runtime, fmt.Errorf("initialize deployment Restate dispatcher: %w", err)
-			}
-		} else {
-			rolloutDispatcher, err = restateclient.NewDirectDispatcher(reconcilerUC)
-			if err != nil {
-				return runtime, fmt.Errorf("initialize rollout direct dispatcher: %w", err)
-			}
-			directDepDispatcher, depDispErr := restateclient.NewDirectDeploymentDispatcher(rolloutDispatcher, deploymentStore)
-			if depDispErr != nil {
-				return runtime, fmt.Errorf("initialize deployment direct dispatcher: %w", depDispErr)
-			}
-			deploymentDispatcher = directDepDispatcher
-			resources.add("deployment dispatcher", directDepDispatcher.Stop)
-		}
-		deploymentUC := rolloutusecase.DeploymentUseCase{
-			Revisions:      revisionReader,
-			Deployments:    deploymentStore,
-			Reconciler:     rolloutDispatcher,
-			Runner:         deploymentDispatcher,
-			MaxConcurrency: rolloutdomain.DefaultBulkFanOutConcurrency,
-		}
-		if callbacks != nil {
-			observer := newQueuedRemoteConfigObserver(rolloutDispatcher, logger)
-			registry.SetRemoteConfigObserver(observer)
-			resources.add("remote config observer", observer.Stop)
-
-			connObserver := newQueuedAgentConnectedObserver(rolloutDispatcher, logger)
-			registry.SetAgentConnectedObserver(connObserver)
-			resources.add("agent connected observer", connObserver.Stop)
-		}
-		rolloutGRPCHandler, rolloutGRPCErr := rolloutgrpc.NewHandler(rolloutgrpc.Dependencies{
-			Dispatcher:  rolloutDispatcher,
-			Deployments: deploymentUC,
-		})
-		if rolloutGRPCErr != nil {
-			return runtime, fmt.Errorf("initialize rollout gRPC adapter: %w", rolloutGRPCErr)
-		}
+		rolloutGRPCHandler := rolloutDeps.grpcHandler
 		opsStore, opsStoreErr := opsmongo.NewMongoRestartOperationStore(db.Handle())
 		if opsStoreErr != nil {
 			return runtime, fmt.Errorf("initialize operations store: %w", opsStoreErr)
@@ -353,11 +297,11 @@ func wireRuntime(
 			if err != nil {
 				return runtime, err
 			}
-			reconcilerObject, err := rolloutrestate.NewAgentReconcilerObject(reconcilerUC)
+			reconcilerObject, err := rolloutrestate.NewAgentReconcilerObject(rolloutDeps.reconcilerUC)
 			if err != nil {
 				return runtime, err
 			}
-			deploymentWorkflow, err := rolloutrestate.NewBulkDeploymentWorkflow(deploymentUC)
+			deploymentWorkflow, err := rolloutrestate.NewBulkDeploymentWorkflow(rolloutDeps.deploymentUC)
 			if err != nil {
 				return runtime, err
 			}

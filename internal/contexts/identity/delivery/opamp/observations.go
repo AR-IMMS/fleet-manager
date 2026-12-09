@@ -33,6 +33,7 @@ func normalizeReport(message *protobufs.AgentToServer) session.Report {
 	}
 	if description := message.GetAgentDescription(); description != nil {
 		normalized := session.Description{}
+		const maxHostTags = 32
 		// An attribute appearing more than once is ambiguous; do not prefer either.
 		seen := map[string]bool{}
 		for _, attrs := range [][]*protobufs.KeyValue{description.GetIdentifyingAttributes(), description.GetNonIdentifyingAttributes()} {
@@ -40,8 +41,9 @@ func normalizeReport(message *protobufs.AgentToServer) session.Report {
 				if attr == nil {
 					continue
 				}
+				key := attr.GetKey()
 				var target *string
-				switch attr.GetKey() {
+				switch key {
 				case "service.name":
 					target = &normalized.ServiceName
 				case "service.version":
@@ -52,14 +54,33 @@ func normalizeReport(message *protobufs.AgentToServer) session.Report {
 					target = &normalized.OS
 				case "host.arch":
 					target = &normalized.Architecture
+				case "deployment.environment.name", "deployment.environment", "env":
+					target = &normalized.Env
 				default:
+					if tagKey, ok := extractHostTagKey(key); ok {
+						if normalized.HostTags == nil {
+							normalized.HostTags = make(map[string]string)
+						}
+						if seen["tag:"+tagKey] {
+							delete(normalized.HostTags, tagKey)
+							continue
+						}
+						seen["tag:"+tagKey] = true
+						if len(normalized.HostTags) < maxHostTags {
+							if value := attr.GetValue(); value != nil {
+								if clean := boundedAttribute(value.GetStringValue()); clean != "" {
+									normalized.HostTags[tagKey] = clean
+								}
+							}
+						}
+					}
 					continue
 				}
-				if seen[attr.GetKey()] {
+				if seen[key] {
 					*target = ""
 					continue
 				}
-				seen[attr.GetKey()] = true
+				seen[key] = true
 				if value := attr.GetValue(); value != nil {
 					*target = boundedAttribute(value.GetStringValue())
 				}
@@ -241,4 +262,16 @@ func parseHealthKeyKindAndID(key string) (kind, compID string) {
 		return k, rest
 	}
 	return "component", clean
+}
+
+func extractHostTagKey(attrKey string) (string, bool) {
+	for _, prefix := range []string{"host.tag.", "host_tags.", "arimms.tag.", "tag."} {
+		if strings.HasPrefix(attrKey, prefix) {
+			suffix := boundedAttribute(strings.TrimPrefix(attrKey, prefix))
+			if suffix != "" {
+				return suffix, true
+			}
+		}
+	}
+	return "", false
 }

@@ -33,6 +33,21 @@ service RolloutService {
 
   // Rolls back a single deployment target to its prior revision if still owned by this deployment.
   rpc RollbackDeploymentTarget(RollbackDeploymentTargetRequest) returns (RollbackDeploymentTargetResponse);
+
+  // Creates an exact-match Policy and reconciles matching non-MANUAL Agents.
+  rpc CreatePolicy(CreatePolicyRequest) returns (CreatePolicyResponse);
+
+  // Lists Policies in descending update order with live match/conflict counts.
+  rpc ListPolicies(ListPoliciesRequest) returns (ListPoliciesResponse);
+
+  // Reads one Policy along with matched, conflicted, and manual-overridden Agent IDs.
+  rpc GetPolicy(GetPolicyRequest) returns (GetPolicyResponse);
+
+  // Updates Policy selector/revision/enabled state and re-evaluates affected Agents.
+  rpc UpdatePolicy(UpdatePolicyRequest) returns (UpdatePolicyResponse);
+
+  // Deletes a Policy (leaving collector configs running) and re-evaluates conflicted Agents.
+  rpc DeletePolicy(DeletePolicyRequest) returns (DeletePolicyResponse);
 }
 
 enum ManagedBy {
@@ -51,6 +66,7 @@ enum AssignmentState {
   ASSIGNMENT_STATE_EFFECTIVE = 5;
   ASSIGNMENT_STATE_FAILED = 6;
   ASSIGNMENT_STATE_CONFLICT = 7;
+  ASSIGNMENT_STATE_DRIFT_RECONCILE_HALTED = 8;
 }
 
 message Assignment {
@@ -68,6 +84,8 @@ message Assignment {
   string updated_by = 12;
   google.protobuf.Timestamp updated_at = 13;
   google.protobuf.Timestamp effective_at = 14;
+  uint32 drift_failures = 15;
+  google.protobuf.Timestamp last_drift_at = 16;
 }
 
 message AssignAgentRequest {
@@ -215,3 +233,86 @@ message RollbackDeploymentTargetResponse {
   DeploymentTargetState target_state = 3;
   Assignment assignment = 4;
 }
+
+message Policy {
+  string policy_id = 1;
+  string name = 2;
+  map<string, string> selector = 3;
+  string desired_revision_id = 4;
+  bool enabled = 5;
+  string created_by = 6;
+  google.protobuf.Timestamp created_at = 7;
+  google.protobuf.Timestamp updated_at = 8;
+}
+
+message PolicySummaryItem {
+  Policy policy = 1;
+  uint32 matched_count = 2;
+  uint32 conflict_count = 3;
+  uint32 overridden_manual_count = 4;
+}
+
+message CreatePolicyRequest {
+  string name = 1;
+  map<string, string> selector = 2;
+  string desired_revision_id = 3;
+  bool enabled = 4;
+  string idempotency_key = 5;
+  string selector_cel = 6;
+  int32 priority = 7;
+  string remediation_script = 8;
+}
+
+message CreatePolicyResponse {
+  Policy policy = 1;
+  repeated string matched_agents = 2;
+  repeated string conflict_agents = 3;
+  repeated string overridden_manual_agents = 4;
+}
+
+message ListPoliciesRequest {
+  string cursor = 1;
+  uint32 limit = 2;
+  optional bool enabled = 3;
+}
+
+message ListPoliciesResponse {
+  repeated PolicySummaryItem items = 1;
+  string next_cursor = 2;
+}
+
+message GetPolicyRequest {
+  string policy_id = 1;
+}
+
+message GetPolicyResponse {
+  Policy policy = 1;
+  repeated string matched_agents = 2;
+  repeated string conflict_agents = 3;
+  repeated string overridden_manual_agents = 4;
+}
+
+message UpdatePolicyRequest {
+  string policy_id = 1;
+  string name = 2;
+  map<string, string> selector = 3;
+  bool clear_selector = 4;
+  string desired_revision_id = 5;
+  optional bool enabled = 6;
+  string selector_cel = 7;
+  int32 priority = 8;
+  string remediation_script = 9;
+}
+
+message UpdatePolicyResponse {
+  Policy policy = 1;
+  repeated string matched_agents = 2;
+  repeated string conflict_agents = 3;
+  repeated string overridden_manual_agents = 4;
+}
+
+message DeletePolicyRequest {
+  string policy_id = 1;
+}
+
+message DeletePolicyResponse {}

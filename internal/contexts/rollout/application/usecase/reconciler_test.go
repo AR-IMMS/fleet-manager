@@ -74,6 +74,16 @@ func (s *fakeStore) Upsert(_ context.Context, a domain.Assignment) error {
 	return nil
 }
 
+func (s *fakeStore) ListPolicyManaged(context.Context) ([]domain.Assignment, error) {
+	var out []domain.Assignment
+	for _, a := range s.byAgent {
+		if a.ManagedBy == domain.ManagedByPolicy {
+			out = append(out, a)
+		}
+	}
+	return out, nil
+}
+
 func TestAssignPersistsDesiredBeforePushAndConvergesThenRollsBack(t *testing.T) {
 	h1 := strings.Repeat("1", 64)
 	h2 := strings.Repeat("2", 64)

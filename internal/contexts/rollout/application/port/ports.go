@@ -29,12 +29,16 @@ type RevisionReader interface {
 
 // CompatibilityCheck captures live-lease eligibility before pushing remote config.
 type CompatibilityCheck struct {
-	EnrollmentID string
-	Live         bool
-	OS           string
-	Compatible   bool
-	Reason       string
-	Missing      []RevisionComponent
+	EnrollmentID           string
+	Live                   bool
+	OS                     string
+	Compatible             bool
+	Reason                 string
+	Missing                []RevisionComponent
+	LiveReportedHashHex    string
+	LiveEffectiveHashHex   string
+	LiveRemoteConfigStatus string
+	LiveHealthy            bool
 }
 
 // AgentDeliveryPort checks live lease compatibility and delivers OpAMP RemoteConfig.
@@ -47,6 +51,7 @@ type AgentDeliveryPort interface {
 type AssignmentStore interface {
 	GetByAgentID(ctx context.Context, agentID string) (domain.Assignment, error)
 	Upsert(ctx context.Context, assignment domain.Assignment) error
+	ListPolicyManaged(ctx context.Context) ([]domain.Assignment, error)
 }
 
 // AssignCommand instructs AgentReconciler to assign a revision to an Agent.
@@ -93,11 +98,21 @@ type AgentConnectedNotification struct {
 	ConnectedAt        time.Time
 }
 
+// MarkConflictCommand transitions a non-MANUAL Agent into CONFLICT fail-safe without pushing config.
+type MarkConflictCommand struct {
+	AgentID       string
+	EnrollmentID  string
+	OwnerID       string
+	ConflictError string
+	ActorID       string
+}
+
 // ReconcilerDispatcher serializes AgentReconciler commands per agent_id via Restate or Direct lock.
 type ReconcilerDispatcher interface {
 	Assign(ctx context.Context, cmd AssignCommand) (domain.Assignment, error)
 	Rollback(ctx context.Context, cmd RollbackCommand) (domain.Assignment, error)
 	ReleaseManual(ctx context.Context, cmd ReleaseManualCommand) (domain.Assignment, error)
+	MarkConflict(ctx context.Context, cmd MarkConflictCommand) (domain.Assignment, error)
 	GetAssignment(ctx context.Context, agentID string) (domain.Assignment, error)
 	NotifyStatus(ctx context.Context, notification StatusNotification) error
 	NotifyAgentConnected(ctx context.Context, notification AgentConnectedNotification) error
@@ -150,4 +165,56 @@ type RunDeploymentCommand struct {
 // DeploymentDispatcher starts async bulk rollout fan-out via Restate Workflow or bounded direct pool.
 type DeploymentDispatcher interface {
 	StartDeployment(ctx context.Context, cmd RunDeploymentCommand) error
+}
+
+// LiveAgent describes an online Agent's selector attributes and observed config hashes.
+type LiveAgent struct {
+	AgentID                string
+	EnrollmentID           string
+	OS                     string
+	Env                    string
+	HostTags               map[string]string
+	ComponentsComplete     bool
+	EffectiveConfigHashHex string
+	ReportedConfigHashHex  string
+}
+
+// Labels returns selector matching attributes for Policy evaluation.
+func (a LiveAgent) Labels() domain.AgentLabels {
+	return domain.AgentLabels{
+		AgentID:  a.AgentID,
+		OS:       a.OS,
+		Env:      a.Env,
+		HostTags: a.HostTags,
+	}
+}
+
+// AgentDirectoryPort lists currently live Agents from identity session state.
+type AgentDirectoryPort interface {
+	ListAgents() []LiveAgent
+	GetAgent(agentID string) (LiveAgent, bool)
+}
+
+// PolicyListQuery controls descending cursor-paginated listing of Policies.
+type PolicyListQuery struct {
+	Cursor     string
+	Limit      int
+	HasEnabled bool
+	Enabled    bool
+}
+
+// PolicyPage holds one page of Policy records and an opaque next cursor.
+type PolicyPage struct {
+	Items      []domain.Policy
+	NextCursor string
+}
+
+// PolicyStore persists Policy entities in fleet_policies.
+type PolicyStore interface {
+	Create(ctx context.Context, policy domain.Policy) error
+	GetByID(ctx context.Context, policyID string) (domain.Policy, error)
+	List(ctx context.Context, query PolicyListQuery) (PolicyPage, error)
+	ListEnabled(ctx context.Context) ([]domain.Policy, error)
+	Update(ctx context.Context, policy domain.Policy) error
+	Delete(ctx context.Context, policyID string) error
 }

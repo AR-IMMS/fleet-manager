@@ -14,10 +14,11 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-// Dependencies holds the Rollout application dispatcher and deployment use case required by gRPC.
+// Dependencies holds the Rollout application dispatcher, deployment, and policy use cases required by gRPC.
 type Dependencies struct {
 	Dispatcher  port.ReconcilerDispatcher
 	Deployments usecase.DeploymentUseCase
+	Policies    usecase.PolicyUseCase
 }
 
 // Handler implements fleetrolloutv1.RolloutServiceServer.
@@ -25,6 +26,7 @@ type Handler struct {
 	fleetrolloutv1.UnimplementedRolloutServiceServer
 	dispatcher  port.ReconcilerDispatcher
 	deployments usecase.DeploymentUseCase
+	policies    usecase.PolicyUseCase
 }
 
 // NewHandler verifies required Rollout dependencies before registration.
@@ -35,9 +37,13 @@ func NewHandler(deps Dependencies) (*Handler, error) {
 	if deps.Deployments.Deployments == nil || deps.Deployments.Revisions == nil || deps.Deployments.Reconciler == nil || deps.Deployments.Runner == nil {
 		return nil, fmt.Errorf("rollout deployment use case dependencies are required")
 	}
+	if deps.Policies.Policies == nil {
+		return nil, fmt.Errorf("rollout policy store is required")
+	}
 	return &Handler{
 		dispatcher:  deps.Dispatcher,
 		deployments: deps.Deployments,
+		policies:    deps.Policies,
 	}, nil
 }
 
@@ -118,6 +124,9 @@ func (h *Handler) ReleaseManualOwnership(ctx context.Context, req *fleetrolloutv
 	})
 	if err != nil {
 		return nil, mapError(err)
+	}
+	if updated, ok, _ := h.policies.ReconcileAgentByID(ctx, req.GetAgentId(), caller.ActorID); ok {
+		assignment = updated
 	}
 	return &fleetrolloutv1.ReleaseManualOwnershipResponse{Assignment: toProtoAssignment(assignment)}, nil
 }
@@ -233,6 +242,10 @@ func toProtoAssignment(a domain.Assignment) *fleetrolloutv1.Assignment {
 	if !a.EffectiveAt.IsZero() {
 		effAt = timestamppb.New(a.EffectiveAt)
 	}
+	var lastDriftAt *timestamppb.Timestamp
+	if !a.LastDriftAt.IsZero() {
+		lastDriftAt = timestamppb.New(a.LastDriftAt)
+	}
 	return &fleetrolloutv1.Assignment{
 		AgentId:            a.AgentID,
 		EnrollmentId:       a.EnrollmentID,
@@ -248,6 +261,8 @@ func toProtoAssignment(a domain.Assignment) *fleetrolloutv1.Assignment {
 		UpdatedBy:          a.UpdatedBy,
 		UpdatedAt:          timestamppb.New(a.UpdatedAt),
 		EffectiveAt:        effAt,
+		DriftFailures:      uint32(a.DriftFailures),
+		LastDriftAt:        lastDriftAt,
 	}
 }
 
@@ -280,6 +295,8 @@ func toProtoState(s domain.AssignmentState) fleetrolloutv1.AssignmentState {
 		return fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_FAILED
 	case domain.AssignmentStateConflict:
 		return fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_CONFLICT
+	case domain.AssignmentStateDriftReconcileHalted:
+		return fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_DRIFT_RECONCILE_HALTED
 	default:
 		return fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_UNSPECIFIED
 	}

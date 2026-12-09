@@ -60,6 +60,106 @@ func (s *memStore) Upsert(_ context.Context, a domain.Assignment) error {
 	return nil
 }
 
+func (s *memStore) ListPolicyManaged(context.Context) ([]domain.Assignment, error) {
+	var out []domain.Assignment
+	for _, a := range s.byAgent {
+		if a.ManagedBy == domain.ManagedByPolicy {
+			out = append(out, a)
+		}
+	}
+	return out, nil
+}
+
+type memPolicyRepo struct {
+	mu   sync.Mutex
+	byID map[string]domain.Policy
+}
+
+func newMemPolicyRepo() *memPolicyRepo {
+	return &memPolicyRepo{byID: map[string]domain.Policy{}}
+}
+
+func (r *memPolicyRepo) Create(_ context.Context, p domain.Policy) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, e := range r.byID {
+		if e.Name == p.Name {
+			return domain.ErrPolicyNameConflict
+		}
+	}
+	r.byID[p.PolicyID] = p.Clone()
+	return nil
+}
+
+func (r *memPolicyRepo) GetByID(_ context.Context, id string) (domain.Policy, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	p, ok := r.byID[id]
+	if !ok {
+		return domain.Policy{}, domain.ErrPolicyNotFound
+	}
+	return p.Clone(), nil
+}
+
+func (r *memPolicyRepo) List(_ context.Context, q port.PolicyListQuery) (port.PolicyPage, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var items []domain.Policy
+	for _, p := range r.byID {
+		if q.HasEnabled && p.Enabled != q.Enabled {
+			continue
+		}
+		items = append(items, p.Clone())
+	}
+	return port.PolicyPage{Items: items}, nil
+}
+
+func (r *memPolicyRepo) ListEnabled(context.Context) ([]domain.Policy, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []domain.Policy
+	for _, p := range r.byID {
+		if p.Enabled {
+			out = append(out, p.Clone())
+		}
+	}
+	return out, nil
+}
+
+func (r *memPolicyRepo) Update(_ context.Context, p domain.Policy) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.byID[p.PolicyID]; !ok {
+		return domain.ErrPolicyNotFound
+	}
+	r.byID[p.PolicyID] = p.Clone()
+	return nil
+}
+
+func (r *memPolicyRepo) Delete(_ context.Context, id string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.byID[id]; !ok {
+		return domain.ErrPolicyNotFound
+	}
+	delete(r.byID, id)
+	return nil
+}
+
+type memAgentDir struct {
+	agents []port.LiveAgent
+}
+
+func (d memAgentDir) ListAgents() []port.LiveAgent { return d.agents }
+func (d memAgentDir) GetAgent(id string) (port.LiveAgent, bool) {
+	for _, a := range d.agents {
+		if a.AgentID == id {
+			return a, true
+		}
+	}
+	return port.LiveAgent{}, false
+}
+
 type stubDelivery struct {
 	compat port.CompatibilityCheck
 }
@@ -204,6 +304,13 @@ func dialRolloutBufConn(t *testing.T, compat port.CompatibilityCheck) (fleetroll
 			Deployments: depStore,
 			Reconciler:  dispatcher,
 			Runner:      directRunner,
+		},
+		Policies: usecase.PolicyUseCase{
+			Policies:   newMemPolicyRepo(),
+			Revisions:  revs,
+			Agents:     memAgentDir{agents: []port.LiveAgent{{AgentID: grpcAgentID, EnrollmentID: "enroll-1", OS: "linux", Env: "prod", ComponentsComplete: true}}},
+			Store:      store,
+			Reconciler: dispatcher,
 		},
 	})
 	if err != nil {
@@ -404,4 +511,77 @@ func TestRolloutServiceDeploymentsAndRollbackTargetE2E(t *testing.T) {
 	if err != nil || rbResp.GetAssignment().GetDesiredRevisionId() != grpcRev1ID {
 		t.Fatalf("RollbackDeploymentTarget failed: %+v err=%v", rbResp, err)
 	}
+}
+
+func TestRolloutPolicyCRUDConflictAndBranchesGRPC(t *testing.T) {
+	client, _ := dialRolloutBufConn(t, port.CompatibilityCheck{
+		EnrollmentID: "enroll-1",
+		Live:         true,
+		OS:           "linux",
+		Compatible:   true,
+	})
+	ctx := metadata.NewOutgoingContext(context.Background(), metadata.Pairs(metadataActorIDKey, "policy-admin"))
+
+	if _, err := client.CreatePolicy(ctx, &fleetrolloutv1.CreatePolicyRequest{
+		Name:              "cel-bad",
+		Selector:          map[string]string{"os": "linux"},
+		DesiredRevisionId: grpcRev1ID,
+		Enabled:           true,
+		SelectorCel:       "os == 'linux'",
+	}); status.Code(err) != codes.Unimplemented || extractBranchTag(err) != "BRANCH[G07-P01-ComplexCELSelector]" {
+		t.Fatalf("expected ComplexCELSelector Unimplemented, got %v", err)
+	}
+
+	p1, err := client.CreatePolicy(ctx, &fleetrolloutv1.CreatePolicyRequest{
+		Name:              "prod-policy-1",
+		Selector:          map[string]string{"os": "linux", "env": "prod"},
+		DesiredRevisionId: grpcRev1ID,
+		Enabled:           true,
+	})
+	if err != nil || len(p1.GetMatchedAgents()) != 1 || p1.GetMatchedAgents()[0] != grpcAgentID {
+		t.Fatalf("CreatePolicy p1 failed: %+v err=%v", p1, err)
+	}
+
+	// Overlapping policy with distinct revision -> marks Agent CONFLICT.
+	p2, err := client.CreatePolicy(ctx, &fleetrolloutv1.CreatePolicyRequest{
+		Name:              "prod-policy-2",
+		Selector:          map[string]string{"env": "prod"},
+		DesiredRevisionId: grpcRev2ID,
+		Enabled:           true,
+	})
+	if err != nil || len(p2.GetConflictAgents()) != 1 || p2.GetConflictAgents()[0] != grpcAgentID {
+		t.Fatalf("CreatePolicy p2 conflict unexpected: %+v err=%v", p2, err)
+	}
+
+	listResp, err := client.ListPolicies(ctx, &fleetrolloutv1.ListPoliciesRequest{Limit: 10})
+	if err != nil || len(listResp.GetItems()) != 2 {
+		t.Fatalf("ListPolicies failed: %+v err=%v", listResp, err)
+	}
+
+	gotP1, err := client.GetPolicy(ctx, &fleetrolloutv1.GetPolicyRequest{PolicyId: p1.GetPolicy().GetPolicyId()})
+	if err != nil || len(gotP1.GetConflictAgents()) != 1 {
+		t.Fatalf("GetPolicy failed: %+v err=%v", gotP1, err)
+	}
+
+	disabled := false
+	updP2, err := client.UpdatePolicy(ctx, &fleetrolloutv1.UpdatePolicyRequest{
+		PolicyId: p2.GetPolicy().GetPolicyId(),
+		Enabled:  &disabled,
+	})
+	if err != nil || updP2.GetPolicy().GetEnabled() {
+		t.Fatalf("UpdatePolicy disable failed: %+v err=%v", updP2, err)
+	}
+
+	if _, err := client.DeletePolicy(ctx, &fleetrolloutv1.DeletePolicyRequest{PolicyId: p2.GetPolicy().GetPolicyId()}); err != nil {
+		t.Fatalf("DeletePolicy failed: %v", err)
+	}
+}
+
+func extractBranchTag(err error) string {
+	for _, detail := range status.Convert(err).Details() {
+		if ei, ok := detail.(*errdetails.ErrorInfo); ok {
+			return ei.GetMetadata()["branchTag"]
+		}
+	}
+	return ""
 }

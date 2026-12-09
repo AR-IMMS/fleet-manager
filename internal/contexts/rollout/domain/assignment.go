@@ -23,13 +23,14 @@ const (
 type AssignmentState string
 
 const (
-	AssignmentStateDesired   AssignmentState = "DESIRED"
-	AssignmentStateReceived  AssignmentState = "RECEIVED"
-	AssignmentStateApplying  AssignmentState = "APPLYING"
-	AssignmentStateApplied   AssignmentState = "APPLIED"
-	AssignmentStateEffective AssignmentState = "EFFECTIVE"
-	AssignmentStateFailed    AssignmentState = "FAILED"
-	AssignmentStateConflict  AssignmentState = "CONFLICT"
+	AssignmentStateDesired              AssignmentState = "DESIRED"
+	AssignmentStateReceived             AssignmentState = "RECEIVED"
+	AssignmentStateApplying             AssignmentState = "APPLYING"
+	AssignmentStateApplied              AssignmentState = "APPLIED"
+	AssignmentStateEffective            AssignmentState = "EFFECTIVE"
+	AssignmentStateFailed               AssignmentState = "FAILED"
+	AssignmentStateConflict             AssignmentState = "CONFLICT"
+	AssignmentStateDriftReconcileHalted AssignmentState = "DRIFT_RECONCILE_HALTED"
 )
 
 const MaxLastErrorLength = 512
@@ -98,6 +99,8 @@ type Assignment struct {
 	UpdatedBy          string
 	UpdatedAt          time.Time
 	EffectiveAt        time.Time
+	DriftFailures      int
+	LastDriftAt        time.Time
 }
 
 // RevisionTarget captures the immutable revision metadata needed for an assignment.
@@ -174,12 +177,19 @@ func PrepareAssignWithOverride(
 	}
 
 	var prevRevisionID string
+	var driftFailures int
+	var lastDriftAt time.Time
 	if existing != nil {
 		prevRevisionID = existing.PreviousRevisionID
 		if existing.DesiredRevisionID != "" &&
 			existing.DesiredRevisionID != rev.RevisionID &&
 			(existing.State == AssignmentStateApplied || existing.State == AssignmentStateEffective) {
 			prevRevisionID = existing.DesiredRevisionID
+		}
+		// Preserve consecutive drift failure counter only while retrying the same POLICY revision.
+		if managedBy == ManagedByPolicy && existing.ManagedBy == ManagedByPolicy && existing.DesiredRevisionID == rev.RevisionID {
+			driftFailures = existing.DriftFailures
+			lastDriftAt = existing.LastDriftAt
 		}
 	}
 
@@ -198,6 +208,8 @@ func PrepareAssignWithOverride(
 		State:              AssignmentStateDesired,
 		UpdatedBy:          actorID,
 		UpdatedAt:          now.UTC(),
+		DriftFailures:      driftFailures,
+		LastDriftAt:        lastDriftAt,
 	}, nil
 }
 
@@ -207,6 +219,20 @@ func (a *Assignment) MarkReceived(now time.Time) {
 		a.State = AssignmentStateReceived
 		a.UpdatedAt = now.UTC()
 	}
+}
+
+// MarkAlreadyEffective preserves live converged state when re-assigning an already-applied hash.
+func (a *Assignment) MarkAlreadyEffective(reportedHashHex, effectiveHashHex string, now time.Time) {
+	a.ReportedHash = reportedHashHex
+	a.EffectiveHash = effectiveHashHex
+	a.State = AssignmentStateEffective
+	a.LastError = ""
+	a.DriftFailures = 0
+	a.LastDriftAt = time.Time{}
+	if a.EffectiveAt.IsZero() {
+		a.EffectiveAt = now.UTC()
+	}
+	a.UpdatedAt = now.UTC()
 }
 
 // ApplyStatusReport advances convergence state while ignoring stale hashes and handling
@@ -250,6 +276,8 @@ func (a *Assignment) ApplyStatusReport(r StatusReport) bool {
 			}
 			if a.EffectiveHash != "" && r.CurrentHealthy {
 				a.State = AssignmentStateEffective
+				a.DriftFailures = 0
+				a.LastDriftAt = time.Time{}
 				if a.EffectiveAt.IsZero() {
 					a.EffectiveAt = now
 				}
@@ -275,6 +303,8 @@ func (a *Assignment) ApplyStatusReport(r StatusReport) bool {
 		}
 		if a.State == AssignmentStateApplied && a.EffectiveHash != "" && r.CurrentHealthy {
 			a.State = AssignmentStateEffective
+			a.DriftFailures = 0
+			a.LastDriftAt = time.Time{}
 			a.EffectiveAt = now
 			changed = true
 		}
@@ -282,6 +312,59 @@ func (a *Assignment) ApplyStatusReport(r StatusReport) bool {
 			a.UpdatedAt = now
 		}
 		return changed
+	}
+	return false
+}
+
+// MarkConflict transitions an Assignment into CONFLICT fail-safe state without touching Collector config.
+func (a *Assignment) MarkConflict(ownerID, msg, actorID string, now time.Time) {
+	a.ManagedBy = ManagedByPolicy
+	a.OwnerID = ownerID
+	a.State = AssignmentStateConflict
+	a.LastError = truncateError(msg)
+	if actorID != "" {
+		a.UpdatedBy = actorID
+	}
+	a.UpdatedAt = now.UTC()
+}
+
+// RecordDriftFailure increments consecutive policy drift failure count and trips the circuit-breaker
+// into DRIFT_RECONCILE_HALTED once maxFailures is reached.
+func (a *Assignment) RecordDriftFailure(maxFailures int, errMsg string, now time.Time) {
+	if maxFailures <= 0 {
+		maxFailures = DefaultMaxConsecutiveDriftFailures
+	}
+	a.DriftFailures++
+	a.LastDriftAt = now.UTC()
+	a.UpdatedAt = now.UTC()
+	if a.DriftFailures >= maxFailures {
+		a.State = AssignmentStateDriftReconcileHalted
+		a.LastError = truncateError("DRIFT_RECONCILE_HALTED: " + errMsg)
+		return
+	}
+	a.State = AssignmentStateFailed
+	a.LastError = truncateError(errMsg)
+}
+
+// ResetDriftFailures clears drift failure counters after recovery or policy revision updates.
+func (a *Assignment) ResetDriftFailures() {
+	a.DriftFailures = 0
+	a.LastDriftAt = time.Time{}
+}
+
+// DetectDrift reports whether a POLICY-managed converged Assignment diverged from its baseline hashes.
+func (a Assignment) DetectDrift(effectiveHashHex, reportedHashHex string, hasRemoteStatus bool) bool {
+	if a.ManagedBy != ManagedByPolicy || a.State != AssignmentStateEffective || a.DesiredHash == "" {
+		return false
+	}
+	if effectiveHashHex != "" && a.EffectiveHash != "" && effectiveHashHex != a.EffectiveHash {
+		return true
+	}
+	if reportedHashHex != "" && reportedHashHex != a.DesiredHash {
+		return true
+	}
+	if hasRemoteStatus && reportedHashHex == "" {
+		return false
 	}
 	return false
 }

@@ -8,20 +8,27 @@ import (
 
 	identityport "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port"
 	rolloutport "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/application/port"
+	rolloutusecase "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/application/usecase"
 	rolloutdomain "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/domain"
 )
 
 type queuedRemoteConfigObserver struct {
 	dispatcher rolloutport.ReconcilerDispatcher
+	drift      rolloutusecase.DriftReconcilerUseCase
 	logger     *slog.Logger
 	queue      chan identityport.RemoteConfigReport
 	stopOnce   sync.Once
 	done       chan struct{}
 }
 
-func newQueuedRemoteConfigObserver(dispatcher rolloutport.ReconcilerDispatcher, logger *slog.Logger) *queuedRemoteConfigObserver {
+func newQueuedRemoteConfigObserver(
+	dispatcher rolloutport.ReconcilerDispatcher,
+	drift rolloutusecase.DriftReconcilerUseCase,
+	logger *slog.Logger,
+) *queuedRemoteConfigObserver {
 	o := &queuedRemoteConfigObserver{
 		dispatcher: dispatcher,
+		drift:      drift,
 		logger:     logger,
 		queue:      make(chan identityport.RemoteConfigReport, 256),
 		done:       make(chan struct{}),
@@ -43,8 +50,7 @@ func (o *queuedRemoteConfigObserver) OnRemoteConfigReported(_ context.Context, r
 func (o *queuedRemoteConfigObserver) run() {
 	defer close(o.done)
 	for report := range o.queue {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		err := o.dispatcher.NotifyStatus(ctx, rolloutport.StatusNotification{
+		notification := rolloutport.StatusNotification{
 			AgentID:  report.AgentID.String(),
 			Sequence: report.Sequence,
 			Report: rolloutdomain.StatusReport{
@@ -58,11 +64,16 @@ func (o *queuedRemoteConfigObserver) run() {
 				CurrentHealthy:         report.CurrentHealthy,
 				ReportedAt:             report.ReportedAt,
 			},
-		})
-		cancel()
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		err := o.dispatcher.NotifyStatus(ctx, notification)
 		if err != nil && o.logger != nil {
 			o.logger.Warn("failed to notify AgentReconciler of OpAMP status", "agent_id", report.AgentID.String(), "error", err)
 		}
+		if _, dErr := o.drift.OnStatusObserved(ctx, notification); dErr != nil && o.logger != nil {
+			o.logger.Warn("failed event-driven Policy drift reconcile", "agent_id", report.AgentID.String(), "error", dErr)
+		}
+		cancel()
 	}
 }
 

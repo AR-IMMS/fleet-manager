@@ -34,9 +34,11 @@ func mapError(err error) error {
 	case errors.Is(err, domain.ErrAssignmentNotFound),
 		errors.Is(err, domain.ErrRevisionNotFound),
 		errors.Is(err, domain.ErrDeploymentNotFound),
-		errors.Is(err, domain.ErrDeploymentTargetNotFound):
+		errors.Is(err, domain.ErrDeploymentTargetNotFound),
+		errors.Is(err, domain.ErrPolicyNotFound):
 		return status.Error(codes.NotFound, err.Error())
-	case errors.Is(err, domain.ErrIdempotencyConflict):
+	case errors.Is(err, domain.ErrIdempotencyConflict),
+		errors.Is(err, domain.ErrPolicyNameConflict):
 		return status.Error(codes.AlreadyExists, err.Error())
 	case errors.Is(err, domain.ErrInvalidRequest):
 		return status.Error(codes.InvalidArgument, err.Error())
@@ -44,7 +46,8 @@ func mapError(err error) error {
 		errors.Is(err, domain.ErrIncompatibleRuntime),
 		errors.Is(err, domain.ErrNoPreviousRevision),
 		errors.Is(err, domain.ErrOwnedByManual),
-		errors.Is(err, domain.ErrDeploymentOwnershipChanged):
+		errors.Is(err, domain.ErrDeploymentOwnershipChanged),
+		errors.Is(err, domain.ErrPolicyConflict):
 		return status.Error(codes.FailedPrecondition, err.Error())
 	case errors.Is(err, domain.ErrDeliveryFailed), errors.Is(err, domain.ErrStoreUnavailable):
 		return status.Error(codes.Unavailable, err.Error())

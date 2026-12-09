@@ -73,6 +73,7 @@ type opampHarness struct {
 	logBuffers            []*safeBuffer
 	reportComponents      bool
 	acceptsRestartCommand bool
+	nonIdentifyingAttrs   map[string]string
 	registry              *session.Registry
 }
 
@@ -189,6 +190,9 @@ type supervisorConfig struct {
 		Env             map[string]string `yaml:"env"`
 		ConfigFiles     []string          `yaml:"config_files,omitempty"`
 		OpAMPServerPort int               `yaml:"opamp_server_port"`
+		Description     *struct {
+			NonIdentifyingAttributes map[string]string `yaml:"non_identifying_attributes,omitempty"`
+		} `yaml:"description,omitempty"`
 	} `yaml:"agent"`
 	Storage struct {
 		Directory string `yaml:"directory"`
@@ -234,6 +238,11 @@ func (h *opampHarness) startWithCredential(t *testing.T, endpoint, stateDir, cre
 	cfg.Agent.OpAMPServerPort = portListener.Addr().(*net.TCPAddr).Port
 	if err := portListener.Close(); err != nil {
 		t.Fatal("release local Supervisor OpAMP port", err)
+	}
+	if len(h.nonIdentifyingAttrs) > 0 {
+		cfg.Agent.Description = &struct {
+			NonIdentifyingAttributes map[string]string `yaml:"non_identifying_attributes,omitempty"`
+		}{NonIdentifyingAttributes: h.nonIdentifyingAttrs}
 	}
 	cfg.Agent.Executable = h.collector
 	cfg.Agent.Env = map[string]string{

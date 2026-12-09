@@ -80,6 +80,18 @@ func (m *memAssignmentStore) Upsert(_ context.Context, a rolloutdomain.Assignmen
 	return nil
 }
 
+func (m *memAssignmentStore) ListPolicyManaged(context.Context) ([]rolloutdomain.Assignment, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var out []rolloutdomain.Assignment
+	for _, a := range m.byAgent {
+		if a.ManagedBy == rolloutdomain.ManagedByPolicy {
+			out = append(out, a)
+		}
+	}
+	return out, nil
+}
+
 type observerFunc func(context.Context, identityport.RemoteConfigReport)
 
 func (f observerFunc) OnRemoteConfigReported(ctx context.Context, r identityport.RemoteConfigReport) {

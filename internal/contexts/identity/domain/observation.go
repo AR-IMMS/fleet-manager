@@ -10,6 +10,20 @@ type Description struct {
 	Hostname       string
 	OS             string
 	Architecture   string
+	Env            string            `bson:"-"`
+	HostTags       map[string]string `bson:"-"`
+}
+
+// LiveAgentDescriptor captures bounded live session attributes and config hashes for downstream evaluation.
+type LiveAgentDescriptor struct {
+	AgentID                AgentID
+	EnrollmentID           string
+	OS                     string
+	Env                    string
+	HostTags               map[string]string
+	ComponentsComplete     bool
+	EffectiveConfigHashHex string
+	ReportedConfigHashHex  string
 }
 
 // ComponentHealthEntry is a normalized bounded entry from OpAMP Health.ComponentHealthMap.

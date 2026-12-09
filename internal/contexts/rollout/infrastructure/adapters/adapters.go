@@ -94,13 +94,18 @@ func (d IdentityAgentDelivery) CheckLiveCompatibility(_ context.Context, agentID
 	for _, m := range res.Missing {
 		missing = append(missing, rolloutport.RevisionComponent{Kind: m.Kind, Type: m.Type})
 	}
+	reportedHex, effectiveHex, rcStatus, healthy := d.Registry.GetLiveConfigEvidence(id, enrollmentID)
 	return rolloutport.CompatibilityCheck{
-		EnrollmentID: enrollmentID,
-		Live:         true,
-		OS:           osName,
-		Compatible:   res.Compatible,
-		Reason:       res.Reason,
-		Missing:      missing,
+		EnrollmentID:           enrollmentID,
+		Live:                   true,
+		OS:                     osName,
+		Compatible:             res.Compatible,
+		Reason:                 res.Reason,
+		Missing:                missing,
+		LiveReportedHashHex:    reportedHex,
+		LiveEffectiveHashHex:   effectiveHex,
+		LiveRemoteConfigStatus: rcStatus,
+		LiveHealthy:            healthy,
 	}, nil
 }
 
@@ -121,4 +126,48 @@ func (d IdentityAgentDelivery) PushRemoteConfig(ctx context.Context, agentID, en
 		return domain.ErrAgentOffline
 	}
 	return errors.Join(domain.ErrDeliveryFailed, err)
+}
+
+// IdentityAgentDirectory adapts identity session.Registry live descriptors to rollout port.AgentDirectoryPort.
+type IdentityAgentDirectory struct {
+	Registry *session.Registry
+}
+
+// ListAgents returns online Agents with normalized labels and config hashes.
+func (d IdentityAgentDirectory) ListAgents() []rolloutport.LiveAgent {
+	if d.Registry == nil {
+		return nil
+	}
+	raw := d.Registry.ListLiveAgents()
+	out := make([]rolloutport.LiveAgent, 0, len(raw))
+	for _, a := range raw {
+		out = append(out, toLiveAgent(a))
+	}
+	return out
+}
+
+// GetAgent returns one online Agent's descriptor by ID.
+func (d IdentityAgentDirectory) GetAgent(agentID string) (rolloutport.LiveAgent, bool) {
+	if d.Registry == nil {
+		return rolloutport.LiveAgent{}, false
+	}
+	for _, a := range d.Registry.ListLiveAgents() {
+		if a.AgentID.String() == agentID {
+			return toLiveAgent(a), true
+		}
+	}
+	return rolloutport.LiveAgent{}, false
+}
+
+func toLiveAgent(a identitydomain.LiveAgentDescriptor) rolloutport.LiveAgent {
+	return rolloutport.LiveAgent{
+		AgentID:                a.AgentID.String(),
+		EnrollmentID:           a.EnrollmentID,
+		OS:                     a.OS,
+		Env:                    a.Env,
+		HostTags:               a.HostTags,
+		ComponentsComplete:     a.ComponentsComplete,
+		EffectiveConfigHashHex: a.EffectiveConfigHashHex,
+		ReportedConfigHashHex:  a.ReportedConfigHashHex,
+	}
 }

@@ -22,3 +22,16 @@ type AgentConnectedEvent struct {
 type AgentConnectedObserver interface {
 	OnAgentConnected(ctx context.Context, event AgentConnectedEvent)
 }
+
+// AgentEnrolledEvent is emitted when an Agent completes enrollment exchange.
+type AgentEnrolledEvent struct {
+	AgentID      domain.AgentID
+	EnrollmentID string
+	NodeID       string
+	EnrolledAt   time.Time
+}
+
+// AgentEnrolledObserver receives AgentEnrolled notifications without coupling identity to rollout.
+type AgentEnrolledObserver interface {
+	OnAgentEnrolled(ctx context.Context, event AgentEnrolledEvent)
+}

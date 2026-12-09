@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"time"
 
@@ -100,11 +101,21 @@ func (r *Registry) observeLocked(ctx context.Context, l *Lease, report Report, n
 	if gap {
 		previous = Observation{}
 	}
+	descUpdated := false
 	if report.Description != nil {
 		if previous.Description.ServiceName != report.Description.ServiceName || previous.Description.ServiceVersion != report.Description.ServiceVersion || previous.Description.OS != report.Description.OS || previous.Description.Architecture != report.Description.Architecture {
 			previous.Components = domain.ComponentInventory{}
 		}
-		previous.Description = *report.Description
+		if previous.Description.OS != report.Description.OS ||
+			previous.Description.Env != report.Description.Env ||
+			!maps.Equal(previous.Description.HostTags, report.Description.HostTags) {
+			descUpdated = true
+		}
+		clonedDesc := *report.Description
+		if clonedDesc.HostTags != nil {
+			clonedDesc.HostTags = maps.Clone(clonedDesc.HostTags)
+		}
+		previous.Description = clonedDesc
 		previous.DescriptionAt = now
 	}
 	if report.Healthy != nil {
@@ -159,6 +170,12 @@ func (r *Registry) observeLocked(ctx context.Context, l *Lease, report Report, n
 	}
 	l.observation = previous
 	l.generation = nextGeneration
+	if report.EffectiveConfigPresent && report.EffectiveConfigHashHex != "" {
+		l.effectiveConfigHashHex = report.EffectiveConfigHashHex
+	}
+	if report.RemoteConfigHashHex != "" {
+		l.reportedConfigHashHex = report.RemoteConfigHashHex
+	}
 
 	if notify.remoteObs != nil && (report.RemoteConfigStatus != nil || report.EffectiveConfigPresent || report.Healthy != nil) {
 		e := port.RemoteConfigReport{
@@ -182,13 +199,15 @@ func (r *Registry) observeLocked(ctx context.Context, l *Lease, report Report, n
 		}
 		notify.remoteEvent = &e
 	}
-	if notify.connObs != nil && previous.Components.Complete && !l.componentsReadyNotified {
-		l.componentsReadyNotified = true
+	if notify.connObs != nil && (previous.Components.Complete && !l.componentsReadyNotified || descUpdated) {
+		if previous.Components.Complete {
+			l.componentsReadyNotified = true
+		}
 		notify.connEvent = &port.AgentConnectedEvent{
 			AgentID:            l.principal.AgentID(),
 			EnrollmentID:       l.principal.EnrollmentID(),
 			Sequence:           report.Sequence,
-			ComponentsComplete: true,
+			ComponentsComplete: previous.Components.Complete,
 			ConnectedAt:        now,
 		}
 	}

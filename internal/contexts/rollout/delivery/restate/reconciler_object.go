@@ -64,6 +64,7 @@ func (o *AgentReconcilerObject) Definition() sdk.ServiceDefinition {
 		Handler("OnAgentConnected", sdk.NewObjectHandler(o.OnAgentConnected)).
 		Handler("Rollback", sdk.NewObjectHandler(o.Rollback)).
 		Handler("ReleaseManual", sdk.NewObjectHandler(o.ReleaseManual)).
+		Handler("MarkConflict", sdk.NewObjectHandler(o.MarkConflict)).
 		Handler("GetState", sdk.NewObjectSharedHandler(o.GetState))
 }
 
@@ -157,6 +158,23 @@ func (o *AgentReconcilerObject) ReleaseManual(ctx sdk.ObjectContext, cmd port.Re
 		a, relErr := o.uc.ReleaseManual(runCtx, cmd)
 		if relErr != nil {
 			return domain.Assignment{}, mapError(relErr)
+		}
+		return a, nil
+	})
+	if err != nil {
+		return domain.Assignment{}, err
+	}
+	sdk.Set(ctx, stateKey, toStateSnapshot(res))
+	return res, nil
+}
+
+// MarkConflict transitions a non-MANUAL assignment into CONFLICT fail-safe without sending RemoteConfig.
+func (o *AgentReconcilerObject) MarkConflict(ctx sdk.ObjectContext, cmd port.MarkConflictCommand) (domain.Assignment, error) {
+	cmd.AgentID = sdk.Key(ctx)
+	res, err := sdk.Run(ctx, func(runCtx sdk.RunContext) (domain.Assignment, error) {
+		a, markErr := o.uc.MarkConflict(runCtx, cmd)
+		if markErr != nil {
+			return domain.Assignment{}, mapError(markErr)
 		}
 		return a, nil
 	})

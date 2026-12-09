@@ -32,6 +32,8 @@ type assignmentDoc struct {
 	UpdatedBy          string     `bson:"updated_by"`
 	UpdatedAt          time.Time  `bson:"updated_at"`
 	EffectiveAt        *time.Time `bson:"effective_at,omitempty"`
+	DriftFailures      int32      `bson:"drift_failures,omitempty"`
+	LastDriftAt        *time.Time `bson:"last_drift_at,omitempty"`
 }
 
 // NewMongoAssignmentStore constructs a MongoDB-backed AssignmentStore.
@@ -67,11 +69,35 @@ func (s *MongoAssignmentStore) Upsert(ctx context.Context, assignment domain.Ass
 	return nil
 }
 
+// ListPolicyManaged returns all Assignments currently owned by POLICY authority.
+func (s *MongoAssignmentStore) ListPolicyManaged(ctx context.Context) ([]domain.Assignment, error) {
+	cursor, err := s.collection.Find(ctx, bson.M{"managed_by": string(domain.ManagedByPolicy)})
+	if err != nil {
+		return nil, fmt.Errorf("%w: list policy assignments: %v", domain.ErrStoreUnavailable, err)
+	}
+	defer func() { _ = cursor.Close(ctx) }()
+
+	var docs []assignmentDoc
+	if err := cursor.All(ctx, &docs); err != nil {
+		return nil, fmt.Errorf("%w: decode policy assignments: %v", domain.ErrStoreUnavailable, err)
+	}
+	out := make([]domain.Assignment, 0, len(docs))
+	for _, doc := range docs {
+		out = append(out, fromAssignmentDoc(doc))
+	}
+	return out, nil
+}
+
 func toAssignmentDoc(a domain.Assignment) assignmentDoc {
 	var effAt *time.Time
 	if !a.EffectiveAt.IsZero() {
 		t := a.EffectiveAt.UTC().Truncate(time.Millisecond)
 		effAt = &t
+	}
+	var driftAt *time.Time
+	if !a.LastDriftAt.IsZero() {
+		t := a.LastDriftAt.UTC().Truncate(time.Millisecond)
+		driftAt = &t
 	}
 	return assignmentDoc{
 		AgentID:            a.AgentID,
@@ -88,6 +114,8 @@ func toAssignmentDoc(a domain.Assignment) assignmentDoc {
 		UpdatedBy:          a.UpdatedBy,
 		UpdatedAt:          a.UpdatedAt.UTC().Truncate(time.Millisecond),
 		EffectiveAt:        effAt,
+		DriftFailures:      int32(a.DriftFailures),
+		LastDriftAt:        driftAt,
 	}
 }
 
@@ -95,6 +123,10 @@ func fromAssignmentDoc(doc assignmentDoc) domain.Assignment {
 	var effAt time.Time
 	if doc.EffectiveAt != nil {
 		effAt = doc.EffectiveAt.UTC()
+	}
+	var driftAt time.Time
+	if doc.LastDriftAt != nil {
+		driftAt = doc.LastDriftAt.UTC()
 	}
 	return domain.Assignment{
 		AgentID:            doc.AgentID,
@@ -111,5 +143,7 @@ func fromAssignmentDoc(doc assignmentDoc) domain.Assignment {
 		UpdatedBy:          doc.UpdatedBy,
 		UpdatedAt:          doc.UpdatedAt.UTC(),
 		EffectiveAt:        effAt,
+		DriftFailures:      int(doc.DriftFailures),
+		LastDriftAt:        driftAt,
 	}
 }

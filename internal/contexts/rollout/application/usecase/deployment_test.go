@@ -172,6 +172,10 @@ func (s stubReconcilerDispatcher) ReleaseManual(context.Context, port.ReleaseMan
 	return domain.Assignment{}, nil
 }
 
+func (s stubReconcilerDispatcher) MarkConflict(context.Context, port.MarkConflictCommand) (domain.Assignment, error) {
+	return domain.Assignment{}, nil
+}
+
 func (s stubReconcilerDispatcher) GetAssignment(ctx context.Context, agentID string) (domain.Assignment, error) {
 	return s.getFn(ctx, agentID)
 }

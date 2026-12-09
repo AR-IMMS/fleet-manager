@@ -16,13 +16,14 @@ import (
 const (
 	assignmentsCollectionName = "fleet_assignments"
 	deploymentsCollectionName = "fleet_deployments"
+	policiesCollectionName    = "fleet_policies"
 
 	uuidPattern   = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
 	sha256Pattern = "^[0-9a-f]{64}$"
 )
 
-// InitializeSchema creates fleet_assignments and fleet_deployments with strict JSON schema
-// validation and required authority/state/idempotency indexes idempotently.
+// InitializeSchema creates fleet_assignments, fleet_deployments, and fleet_policies with strict JSON schema
+// validation and required authority/state/idempotency/policy indexes idempotently.
 func InitializeSchema(ctx context.Context, database *mongo.Database) error {
 	if ctx == nil {
 		return errors.New("rollout schema context is required")
@@ -33,7 +34,10 @@ func InitializeSchema(ctx context.Context, database *mongo.Database) error {
 	if err := ensureCollection(ctx, database, assignmentsCollectionName, assignmentCollectionValidator(), assignmentIndexes()); err != nil {
 		return err
 	}
-	return ensureCollection(ctx, database, deploymentsCollectionName, deploymentCollectionValidator(), deploymentIndexes())
+	if err := ensureCollection(ctx, database, deploymentsCollectionName, deploymentCollectionValidator(), deploymentIndexes()); err != nil {
+		return err
+	}
+	return ensureCollection(ctx, database, policiesCollectionName, policyCollectionValidator(), policyIndexes())
 }
 
 func ensureCollection(ctx context.Context, database *mongo.Database, name string, validator bson.M, indexes []mongo.IndexModel) error {
@@ -51,6 +55,18 @@ func ensureCollection(ctx context.Context, database *mongo.Database, name string
 			return fmt.Errorf("initialize collection %q: %w", name, err)
 		}
 		if err := verifyCollectionValidator(ctx, database, name, validator); err != nil {
+			if name == assignmentsCollectionName {
+				// Safe additive collMod upgrade from prior Batch 2/4 validator -> Batch 7 validator.
+				if priorErr := verifyCollectionValidator(ctx, database, name, legacyAssignmentCollectionValidator()); priorErr == nil {
+					if modErr := applyCollectionMod(ctx, database, name, validator); modErr != nil {
+						return modErr
+					}
+					if reverifyErr := verifyCollectionValidator(ctx, database, name, validator); reverifyErr != nil {
+						return reverifyErr
+					}
+					goto ensureIndexes
+				}
+			}
 			return err
 		}
 	}
@@ -62,7 +78,20 @@ ensureIndexes:
 	return nil
 }
 
-func assignmentCollectionValidator() bson.M {
+func applyCollectionMod(ctx context.Context, database *mongo.Database, name string, validator bson.M) error {
+	cmd := bson.D{
+		{Key: "collMod", Value: name},
+		{Key: "validator", Value: validator},
+		{Key: "validationLevel", Value: "strict"},
+		{Key: "validationAction", Value: "error"},
+	}
+	if err := database.RunCommand(ctx, cmd).Err(); err != nil {
+		return fmt.Errorf("upgrade collection %q validator via collMod: %w", name, err)
+	}
+	return nil
+}
+
+func legacyAssignmentCollectionValidator() bson.M {
 	return bson.M{
 		"$jsonSchema": bson.M{
 			"bsonType":             "object",
@@ -83,6 +112,34 @@ func assignmentCollectionValidator() bson.M {
 				"updated_by":           bson.M{"bsonType": "string", "minLength": int32(1)},
 				"updated_at":           bson.M{"bsonType": "date"},
 				"effective_at":         bson.M{"bsonType": "date"},
+			},
+		},
+	}
+}
+
+func assignmentCollectionValidator() bson.M {
+	return bson.M{
+		"$jsonSchema": bson.M{
+			"bsonType":             "object",
+			"required":             bson.A{"_id", "enrollment_id", "managed_by", "desired_revision_id", "desired_hash", "state", "updated_by", "updated_at"},
+			"additionalProperties": false,
+			"properties": bson.M{
+				"_id":                  bson.M{"bsonType": "string", "pattern": uuidPattern},
+				"enrollment_id":        bson.M{"bsonType": "string", "minLength": int32(1)},
+				"managed_by":           bson.M{"bsonType": "string", "enum": bson.A{"MANUAL", "DEPLOYMENT", "POLICY"}},
+				"owner_id":             bson.M{"bsonType": "string"},
+				"desired_revision_id":  bson.M{"bsonType": "string", "pattern": uuidPattern},
+				"desired_hash":         bson.M{"bsonType": "string", "pattern": sha256Pattern},
+				"previous_revision_id": bson.M{"bsonType": "string", "pattern": uuidPattern},
+				"reported_hash":        bson.M{"bsonType": "string", "pattern": sha256Pattern},
+				"effective_hash":       bson.M{"bsonType": "string", "pattern": sha256Pattern},
+				"state":                bson.M{"bsonType": "string", "enum": bson.A{"DESIRED", "RECEIVED", "APPLYING", "APPLIED", "EFFECTIVE", "FAILED", "CONFLICT", "DRIFT_RECONCILE_HALTED"}},
+				"last_error":           bson.M{"bsonType": "string", "maxLength": int32(512)},
+				"updated_by":           bson.M{"bsonType": "string", "minLength": int32(1)},
+				"updated_at":           bson.M{"bsonType": "date"},
+				"effective_at":         bson.M{"bsonType": "date"},
+				"drift_failures":       bson.M{"bsonType": "int", "minimum": int32(0)},
+				"last_drift_at":        bson.M{"bsonType": "date"},
 			},
 		},
 	}
@@ -169,6 +226,43 @@ func deploymentIndexes() []mongo.IndexModel {
 		{
 			Keys:    bson.D{{Key: "targets.agent_id", Value: 1}, {Key: "targets.state", Value: 1}},
 			Options: options.Index().SetName("ix_deployments_target_agent_state"),
+		},
+	}
+}
+
+func policyCollectionValidator() bson.M {
+	return bson.M{
+		"$jsonSchema": bson.M{
+			"bsonType":             "object",
+			"required":             bson.A{"_id", "name", "selector", "desired_revision_id", "enabled", "created_by", "created_at", "updated_at"},
+			"additionalProperties": false,
+			"properties": bson.M{
+				"_id":                 bson.M{"bsonType": "string", "pattern": uuidPattern},
+				"name":                bson.M{"bsonType": "string", "minLength": int32(1), "maxLength": int32(128)},
+				"selector":            bson.M{"bsonType": "object", "minProperties": int32(1), "maxProperties": int32(16), "additionalProperties": bson.M{"bsonType": "string", "minLength": int32(1)}},
+				"desired_revision_id": bson.M{"bsonType": "string", "pattern": uuidPattern},
+				"enabled":             bson.M{"bsonType": "bool"},
+				"created_by":          bson.M{"bsonType": "string", "minLength": int32(1)},
+				"created_at":          bson.M{"bsonType": "date"},
+				"updated_at":          bson.M{"bsonType": "date"},
+			},
+		},
+	}
+}
+
+func policyIndexes() []mongo.IndexModel {
+	return []mongo.IndexModel{
+		{
+			Keys:    bson.D{{Key: "name", Value: 1}},
+			Options: options.Index().SetName("ux_policies_name").SetUnique(true),
+		},
+		{
+			Keys:    bson.D{{Key: "enabled", Value: 1}, {Key: "updated_at", Value: -1}, {Key: "_id", Value: -1}},
+			Options: options.Index().SetName("ix_policies_enabled_updated"),
+		},
+		{
+			Keys:    bson.D{{Key: "desired_revision_id", Value: 1}},
+			Options: options.Index().SetName("ix_policies_desired_revision"),
 		},
 	}
 }
