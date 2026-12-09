@@ -155,9 +155,10 @@ func wireRuntime(
 			Gate:    gateUseCase,
 			Queries: queriesUseCase,
 		})
-		if grpcErr != nil {
-			return runtime, fmt.Errorf("initialize enrollment gRPC adapter: %w", grpcErr)
+		if grpcGRPCErr := grpcErr; grpcGRPCErr != nil {
+			return runtime, fmt.Errorf("initialize enrollment gRPC adapter: %w", grpcGRPCErr)
 		}
+		runtimeGRPCHandler := identitygrpc.NewRuntimeHandler(registry)
 		configStore, configStoreErr := configmongo.NewMongoRevisionStore(db.Handle())
 		if configStoreErr != nil {
 			return runtime, fmt.Errorf("initialize configuration store: %w", configStoreErr)
@@ -258,7 +259,7 @@ func wireRuntime(
 			TLSKeyFile:    cfg.HTTP.TLSKeyFile,
 			ClientCAFile:  cfg.HTTP.ClientCAFile,
 			AllowedCoreCN: cfg.Enrollment.CoreClientCN,
-		}, grpcHandler, configGRPCHandler, rolloutGRPCHandler, opsGRPCHandler)
+		}, grpcHandler, runtimeGRPCHandler, configGRPCHandler, rolloutGRPCHandler, opsGRPCHandler)
 		if err != nil {
 			return runtime, fmt.Errorf("initialize gRPC server: %w", err)
 		}

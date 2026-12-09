@@ -1,0 +1,55 @@
+syntax = "proto3";
+
+package arimms.fleet.identity.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/AR-IMMS/fleet-manager/internal/gen/fleet/identity/v1;fleetidentityv1";
+
+// Read-only Agent Runtime Capability & Compatibility inspection service for Core Backend over mTLS.
+service AgentRuntimeService {
+  // Returns live runtime metadata, advertised OpAMP capabilities, host tags, and AvailableComponents.
+  rpc GetAgentRuntime(GetAgentRuntimeRequest) returns (GetAgentRuntimeResponse);
+
+  // Checks live Agent compatibility against required Collector component references.
+  rpc CheckCompatibility(CheckCompatibilityRequest) returns (CheckCompatibilityResponse);
+}
+
+message RuntimeComponentRef {
+  string kind = 1;
+  string type = 2;
+}
+
+message RuntimeComponentInventory {
+  string hash = 1;
+  bool complete = 2;
+  repeated RuntimeComponentRef items = 3;
+  google.protobuf.Timestamp reported_at = 4;
+}
+
+message GetAgentRuntimeRequest {
+  string agent_id = 1;
+}
+
+message GetAgentRuntimeResponse {
+  string agent_id = 1;
+  bool live = 2;
+  string os = 3;
+  string env = 4;
+  string service_name = 5;
+  string service_version = 6;
+  repeated string advertised_capabilities = 7;
+  RuntimeComponentInventory available_components = 8;
+  map<string, string> host_tags = 9;
+}
+
+message CheckCompatibilityRequest {
+  string agent_id = 1;
+  repeated RuntimeComponentRef required_components = 2;
+}
+
+message CheckCompatibilityResponse {
+  bool compatible = 1;
+  string reason = 2;
+  repeated RuntimeComponentRef missing = 3;
+}

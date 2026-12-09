@@ -171,6 +171,7 @@ func NewServer(cfg ServerOptions, services ...Service) (*Server, error) {
 		grpc.ChainUnaryInterceptor(
 			requestIDInterceptor,
 			coreAuthUnaryInterceptor(cfg.AllowedCoreCN),
+			actorMetadataUnaryInterceptor(DefaultMutatingMethods()),
 		),
 	)
 	for _, svc := range services {

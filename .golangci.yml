@@ -98,6 +98,7 @@ linters:
             - $gostd
             - github.com/AR-IMMS/fleet-manager/internal/contexts/identity
             - github.com/AR-IMMS/fleet-manager/internal/gen/fleet/v1
+            - github.com/AR-IMMS/fleet-manager/internal/gen/fleet/identity/v1
             - github.com/AR-IMMS/fleet-manager/internal/platform
             - github.com/AR-IMMS/fleet-manager/internal/shared
             - github.com/restatedev/sdk-go
