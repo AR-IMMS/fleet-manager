@@ -59,3 +59,71 @@ processors:
 		t.Fatalf("expected redacted ErrInvalidDraftYAML for secret literal, got %v", err)
 	}
 }
+
+func TestInspectDraftProcessorYAMLRejectsAliasBomb(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("processors:\n  attributes/bomb:\n    a0: &a0 [\"x\", \"y\"]\n")
+	for i := 1; i <= 25; i++ {
+		b.WriteString("    a")
+		b.WriteString(itoa(i))
+		b.WriteString(": &a")
+		b.WriteString(itoa(i))
+		b.WriteString(" [*a")
+		b.WriteString(itoa(i - 1))
+		b.WriteString(", *a")
+		b.WriteString(itoa(i - 1))
+		b.WriteString("]\n")
+	}
+	_, err := inspectDraftProcessorYAML(b.String())
+	if !errors.Is(err, domain.ErrInvalidDraftYAML) {
+		t.Fatalf("expected ErrInvalidDraftYAML for 25-level YAML alias bomb, got %v", err)
+	}
+}
+
+func TestRedactWarningsRedactsSecretsAndSandboxPath(t *testing.T) {
+	const (
+		bearerCanary   = "sk_live_preview_bearer_9988"
+		apiKeyCanary   = "preview_apikey_secret_1234"
+		passwordCanary = "preview_password_xyz789"
+	)
+	tmpDir := "/tmp/arimms-preview-12345"
+	stderr := strings.Join([]string{
+		"info: startup completed",
+		"warn: failed reading " + tmpDir + "/config.yaml Authorization: Bearer " + bearerCanary,
+		"error: upstream rejected api_key=" + apiKeyCanary + " password=" + passwordCanary,
+	}, "\n")
+
+	warnings := redactWarnings(tmpDir, stderr, "")
+	if len(warnings) != 2 {
+		t.Fatalf("expected 2 redacted warnings, got %d: %v", len(warnings), warnings)
+	}
+	joined := strings.Join(warnings, "\n")
+	if strings.Contains(joined, tmpDir) {
+		t.Fatalf("sandbox path leaked in warnings: %s", joined)
+	}
+	if !strings.Contains(joined, "<sandbox>") {
+		t.Fatalf("expected <sandbox> replacement in warnings: %s", joined)
+	}
+	for _, secret := range []string{bearerCanary, apiKeyCanary, passwordCanary} {
+		if strings.Contains(joined, secret) {
+			t.Fatalf("secret canary %q leaked in warnings: %s", secret, joined)
+		}
+	}
+	if !strings.Contains(joined, "[REDACTED]") {
+		t.Fatalf("expected [REDACTED] marker in warnings: %s", joined)
+	}
+}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	var buf [20]byte
+	i := len(buf)
+	for n > 0 {
+		i--
+		buf[i] = byte('0' + n%10)
+		n /= 10
+	}
+	return string(buf[i:])
+}

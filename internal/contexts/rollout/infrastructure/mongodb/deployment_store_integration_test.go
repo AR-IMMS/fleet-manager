@@ -1,10 +1,10 @@
+//go:build integration
+
 package mongodb
 
 import (
-	"context"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -12,40 +12,15 @@ import (
 
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/application/port"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/domain"
-	platformmongo "github.com/AR-IMMS/fleet-manager/internal/platform/mongodb"
 )
 
 func TestMongoDeploymentStoreSchemaConcurrentUpdateAndPendingOffline(t *testing.T) {
-	uri := strings.TrimSpace(os.Getenv("FLEET_TEST_MONGO_URI"))
-	if uri == "" {
-		t.Skip("FLEET_TEST_MONGO_URI not set")
-	}
+	ctx, db := newRolloutTestDatabase(t)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-
-	dbName := fmt.Sprintf("fleet_rollout_test_%d", time.Now().UnixNano())
-	db, err := platformmongo.Open(ctx, platformmongo.Options{
-		URI:              uri,
-		Database:         dbName,
-		AppName:          "fleet-rollout-test",
-		ConnectTimeout:   5 * time.Second,
-		OperationTimeout: 5 * time.Second,
-	})
-	if err != nil {
-		t.Fatalf("open mongodb failed: %v", err)
-	}
-	t.Cleanup(func() {
-		cleanCtx, cleanCancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cleanCancel()
-		_ = db.Handle().Drop(cleanCtx)
-		_ = db.Close(cleanCtx)
-	})
-
-	if err := InitializeSchema(ctx, db.Handle()); err != nil {
+	if err := InitializeSchema(ctx, db); err != nil {
 		t.Fatalf("InitializeSchema failed: %v", err)
 	}
-	store, err := NewMongoDeploymentStore(db.Handle())
+	store, err := NewMongoDeploymentStore(db)
 	if err != nil {
 		t.Fatalf("NewMongoDeploymentStore failed: %v", err)
 	}

@@ -29,12 +29,13 @@ func (s stubClient) SendCustomMessage(context.Context, string, string, string, s
 }
 
 type stubExec struct {
-	after []string
-	err   error
+	after    []string
+	warnings []string
+	err      error
 }
 
 func (s stubExec) Execute(context.Context, string, []string, string) ([]string, []string, error) {
-	return s.after, nil, s.err
+	return s.after, s.warnings, s.err
 }
 
 type stubCtrl struct {

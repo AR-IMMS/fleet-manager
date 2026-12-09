@@ -16,6 +16,9 @@ type queuedAgentConnectedObserver struct {
 	drift      rolloutusecase.DriftReconcilerUseCase
 	logger     *slog.Logger
 	queue      chan identityport.AgentConnectedEvent
+	stopCh     chan struct{}
+	runCtx     context.Context
+	runCancel  context.CancelFunc
 	stopOnce   sync.Once
 	done       chan struct{}
 }
@@ -25,11 +28,15 @@ func newQueuedAgentConnectedObserver(
 	drift rolloutusecase.DriftReconcilerUseCase,
 	logger *slog.Logger,
 ) *queuedAgentConnectedObserver {
+	runCtx, runCancel := context.WithCancel(context.Background())
 	o := &queuedAgentConnectedObserver{
 		dispatcher: dispatcher,
 		drift:      drift,
 		logger:     logger,
 		queue:      make(chan identityport.AgentConnectedEvent, 256),
+		stopCh:     make(chan struct{}),
+		runCtx:     runCtx,
+		runCancel:  runCancel,
 		done:       make(chan struct{}),
 	}
 	go o.run()
@@ -38,6 +45,13 @@ func newQueuedAgentConnectedObserver(
 
 func (o *queuedAgentConnectedObserver) OnAgentConnected(_ context.Context, ev identityport.AgentConnectedEvent) {
 	select {
+	case <-o.stopCh:
+		return
+	default:
+	}
+	select {
+	case <-o.stopCh:
+		return
 	case o.queue <- ev:
 	default:
 		if o.logger != nil {
@@ -48,28 +62,34 @@ func (o *queuedAgentConnectedObserver) OnAgentConnected(_ context.Context, ev id
 
 func (o *queuedAgentConnectedObserver) run() {
 	defer close(o.done)
-	for ev := range o.queue {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		err := o.dispatcher.NotifyAgentConnected(ctx, rolloutport.AgentConnectedNotification{
-			AgentID:            ev.AgentID.String(),
-			EnrollmentID:       ev.EnrollmentID,
-			Sequence:           ev.Sequence,
-			ComponentsComplete: ev.ComponentsComplete,
-			ConnectedAt:        ev.ConnectedAt,
-		})
-		if err != nil && o.logger != nil {
-			o.logger.Warn("failed to notify AgentReconciler of Agent connection", "agent_id", ev.AgentID.String(), "error", err)
+	for {
+		select {
+		case <-o.stopCh:
+			return
+		case ev := <-o.queue:
+			ctx, cancel := context.WithTimeout(o.runCtx, 10*time.Second)
+			err := o.dispatcher.NotifyAgentConnected(ctx, rolloutport.AgentConnectedNotification{
+				AgentID:            ev.AgentID.String(),
+				EnrollmentID:       ev.EnrollmentID,
+				Sequence:           ev.Sequence,
+				ComponentsComplete: ev.ComponentsComplete,
+				ConnectedAt:        ev.ConnectedAt,
+			})
+			if err != nil && o.logger != nil {
+				o.logger.Warn("failed to notify AgentReconciler of Agent connection", "agent_id", ev.AgentID.String(), "error", err)
+			}
+			if dErr := o.drift.OnAgentConnected(ctx, ev.AgentID.String()); dErr != nil && o.logger != nil {
+				o.logger.Warn("failed to evaluate Policy/Drift on Agent connection", "agent_id", ev.AgentID.String(), "error", dErr)
+			}
+			cancel()
 		}
-		if dErr := o.drift.OnAgentConnected(ctx, ev.AgentID.String()); dErr != nil && o.logger != nil {
-			o.logger.Warn("failed to evaluate Policy/Drift on Agent connection", "agent_id", ev.AgentID.String(), "error", dErr)
-		}
-		cancel()
 	}
 }
 
 func (o *queuedAgentConnectedObserver) Stop(ctx context.Context) error {
 	o.stopOnce.Do(func() {
-		close(o.queue)
+		close(o.stopCh)
+		o.runCancel()
 	})
 	select {
 	case <-o.done:

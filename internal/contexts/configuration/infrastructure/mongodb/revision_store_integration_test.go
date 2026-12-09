@@ -1,3 +1,5 @@
+//go:build integration
+
 package mongodb
 
 import (
@@ -7,6 +9,7 @@ import (
 	"reflect"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -31,6 +34,9 @@ func newConfigTestDatabase(t *testing.T) (context.Context, *driver.Database) {
 	t.Helper()
 	uri := testMongoURI()
 	if uri == "" {
+		if strings.EqualFold(strings.TrimSpace(os.Getenv("FLEET_REQUIRE_INTEGRATION")), "true") {
+			t.Fatal("FLEET_REQUIRE_INTEGRATION=true requires FLEET_MONGODB_URI or FLEET_TEST_MONGO_URI")
+		}
 		t.Skip("set FLEET_TEST_MONGO_URI or FLEET_MONGODB_URI to run configuration MongoDB integration tests")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

@@ -89,11 +89,17 @@ jobs:
         run: bash scripts/ci/install-opampsupervisor.sh
       - name: Build test Collector process
         run: go build -o "$RUNNER_TEMP/fleet-test-collector" ./tests/supervisor/fakecollector
-      - name: Mongo identity binding and revocation fence
+      - name: MongoDB integration tests (platform, identity, configuration, rollout, operations)
         env:
           FLEET_MONGODB_URI: mongodb://127.0.0.1:27017/?replicaSet=rs0
           FLEET_REQUIRE_INTEGRATION: "true"
-        run: go test -race -tags=integration -timeout=3m -count=1 -v ./internal/contexts/identity/infrastructure/mongodb ./internal/platform/mongodb
+        run: >-
+          go test -race -tags=integration -timeout=5m -count=1 -v
+          ./internal/platform/mongodb
+          ./internal/contexts/identity/infrastructure/mongodb
+          ./internal/contexts/configuration/infrastructure/mongodb
+          ./internal/contexts/rollout/infrastructure/mongodb
+          ./internal/contexts/operations/infrastructure/mongodb
       - name: Check Fleet reconnect and fresh-state conflict
         env:
           FLEET_MONGODB_URI: mongodb://127.0.0.1:27017/?replicaSet=rs0
@@ -108,6 +114,16 @@ jobs:
           FLEET_TEST_COLLECTOR_BIN: ${{ runner.temp }}/fleet-test-collector
           SUPERVISOR_TEST_LOG_DIR: ${{ runner.temp }}/supervisor-test-logs
         run: go test -race -tags=supervisor,integration -timeout=10m -count=1 -v ./tests/supervisor -run '^TestApplicationRunStartsAuthenticatedOpAMPAndShutsDown$|^TestApplicationRunCleansUpAfterOpAMPStartupFailure$|^TestApplicationRunFailsBeforeListenersOnIdentityIndexConflict$'
+      - name: Download and verify pinned otelcol-contrib
+        run: bash scripts/ci/install-otelcol-contrib.sh
+      - name: Supervisor rollout, bulk deployment, and policy drift E2E
+        env:
+          FLEET_REQUIRE_INTEGRATION: "true"
+          FLEET_REQUIRE_CUSTOM_COLLECTOR: "true"
+          SUPERVISOR_TEST_LOG_DIR: ${{ runner.temp }}/supervisor-test-logs
+        run: >-
+          go test -tags=supervisor -timeout=10m -count=1 -v ./tests/supervisor
+          -run '^TestRemoteConfigConvergenceAndRollback$|^TestBulkDeploymentOfflineReconnectAndRollback$|^TestPolicyConflictManualOverrideAndDriftCircuitBreakerE2E$'
       - name: Upload redacted Supervisor logs
         if: failure()
         uses: actions/upload-artifact@v4

@@ -282,6 +282,7 @@ func redactWarnings(tmpDir, stderrText, stdoutText string) []string {
 				continue
 			}
 			trimmed = strings.ReplaceAll(trimmed, tmpDir, "<sandbox>")
+			trimmed = domain.RedactText(trimmed)
 			out = append(out, trimmed)
 			if len(out) >= domain.MaxWarningsCount {
 				return out

@@ -77,9 +77,13 @@ func (uc PreviewProcessorUseCase) Execute(ctx context.Context, req PreviewProces
 	if err != nil {
 		return PreviewProcessorResult{}, err
 	}
+	redactedWarnings := make([]string, len(warnings))
+	for i, w := range warnings {
+		redactedWarnings[i] = domain.RedactText(w)
+	}
 	return PreviewProcessorResult{
 		BeforeJSON: before,
 		AfterJSON:  after,
-		Warnings:   warnings,
+		Warnings:   redactedWarnings,
 	}, nil
 }

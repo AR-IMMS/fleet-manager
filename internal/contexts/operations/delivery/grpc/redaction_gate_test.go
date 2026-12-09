@@ -43,8 +43,14 @@ func TestZeroSecretLeakAcrossDiagnosticsAndPreviewGRPCResponses(t *testing.T) {
 	})
 
 	h, err := NewHandler(Dependencies{
-		Capture:     usecase.CaptureSnapshotUseCase{Client: stubClient{}},
-		Preview:     usecase.PreviewProcessorUseCase{Executor: stubExec{after: []string{`{"resourceSpans":[],"attributes":{"auth":"[REDACTED]"}}`}}},
+		Capture: usecase.CaptureSnapshotUseCase{Client: stubClient{}},
+		Preview: usecase.PreviewProcessorUseCase{Executor: stubExec{
+			after: []string{`{"resourceSpans":[],"attributes":{"auth":"[REDACTED]"}}`},
+			warnings: []string{
+				"warn: header Authorization: Bearer " + bearerCanary,
+				"error: exporter failed with api_key=" + apiKeyCanary + " password=" + passwordCanary,
+			},
+		}},
 		Diagnostics: usecase.GetAgentDiagnosticsUseCase{Client: stubClient{resp: diagPayload}, Control: &stubCtrl{}},
 		Restart:     usecase.RestartCollectorUseCase{Control: &stubCtrl{}, Store: newStubOpStore()},
 		RestartQuery: usecase.GetRestartOperationUseCase{
@@ -90,10 +96,16 @@ func TestZeroSecretLeakAcrossDiagnosticsAndPreviewGRPCResponses(t *testing.T) {
 		t.Fatalf("PreviewProcessor failed: %v", err)
 	}
 	previewJoined := strings.Join(previewResp.GetAfterJson(), "\n") + "\n" + strings.Join(previewResp.GetWarnings(), "\n")
+	if len(previewResp.GetWarnings()) != 2 {
+		t.Fatalf("expected 2 redacted preview warnings, got %v", previewResp.GetWarnings())
+	}
 	for _, secret := range []string{bearerCanary, apiKeyCanary, passwordCanary} {
 		if strings.Contains(previewJoined, secret) {
 			t.Fatalf("canary secret leaked in preview response (%s): %s", secret, previewJoined)
 		}
+	}
+	if !strings.Contains(strings.Join(previewResp.GetWarnings(), "\n"), "[REDACTED]") {
+		t.Fatalf("expected [REDACTED] marker in preview warnings: %v", previewResp.GetWarnings())
 	}
 
 	_ = port.CustomMessageClient(stubClient{})
