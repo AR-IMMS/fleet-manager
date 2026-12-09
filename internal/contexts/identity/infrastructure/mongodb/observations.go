@@ -32,9 +32,9 @@ func (s *MongoObservationStore) SaveObservation(ctx context.Context, id domain.A
 		return false, domain.ErrEnrollmentConflict
 	}
 	// Sequence numbers are connection-local; avoid BSON uint64 overflow. Persist
-	// only the three known relevant capability bits, never arbitrary client bits.
+	// only the known relevant capability bits, never arbitrary client bits.
 	observation.Sequence = 0
-	observation.AdvertisedCapabilities &= 0x2802
+	observation.AdvertisedCapabilities &= 0x6802
 	filter := bson.M{
 		"_id":      enrollment,
 		"agent_id": id.String(),
