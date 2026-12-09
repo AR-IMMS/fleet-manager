@@ -411,7 +411,7 @@ func TestRolloutServiceNonLinuxBranchErrorInfo(t *testing.T) {
 	client, _ := dialRolloutBufConn(t, port.CompatibilityCheck{
 		EnrollmentID: "enroll-1",
 		Live:         true,
-		OS:           "windows",
+		OS:           "darwin",
 	})
 	ctx := metadata.NewOutgoingContext(context.Background(), metadata.Pairs(metadataActorIDKey, "operator-1"))
 	_, err := client.AssignAgent(ctx, &fleetrolloutv1.AssignAgentRequest{AgentId: grpcAgentID, RevisionId: grpcRev1ID})

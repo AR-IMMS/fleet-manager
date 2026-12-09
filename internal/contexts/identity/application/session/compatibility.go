@@ -12,7 +12,7 @@ import (
 func (r *Registry) CheckCompatibility(id domain.AgentID, enrollment string, required []domain.ComponentRef, now time.Time) domain.CompatibilityResult {
 	evidence, _ := r.currentEvidence(id, enrollment, now)
 	o := evidence.Observation
-	if !evidence.Live || o.Description.ServiceName == "" || o.Description.ServiceVersion == "" || o.Description.OS != "linux" || o.AdvertisedCapabilities&ReportsAvailableComponents == 0 || o.AdvertisedCapabilities&AcceptsRemoteConfig == 0 {
+	if !evidence.Live || o.Description.ServiceName == "" || o.Description.ServiceVersion == "" || (o.Description.OS != "linux" && o.Description.OS != "windows") || o.AdvertisedCapabilities&ReportsAvailableComponents == 0 || o.AdvertisedCapabilities&AcceptsRemoteConfig == 0 {
 		return domain.CompatibilityResult{Reason: "RUNTIME_NOT_ELIGIBLE"}
 	}
 	return o.Components.Check(required)

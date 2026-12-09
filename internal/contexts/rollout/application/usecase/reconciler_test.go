@@ -180,11 +180,20 @@ func TestAssignRejectsIncompatibleOrOfflineBeforePersisting(t *testing.T) {
 
 	ucWin := AgentReconcilerUseCase{
 		Revisions: revs,
-		Delivery:  &fakeDelivery{compat: port.CompatibilityCheck{Live: true, OS: "windows"}},
+		Delivery:  &fakeDelivery{compat: port.CompatibilityCheck{EnrollmentID: "enroll-1", Live: true, OS: "windows", Compatible: true}},
 		Store:     store,
 	}
-	if _, err := ucWin.Assign(context.Background(), port.AssignCommand{AgentID: ucAgentID, RevisionID: ucRev1ID, ActorID: "admin-1"}); !errors.Is(err, domain.ErrIncompatibleRuntime) {
-		t.Fatalf("expected non-Linux rejection, got %v", err)
+	if _, err := ucWin.Assign(context.Background(), port.AssignCommand{AgentID: ucAgentID, RevisionID: ucRev1ID, ActorID: "admin-1"}); err != nil {
+		t.Fatalf("expected windows target to be allowed, got %v", err)
+	}
+
+	ucDarwin := AgentReconcilerUseCase{
+		Revisions: revs,
+		Delivery:  &fakeDelivery{compat: port.CompatibilityCheck{Live: true, OS: "darwin"}},
+		Store:     store,
+	}
+	if _, err := ucDarwin.Assign(context.Background(), port.AssignCommand{AgentID: ucAgentID, RevisionID: ucRev1ID, ActorID: "admin-1"}); !errors.Is(err, domain.ErrIncompatibleRuntime) {
+		t.Fatalf("expected unsupported OS rejection, got %v", err)
 	}
 }
 

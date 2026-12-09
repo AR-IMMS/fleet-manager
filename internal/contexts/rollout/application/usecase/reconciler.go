@@ -77,7 +77,7 @@ func (uc AgentReconcilerUseCase) PrepareAndPersistDesired(ctx context.Context, c
 	if !compat.Live || compat.Reason == "RUNTIME_NOT_ELIGIBLE" || (cmd.DeferIfOffline && compat.Reason == "INCOMPLETE_COMPONENTS") {
 		return domain.Assignment{}, port.RevisionSnapshot{}, domain.ErrAgentOffline
 	}
-	if compat.OS != "" && compat.OS != "linux" {
+	if compat.OS != "" && compat.OS != "linux" && compat.OS != "windows" {
 		return domain.Assignment{}, port.RevisionSnapshot{}, domain.ErrNonLinuxRemoteConfig(compat.OS)
 	}
 	if !compat.Compatible {

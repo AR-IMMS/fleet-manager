@@ -75,7 +75,7 @@ func (d IdentityAgentDelivery) CheckLiveCompatibility(_ context.Context, agentID
 	if hasObs {
 		osName = obs.Description.OS
 	}
-	if osName != "" && osName != "linux" {
+	if osName != "" && osName != "linux" && osName != "windows" {
 		return rolloutport.CompatibilityCheck{
 			EnrollmentID: enrollmentID,
 			Live:         true,
