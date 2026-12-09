@@ -66,6 +66,20 @@ func (d *DirectDispatcher) MarkConflict(ctx context.Context, cmd port.MarkConfli
 	return d.uc.MarkConflict(ctx, cmd)
 }
 
+func (d *DirectDispatcher) RecordDriftFailure(ctx context.Context, cmd port.RecordDriftFailureCommand) (domain.Assignment, error) {
+	mu := d.lockFor(cmd.AgentID)
+	mu.Lock()
+	defer mu.Unlock()
+	return d.uc.RecordDriftFailure(ctx, cmd)
+}
+
+func (d *DirectDispatcher) ResetDriftFailures(ctx context.Context, cmd port.ResetDriftFailuresCommand) (domain.Assignment, error) {
+	mu := d.lockFor(cmd.AgentID)
+	mu.Lock()
+	defer mu.Unlock()
+	return d.uc.ResetDriftFailures(ctx, cmd)
+}
+
 func (d *DirectDispatcher) GetAssignment(ctx context.Context, agentID string) (domain.Assignment, error) {
 	return d.uc.GetAssignment(ctx, agentID)
 }
@@ -160,6 +174,24 @@ func (d *RestateDispatcher) MarkConflict(ctx context.Context, cmd port.MarkConfl
 		return domain.Assignment{}, fmt.Errorf("%w: agent_id must be a canonical lowercase UUID", domain.ErrInvalidRequest)
 	}
 	req := ingress.Object[port.MarkConflictCommand, domain.Assignment](d.client, "AgentReconciler", cmd.AgentID, "MarkConflict")
+	out, err := req.Request(ctx, cmd)
+	return out, decodeIngressError(err)
+}
+
+func (d *RestateDispatcher) RecordDriftFailure(ctx context.Context, cmd port.RecordDriftFailureCommand) (domain.Assignment, error) {
+	if !domain.IsValidUUID(cmd.AgentID) {
+		return domain.Assignment{}, fmt.Errorf("%w: agent_id must be a canonical lowercase UUID", domain.ErrInvalidRequest)
+	}
+	req := ingress.Object[port.RecordDriftFailureCommand, domain.Assignment](d.client, "AgentReconciler", cmd.AgentID, "RecordDriftFailure")
+	out, err := req.Request(ctx, cmd)
+	return out, decodeIngressError(err)
+}
+
+func (d *RestateDispatcher) ResetDriftFailures(ctx context.Context, cmd port.ResetDriftFailuresCommand) (domain.Assignment, error) {
+	if !domain.IsValidUUID(cmd.AgentID) {
+		return domain.Assignment{}, fmt.Errorf("%w: agent_id must be a canonical lowercase UUID", domain.ErrInvalidRequest)
+	}
+	req := ingress.Object[port.ResetDriftFailuresCommand, domain.Assignment](d.client, "AgentReconciler", cmd.AgentID, "ResetDriftFailures")
 	out, err := req.Request(ctx, cmd)
 	return out, decodeIngressError(err)
 }

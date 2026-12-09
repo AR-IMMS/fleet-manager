@@ -36,15 +36,16 @@ const (
 const MaxLastErrorLength = 512
 
 var (
-	ErrAssignmentNotFound  = errors.New("agent assignment not found")
-	ErrRevisionNotFound    = errors.New("configuration revision not found")
-	ErrAgentOffline        = errors.New("agent does not have an active OpAMP connection")
-	ErrIncompatibleRuntime = errors.New("agent runtime does not satisfy required components")
-	ErrNoPreviousRevision  = errors.New("assignment has no previous revision to roll back to")
-	ErrOwnedByManual       = errors.New("agent is owned by MANUAL assignment")
-	ErrInvalidRequest      = errors.New("rollout request is invalid")
-	ErrStoreUnavailable    = errors.New("rollout persistence is unavailable")
-	ErrDeliveryFailed      = errors.New("remote config delivery over OpAMP failed")
+	ErrAssignmentNotFound        = errors.New("agent assignment not found")
+	ErrRevisionNotFound          = errors.New("configuration revision not found")
+	ErrAgentOffline              = errors.New("agent does not have an active OpAMP connection")
+	ErrIncompatibleRuntime       = errors.New("agent runtime does not satisfy required components")
+	ErrNoPreviousRevision        = errors.New("assignment has no previous revision to roll back to")
+	ErrOwnedByManual             = errors.New("agent is owned by MANUAL assignment")
+	ErrAssignmentVersionConflict = errors.New("agent assignment concurrent modification conflict")
+	ErrInvalidRequest            = errors.New("rollout request is invalid")
+	ErrStoreUnavailable          = errors.New("rollout persistence is unavailable")
+	ErrDeliveryFailed            = errors.New("remote config delivery over OpAMP failed")
 )
 
 // ErrNonLinuxRemoteConfig rejects remote config push for non-Linux targets in Batch 2.
@@ -101,6 +102,7 @@ type Assignment struct {
 	EffectiveAt        time.Time
 	DriftFailures      int
 	LastDriftAt        time.Time
+	Version            int64
 }
 
 // RevisionTarget captures the immutable revision metadata needed for an assignment.
@@ -179,7 +181,9 @@ func PrepareAssignWithOverride(
 	var prevRevisionID string
 	var driftFailures int
 	var lastDriftAt time.Time
+	var version int64
 	if existing != nil {
+		version = existing.Version
 		prevRevisionID = existing.PreviousRevisionID
 		if existing.DesiredRevisionID != "" &&
 			existing.DesiredRevisionID != rev.RevisionID &&
@@ -210,6 +214,7 @@ func PrepareAssignWithOverride(
 		UpdatedAt:          now.UTC(),
 		DriftFailures:      driftFailures,
 		LastDriftAt:        lastDriftAt,
+		Version:            version,
 	}, nil
 }
 

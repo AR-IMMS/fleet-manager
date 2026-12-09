@@ -138,13 +138,26 @@ func parseSingleYAMLMapping(raw string) (*yaml.Node, error) {
 	return doc.Content[0], nil
 }
 
+const (
+	maxDraftYAMLDepth        = 64
+	maxDraftYAMLVisitedNodes = 10000
+)
+
 func inspectSecretsAST(node *yaml.Node, envSet map[string]struct{}) error {
-	return walkSecrets(node, "", "", envSet)
+	visited := 0
+	return walkSecrets(node, "", "", envSet, 0, &visited)
 }
 
-func walkSecrets(node *yaml.Node, path, lastKey string, envSet map[string]struct{}) error {
+func walkSecrets(node *yaml.Node, path, lastKey string, envSet map[string]struct{}, depth int, visited *int) error {
 	if node == nil {
 		return nil
+	}
+	if depth > maxDraftYAMLDepth {
+		return fmt.Errorf("%w: YAML nesting depth exceeds maximum of %d at %s", domain.ErrInvalidDraftYAML, maxDraftYAMLDepth, path)
+	}
+	*visited++
+	if *visited > maxDraftYAMLVisitedNodes {
+		return fmt.Errorf("%w: YAML expanded node count exceeds maximum of %d", domain.ErrInvalidDraftYAML, maxDraftYAMLVisitedNodes)
 	}
 	switch node.Kind {
 	case yaml.MappingNode:
@@ -154,18 +167,18 @@ func walkSecrets(node *yaml.Node, path, lastKey string, envSet map[string]struct
 			if path != "" {
 				nextPath = path + "." + k
 			}
-			if err := walkSecrets(node.Content[i+1], nextPath, k, envSet); err != nil {
+			if err := walkSecrets(node.Content[i+1], nextPath, k, envSet, depth+1, visited); err != nil {
 				return err
 			}
 		}
 	case yaml.SequenceNode:
 		for idx, item := range node.Content {
-			if err := walkSecrets(item, fmt.Sprintf("%s[%d]", path, idx), lastKey, envSet); err != nil {
+			if err := walkSecrets(item, fmt.Sprintf("%s[%d]", path, idx), lastKey, envSet, depth+1, visited); err != nil {
 				return err
 			}
 		}
 	case yaml.AliasNode:
-		return walkSecrets(node.Alias, path, lastKey, envSet)
+		return walkSecrets(node.Alias, path, lastKey, envSet, depth+1, visited)
 	case yaml.ScalarNode:
 		return checkScalarSecret(node.Value, path, lastKey, envSet)
 	}

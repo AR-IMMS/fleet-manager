@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -118,6 +119,14 @@ func (d *stubPolicyDispatcher) ReleaseManual(ctx context.Context, cmd port.Relea
 
 func (d *stubPolicyDispatcher) MarkConflict(ctx context.Context, cmd port.MarkConflictCommand) (domain.Assignment, error) {
 	return d.uc.MarkConflict(ctx, cmd)
+}
+
+func (d *stubPolicyDispatcher) RecordDriftFailure(ctx context.Context, cmd port.RecordDriftFailureCommand) (domain.Assignment, error) {
+	return d.uc.RecordDriftFailure(ctx, cmd)
+}
+
+func (d *stubPolicyDispatcher) ResetDriftFailures(ctx context.Context, cmd port.ResetDriftFailuresCommand) (domain.Assignment, error) {
+	return d.uc.ResetDriftFailures(ctx, cmd)
 }
 
 func (d *stubPolicyDispatcher) GetAssignment(ctx context.Context, id string) (domain.Assignment, error) {
@@ -373,5 +382,214 @@ func TestSameHashLiveReassignAndWipedStateDriftDetection(t *testing.T) {
 	healed, sErr := driftUC.RunPeriodicSweep(context.Background())
 	if sErr != nil || healed != 1 || delivery.pushedCount != 1 {
 		t.Fatalf("expected wiped-stateDir drift heal (healed=1 pushed=1), got healed=%d pushed=%d err=%v", healed, delivery.pushedCount, sErr)
+	}
+}
+
+type syncCASAssignmentStore struct {
+	mu      sync.Mutex
+	byAgent map[string]domain.Assignment
+}
+
+func (s *syncCASAssignmentStore) GetByAgentID(_ context.Context, agentID string) (domain.Assignment, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a, ok := s.byAgent[agentID]
+	if !ok {
+		return domain.Assignment{}, domain.ErrAssignmentNotFound
+	}
+	return a, nil
+}
+
+func (s *syncCASAssignmentStore) Upsert(_ context.Context, a domain.Assignment) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	existing, exists := s.byAgent[a.AgentID]
+	if exists && existing.Version != a.Version {
+		return domain.ErrAssignmentVersionConflict
+	}
+	a.Version = existing.Version + 1
+	s.byAgent[a.AgentID] = a
+	return nil
+}
+
+func (s *syncCASAssignmentStore) ListPolicyManaged(context.Context) ([]domain.Assignment, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]domain.Assignment, 0, len(s.byAgent))
+	for _, a := range s.byAgent {
+		if a.ManagedBy == domain.ManagedByPolicy {
+			out = append(out, a)
+		}
+	}
+	return out, nil
+}
+
+type serializedTestDispatcher struct {
+	mu sync.Mutex
+	uc AgentReconcilerUseCase
+}
+
+func (d *serializedTestDispatcher) Assign(ctx context.Context, cmd port.AssignCommand) (domain.Assignment, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.uc.Assign(ctx, cmd)
+}
+
+func (d *serializedTestDispatcher) Rollback(ctx context.Context, cmd port.RollbackCommand) (domain.Assignment, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.uc.Rollback(ctx, cmd)
+}
+
+func (d *serializedTestDispatcher) ReleaseManual(ctx context.Context, cmd port.ReleaseManualCommand) (domain.Assignment, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.uc.ReleaseManual(ctx, cmd)
+}
+
+func (d *serializedTestDispatcher) MarkConflict(ctx context.Context, cmd port.MarkConflictCommand) (domain.Assignment, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.uc.MarkConflict(ctx, cmd)
+}
+
+func (d *serializedTestDispatcher) RecordDriftFailure(ctx context.Context, cmd port.RecordDriftFailureCommand) (domain.Assignment, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.uc.RecordDriftFailure(ctx, cmd)
+}
+
+func (d *serializedTestDispatcher) ResetDriftFailures(ctx context.Context, cmd port.ResetDriftFailuresCommand) (domain.Assignment, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.uc.ResetDriftFailures(ctx, cmd)
+}
+
+func (d *serializedTestDispatcher) GetAssignment(ctx context.Context, id string) (domain.Assignment, error) {
+	return d.uc.GetAssignment(ctx, id)
+}
+
+func (d *serializedTestDispatcher) NotifyStatus(ctx context.Context, n port.StatusNotification) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	_, _, err := d.uc.OnAgentStatus(ctx, n)
+	return err
+}
+
+func (d *serializedTestDispatcher) NotifyAgentConnected(ctx context.Context, n port.AgentConnectedNotification) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	_, err := d.uc.OnAgentConnected(ctx, n)
+	return err
+}
+
+type syncFakeDelivery struct {
+	mu      sync.Mutex
+	compat  port.CompatibilityCheck
+	pushErr error
+}
+
+func (d *syncFakeDelivery) CheckLiveCompatibility(context.Context, string, []port.RevisionComponent) (port.CompatibilityCheck, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.compat, nil
+}
+
+func (d *syncFakeDelivery) PushRemoteConfig(context.Context, string, string, []byte, []byte) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.pushErr
+}
+
+func TestConcurrentDriftAndResetCannotOverwriteManualOwnership(t *testing.T) {
+	agentID := "77777777-7777-4777-8777-777777777777"
+	rev1 := "cccccccc-cccc-4ccc-8ccc-ccccccccccc1"
+	rev2 := "cccccccc-cccc-4ccc-8ccc-ccccccccccc2"
+	hash1 := strings.Repeat("c", 64)
+	hash2 := strings.Repeat("d", 64)
+	policyID := "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+
+	revs := fakeRevisions{items: map[string]port.RevisionSnapshot{
+		rev1: {RevisionID: rev1, SHA256: hash1, RawYAML: "service:\n"},
+		rev2: {RevisionID: rev2, SHA256: hash2, RawYAML: "service:\n"},
+	}}
+	store := &syncCASAssignmentStore{byAgent: map[string]domain.Assignment{}}
+	initialPolicy := domain.Assignment{
+		AgentID:           agentID,
+		EnrollmentID:      "enroll-race",
+		ManagedBy:         domain.ManagedByPolicy,
+		OwnerID:           policyID,
+		DesiredRevisionID: rev1,
+		DesiredHash:       hash1,
+		EffectiveHash:     hash1,
+		State:             domain.AssignmentStateEffective,
+		DriftFailures:     2,
+		UpdatedBy:         "policy-engine",
+		UpdatedAt:         time.Now().UTC(),
+	}
+	if err := store.Upsert(context.Background(), initialPolicy); err != nil {
+		t.Fatalf("seed policy assignment failed: %v", err)
+	}
+
+	delivery := &syncFakeDelivery{
+		compat: port.CompatibilityCheck{EnrollmentID: "enroll-race", Live: true, OS: "linux", Compatible: true},
+	}
+	uc := AgentReconcilerUseCase{Revisions: revs, Delivery: delivery, Store: store, MaxConsecutiveDriftFailures: 3}
+	disp := &serializedTestDispatcher{uc: uc}
+
+	driftUC := DriftReconcilerUseCase{
+		Store:                  store,
+		Reconciler:             disp,
+		MaxConsecutiveFailures: 3,
+	}
+	policyUC := PolicyUseCase{
+		Store:      store,
+		Reconciler: disp,
+	}
+
+	// Capture stale POLICY snapshot before a concurrent MANUAL assign takes over.
+	stalePolicySnapshot, err := store.GetByAgentID(context.Background(), agentID)
+	if err != nil {
+		t.Fatalf("GetByAgentID failed: %v", err)
+	}
+
+	// Assign MANUAL ownership, then race reconcileDrifted (both circuit-breaker & delivery failure)
+	// and resetHaltedForPolicy against MANUAL ownership.
+	if _, err := disp.Assign(context.Background(), port.AssignCommand{
+		AgentID:    agentID,
+		RevisionID: rev2,
+		ManagedBy:  domain.ManagedByManual,
+		OwnerID:    "operator-manual",
+		ActorID:    "operator-manual",
+	}); err != nil {
+		t.Fatalf("MANUAL Assign failed: %v", err)
+	}
+
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(3)
+		go func() {
+			defer wg.Done()
+			staleHalted := stalePolicySnapshot
+			staleHalted.DriftFailures = 3
+			_, _ = driftUC.reconcileDrifted(context.Background(), staleHalted, "race-circuit-breaker")
+		}()
+		go func() {
+			defer wg.Done()
+			_, _ = driftUC.reconcileDrifted(context.Background(), stalePolicySnapshot, "race-drift")
+		}()
+		go func() {
+			defer wg.Done()
+			_ = policyUC.resetHaltedForPolicy(context.Background(), policyID)
+		}()
+	}
+	wg.Wait()
+
+	final, err := store.GetByAgentID(context.Background(), agentID)
+	if err != nil {
+		t.Fatalf("final GetByAgentID failed: %v", err)
+	}
+	if final.ManagedBy != domain.ManagedByManual || final.OwnerID != "operator-manual" || final.DesiredRevisionID != rev2 {
+		t.Fatalf("MANUAL ownership was overwritten by concurrent drift/reset: %+v", final)
 	}
 }

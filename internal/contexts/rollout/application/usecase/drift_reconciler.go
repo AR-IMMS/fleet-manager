@@ -143,8 +143,13 @@ func (d DriftReconcilerUseCase) reconcileDrifted(ctx context.Context, a domain.A
 		return false, nil
 	}
 	if a.DriftFailures >= d.maxFailures() {
-		a.RecordDriftFailure(d.maxFailures(), "circuit breaker open", d.nowUTC())
-		_ = d.Store.Upsert(ctx, a)
+		_, _ = d.Reconciler.RecordDriftFailure(ctx, port.RecordDriftFailureCommand{
+			AgentID:      a.AgentID,
+			OwnerID:      a.OwnerID,
+			MaxFailures:  d.maxFailures(),
+			ErrorMessage: "circuit breaker open",
+			FailedAt:     d.nowUTC(),
+		})
 		return false, nil
 	}
 	_, err := d.Reconciler.Assign(ctx, port.AssignCommand{
@@ -158,8 +163,13 @@ func (d DriftReconcilerUseCase) reconcileDrifted(ctx context.Context, a domain.A
 	})
 	if err != nil {
 		if !errors.Is(err, domain.ErrAgentOffline) && !errors.Is(err, domain.ErrOwnedByManual) {
-			a.RecordDriftFailure(d.maxFailures(), err.Error(), d.nowUTC())
-			_ = d.Store.Upsert(ctx, a)
+			_, _ = d.Reconciler.RecordDriftFailure(ctx, port.RecordDriftFailureCommand{
+				AgentID:      a.AgentID,
+				OwnerID:      a.OwnerID,
+				MaxFailures:  d.maxFailures(),
+				ErrorMessage: err.Error(),
+				FailedAt:     d.nowUTC(),
+			})
 		}
 		return false, err
 	}

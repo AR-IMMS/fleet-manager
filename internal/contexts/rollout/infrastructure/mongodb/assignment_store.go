@@ -22,8 +22,8 @@ type assignmentDoc struct {
 	EnrollmentID       string     `bson:"enrollment_id"`
 	ManagedBy          string     `bson:"managed_by"`
 	OwnerID            string     `bson:"owner_id,omitempty"`
-	DesiredRevisionID  string     `bson:"desired_revision_id"`
-	DesiredHash        string     `bson:"desired_hash"`
+	DesiredRevisionID  string     `bson:"desired_revision_id,omitempty"`
+	DesiredHash        string     `bson:"desired_hash,omitempty"`
 	PreviousRevisionID string     `bson:"previous_revision_id,omitempty"`
 	ReportedHash       string     `bson:"reported_hash,omitempty"`
 	EffectiveHash      string     `bson:"effective_hash,omitempty"`
@@ -34,6 +34,7 @@ type assignmentDoc struct {
 	EffectiveAt        *time.Time `bson:"effective_at,omitempty"`
 	DriftFailures      int32      `bson:"drift_failures,omitempty"`
 	LastDriftAt        *time.Time `bson:"last_drift_at,omitempty"`
+	Version            int64      `bson:"version,omitempty"`
 }
 
 // NewMongoAssignmentStore constructs a MongoDB-backed AssignmentStore.
@@ -59,12 +60,41 @@ func (s *MongoAssignmentStore) GetByAgentID(ctx context.Context, agentID string)
 	return fromAssignmentDoc(doc), nil
 }
 
-// Upsert persists or replaces the single assignment document keyed by _id (agent_id).
+// Upsert persists or replaces the single assignment document keyed by _id (agent_id)
+// using optimistic CAS on the monotonic version field.
 func (s *MongoAssignmentStore) Upsert(ctx context.Context, assignment domain.Assignment) error {
 	doc := toAssignmentDoc(assignment)
-	opts := options.Replace().SetUpsert(true)
-	if _, err := s.collection.ReplaceOne(ctx, bson.M{"_id": doc.AgentID}, doc, opts); err != nil {
+	if assignment.Version <= 0 {
+		doc.Version = 1
+		filter := bson.M{
+			"_id": doc.AgentID,
+			"$or": bson.A{
+				bson.M{"version": bson.M{"$exists": false}},
+				bson.M{"version": int64(0)},
+			},
+		}
+		opts := options.Replace().SetUpsert(true)
+		if _, err := s.collection.ReplaceOne(ctx, filter, doc, opts); err != nil {
+			if mongo.IsDuplicateKeyError(err) {
+				return domain.ErrAssignmentVersionConflict
+			}
+			return fmt.Errorf("%w: upsert agent assignment: %v", domain.ErrStoreUnavailable, err)
+		}
+		return nil
+	}
+
+	expectedVersion := assignment.Version
+	doc.Version = expectedVersion + 1
+	filter := bson.M{
+		"_id":     doc.AgentID,
+		"version": expectedVersion,
+	}
+	res, err := s.collection.ReplaceOne(ctx, filter, doc, options.Replace().SetUpsert(false))
+	if err != nil {
 		return fmt.Errorf("%w: upsert agent assignment: %v", domain.ErrStoreUnavailable, err)
+	}
+	if res.MatchedCount == 0 {
+		return domain.ErrAssignmentVersionConflict
 	}
 	return nil
 }
@@ -116,6 +146,7 @@ func toAssignmentDoc(a domain.Assignment) assignmentDoc {
 		EffectiveAt:        effAt,
 		DriftFailures:      int32(a.DriftFailures),
 		LastDriftAt:        driftAt,
+		Version:            a.Version,
 	}
 }
 
@@ -145,5 +176,6 @@ func fromAssignmentDoc(doc assignmentDoc) domain.Assignment {
 		EffectiveAt:        effAt,
 		DriftFailures:      int(doc.DriftFailures),
 		LastDriftAt:        driftAt,
+		Version:            doc.Version,
 	}
 }

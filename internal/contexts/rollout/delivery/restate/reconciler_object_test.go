@@ -55,7 +55,7 @@ func TestAgentReconcilerObjectDefinitionAndErrors(t *testing.T) {
 		t.Fatalf("NewAgentReconcilerObject failed: %v", err)
 	}
 	def := obj.Definition()
-	if def.Name() != ObjectName || len(def.Handlers()) != 7 {
+	if def.Name() != ObjectName || len(def.Handlers()) != 9 {
 		t.Fatalf("unexpected Restate Object definition: name=%q handlers=%d", def.Name(), len(def.Handlers()))
 	}
 

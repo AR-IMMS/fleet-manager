@@ -65,6 +65,8 @@ func (o *AgentReconcilerObject) Definition() sdk.ServiceDefinition {
 		Handler("Rollback", sdk.NewObjectHandler(o.Rollback)).
 		Handler("ReleaseManual", sdk.NewObjectHandler(o.ReleaseManual)).
 		Handler("MarkConflict", sdk.NewObjectHandler(o.MarkConflict)).
+		Handler("RecordDriftFailure", sdk.NewObjectHandler(o.RecordDriftFailure)).
+		Handler("ResetDriftFailures", sdk.NewObjectHandler(o.ResetDriftFailures)).
 		Handler("GetState", sdk.NewObjectSharedHandler(o.GetState))
 }
 
@@ -182,6 +184,44 @@ func (o *AgentReconcilerObject) MarkConflict(ctx sdk.ObjectContext, cmd port.Mar
 		return domain.Assignment{}, err
 	}
 	sdk.Set(ctx, stateKey, toStateSnapshot(res))
+	return res, nil
+}
+
+// RecordDriftFailure records a POLICY drift failure inside the serialized AgentReconciler lane.
+func (o *AgentReconcilerObject) RecordDriftFailure(ctx sdk.ObjectContext, cmd port.RecordDriftFailureCommand) (domain.Assignment, error) {
+	cmd.AgentID = sdk.Key(ctx)
+	res, err := sdk.Run(ctx, func(runCtx sdk.RunContext) (domain.Assignment, error) {
+		a, recErr := o.uc.RecordDriftFailure(runCtx, cmd)
+		if recErr != nil {
+			return domain.Assignment{}, mapError(recErr)
+		}
+		return a, nil
+	})
+	if err != nil {
+		return domain.Assignment{}, err
+	}
+	if res.AgentID != "" {
+		sdk.Set(ctx, stateKey, toStateSnapshot(res))
+	}
+	return res, nil
+}
+
+// ResetDriftFailures clears drift failure counters for a POLICY-owned Assignment inside the serialized lane.
+func (o *AgentReconcilerObject) ResetDriftFailures(ctx sdk.ObjectContext, cmd port.ResetDriftFailuresCommand) (domain.Assignment, error) {
+	cmd.AgentID = sdk.Key(ctx)
+	res, err := sdk.Run(ctx, func(runCtx sdk.RunContext) (domain.Assignment, error) {
+		a, resetErr := o.uc.ResetDriftFailures(runCtx, cmd)
+		if resetErr != nil {
+			return domain.Assignment{}, mapError(resetErr)
+		}
+		return a, nil
+	})
+	if err != nil {
+		return domain.Assignment{}, err
+	}
+	if res.AgentID != "" {
+		sdk.Set(ctx, stateKey, toStateSnapshot(res))
+	}
 	return res, nil
 }
 

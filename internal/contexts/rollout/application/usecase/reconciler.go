@@ -107,6 +107,7 @@ func (uc AgentReconcilerUseCase) PrepareAndPersistDesired(ctx context.Context, c
 	if err := uc.Store.Upsert(ctx, assignment); err != nil {
 		return domain.Assignment{}, port.RevisionSnapshot{}, err
 	}
+	assignment.Version++
 	return assignment, rev, nil
 }
 
@@ -129,6 +130,7 @@ func (uc AgentReconcilerUseCase) DeliverAndMarkReceived(ctx context.Context, ass
 	if err := uc.Store.Upsert(ctx, assignment); err != nil {
 		return assignment, err
 	}
+	assignment.Version++
 	return assignment, nil
 }
 
@@ -217,6 +219,7 @@ func (uc AgentReconcilerUseCase) OnAgentStatus(ctx context.Context, n port.Statu
 	if err := uc.Store.Upsert(ctx, current); err != nil {
 		return domain.Assignment{}, false, err
 	}
+	current.Version++
 	uc.syncDeploymentStatus(ctx, current)
 	return current, true, nil
 }
@@ -317,6 +320,7 @@ func (uc AgentReconcilerUseCase) ReleaseManual(ctx context.Context, cmd port.Rel
 		if err := uc.Store.Upsert(ctx, current); err != nil {
 			return domain.Assignment{}, err
 		}
+		current.Version++
 	}
 	return current, nil
 }
@@ -349,6 +353,89 @@ func (uc AgentReconcilerUseCase) MarkConflict(ctx context.Context, cmd port.Mark
 	if err := uc.Store.Upsert(ctx, current); err != nil {
 		return domain.Assignment{}, err
 	}
+	current.Version++
+	return current, nil
+}
+
+// RecordDriftFailure records a POLICY drift failure inside the serialized per-agent lane,
+// refusing to overwrite MANUAL, DEPLOYMENT, or reassigned POLICY ownership.
+func (uc AgentReconcilerUseCase) RecordDriftFailure(ctx context.Context, cmd port.RecordDriftFailureCommand) (domain.Assignment, error) {
+	if ctx == nil || uc.Store == nil {
+		return domain.Assignment{}, fmt.Errorf("%w: reconciler store is required", domain.ErrStoreUnavailable)
+	}
+	if !domain.IsValidUUID(cmd.AgentID) {
+		return domain.Assignment{}, fmt.Errorf("%w: agent_id must be a canonical lowercase UUID", domain.ErrInvalidRequest)
+	}
+	current, err := uc.Store.GetByAgentID(ctx, cmd.AgentID)
+	if err != nil {
+		if errors.Is(err, domain.ErrAssignmentNotFound) {
+			return domain.Assignment{}, nil
+		}
+		return domain.Assignment{}, err
+	}
+	if current.ManagedBy == domain.ManagedByManual {
+		return current, domain.ErrOwnedByManual
+	}
+	if current.ManagedBy != domain.ManagedByPolicy {
+		return current, nil
+	}
+	if cmd.OwnerID != "" && current.OwnerID != cmd.OwnerID {
+		return current, nil
+	}
+	if current.State == domain.AssignmentStateDriftReconcileHalted {
+		return current, nil
+	}
+	maxFailures := cmd.MaxFailures
+	if maxFailures <= 0 {
+		maxFailures = uc.MaxConsecutiveDriftFailures
+	}
+	failedAt := cmd.FailedAt.UTC()
+	if failedAt.IsZero() {
+		failedAt = uc.nowUTC()
+	}
+	current.RecordDriftFailure(maxFailures, cmd.ErrorMessage, failedAt)
+	if err := uc.Store.Upsert(ctx, current); err != nil {
+		return domain.Assignment{}, err
+	}
+	current.Version++
+	return current, nil
+}
+
+// ResetDriftFailures clears drift failure counters for a POLICY-owned Assignment inside the
+// serialized per-agent lane, refusing to overwrite MANUAL, DEPLOYMENT, or another Policy's ownership.
+func (uc AgentReconcilerUseCase) ResetDriftFailures(ctx context.Context, cmd port.ResetDriftFailuresCommand) (domain.Assignment, error) {
+	if ctx == nil || uc.Store == nil {
+		return domain.Assignment{}, fmt.Errorf("%w: reconciler store is required", domain.ErrStoreUnavailable)
+	}
+	if !domain.IsValidUUID(cmd.AgentID) {
+		return domain.Assignment{}, fmt.Errorf("%w: agent_id must be a canonical lowercase UUID", domain.ErrInvalidRequest)
+	}
+	current, err := uc.Store.GetByAgentID(ctx, cmd.AgentID)
+	if err != nil {
+		if errors.Is(err, domain.ErrAssignmentNotFound) {
+			return domain.Assignment{}, nil
+		}
+		return domain.Assignment{}, err
+	}
+	if current.ManagedBy != domain.ManagedByPolicy {
+		return current, nil
+	}
+	if cmd.PolicyID != "" && current.OwnerID != cmd.PolicyID {
+		return current, nil
+	}
+	if current.State != domain.AssignmentStateDriftReconcileHalted && current.DriftFailures == 0 {
+		return current, nil
+	}
+	current.ResetDriftFailures()
+	if current.State == domain.AssignmentStateDriftReconcileHalted {
+		current.State = domain.AssignmentStateDesired
+		current.LastError = ""
+	}
+	current.UpdatedAt = uc.nowUTC()
+	if err := uc.Store.Upsert(ctx, current); err != nil {
+		return domain.Assignment{}, err
+	}
+	current.Version++
 	return current, nil
 }
 

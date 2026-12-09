@@ -160,3 +160,37 @@ func TestSecretGuardRejectsSecretsAndUnsupportedSchemesWithoutLeaking(t *testing
 		})
 	}
 }
+
+func TestSecretGuardRejectsYAMLAliasBomb(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("receivers:\n  otlp:\n    a0: &a0 [\"x\", \"y\"]\n")
+	for i := 1; i <= 25; i++ {
+		b.WriteString("    a")
+		b.WriteString(strconvItoa(i))
+		b.WriteString(": &a")
+		b.WriteString(strconvItoa(i))
+		b.WriteString(" [*a")
+		b.WriteString(strconvItoa(i - 1))
+		b.WriteString(", *a")
+		b.WriteString(strconvItoa(i - 1))
+		b.WriteString("]\n")
+	}
+	_, err := NewSecretGuard().Check(b.String())
+	if !errors.Is(err, domain.ErrInvalidConfig) {
+		t.Fatalf("expected ErrInvalidConfig for 25-level YAML alias bomb, got %v", err)
+	}
+}
+
+func strconvItoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	var buf [20]byte
+	i := len(buf)
+	for n > 0 {
+		i--
+		buf[i] = byte('0' + n%10)
+		n /= 10
+	}
+	return string(buf[i:])
+}

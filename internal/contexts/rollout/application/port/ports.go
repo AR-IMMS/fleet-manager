@@ -107,12 +107,29 @@ type MarkConflictCommand struct {
 	ActorID       string
 }
 
+// RecordDriftFailureCommand records a POLICY drift reconciliation failure inside AgentReconciler.
+type RecordDriftFailureCommand struct {
+	AgentID      string
+	OwnerID      string
+	MaxFailures  int
+	ErrorMessage string
+	FailedAt     time.Time
+}
+
+// ResetDriftFailuresCommand clears drift failure counters for a POLICY-owned Assignment inside AgentReconciler.
+type ResetDriftFailuresCommand struct {
+	AgentID  string
+	PolicyID string
+}
+
 // ReconcilerDispatcher serializes AgentReconciler commands per agent_id via Restate or Direct lock.
 type ReconcilerDispatcher interface {
 	Assign(ctx context.Context, cmd AssignCommand) (domain.Assignment, error)
 	Rollback(ctx context.Context, cmd RollbackCommand) (domain.Assignment, error)
 	ReleaseManual(ctx context.Context, cmd ReleaseManualCommand) (domain.Assignment, error)
 	MarkConflict(ctx context.Context, cmd MarkConflictCommand) (domain.Assignment, error)
+	RecordDriftFailure(ctx context.Context, cmd RecordDriftFailureCommand) (domain.Assignment, error)
+	ResetDriftFailures(ctx context.Context, cmd ResetDriftFailuresCommand) (domain.Assignment, error)
 	GetAssignment(ctx context.Context, agentID string) (domain.Assignment, error)
 	NotifyStatus(ctx context.Context, notification StatusNotification) error
 	NotifyAgentConnected(ctx context.Context, notification AgentConnectedNotification) error

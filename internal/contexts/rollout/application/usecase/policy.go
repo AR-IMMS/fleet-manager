@@ -195,7 +195,7 @@ func (uc PolicyUseCase) Update(ctx context.Context, req UpdatePolicyRequest) (Po
 	if err := uc.Policies.Update(ctx, updated); err != nil {
 		return PolicyEvaluationSummary{}, err
 	}
-	if revChanged && uc.Store != nil {
+	if revChanged && uc.Store != nil && uc.Reconciler != nil {
 		_ = uc.resetHaltedForPolicy(ctx, updated.PolicyID)
 	}
 	return uc.summarizeAndReconcilePolicy(ctx, updated, req.ActorID, true)
@@ -358,12 +358,10 @@ func (uc PolicyUseCase) resetHaltedForPolicy(ctx context.Context, policyID strin
 	}
 	for _, a := range assignments {
 		if a.OwnerID == policyID && (a.State == domain.AssignmentStateDriftReconcileHalted || a.DriftFailures > 0) {
-			a.ResetDriftFailures()
-			if a.State == domain.AssignmentStateDriftReconcileHalted {
-				a.State = domain.AssignmentStateDesired
-				a.LastError = ""
-			}
-			_ = uc.Store.Upsert(ctx, a)
+			_, _ = uc.Reconciler.ResetDriftFailures(ctx, port.ResetDriftFailuresCommand{
+				AgentID:  a.AgentID,
+				PolicyID: policyID,
+			})
 		}
 	}
 	return nil

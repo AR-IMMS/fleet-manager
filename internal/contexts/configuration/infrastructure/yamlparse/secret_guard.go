@@ -46,6 +46,11 @@ var sensitiveSuffixes = []string{
 	"accesskey",
 }
 
+const (
+	maxYAMLWalkDepth    = 64
+	maxYAMLVisitedNodes = 10000
+)
+
 // SecretGuard walks OTel YAML ASTs to allow only ${env:VAR} confmap references
 // and reject plaintext secret literals without echoing sensitive values.
 type SecretGuard struct{}
@@ -62,7 +67,8 @@ func (SecretGuard) Check(normalizedYAML string) ([]string, error) {
 		return nil, err
 	}
 	envSet := make(map[string]struct{})
-	if err := inspectNode(root, "", "", envSet); err != nil {
+	visited := 0
+	if err := inspectNode(root, "", "", envSet, 0, &visited); err != nil {
 		return nil, err
 	}
 	if len(envSet) == 0 {
@@ -76,9 +82,16 @@ func (SecretGuard) Check(normalizedYAML string) ([]string, error) {
 	return vars, nil
 }
 
-func inspectNode(node *yaml.Node, path, lastKey string, envSet map[string]struct{}) error {
+func inspectNode(node *yaml.Node, path, lastKey string, envSet map[string]struct{}, depth int, visited *int) error {
 	if node == nil {
 		return nil
+	}
+	if depth > maxYAMLWalkDepth {
+		return fmt.Errorf("%w: YAML nesting depth exceeds maximum of %d at %s", domain.ErrInvalidConfig, maxYAMLWalkDepth, path)
+	}
+	*visited++
+	if *visited > maxYAMLVisitedNodes {
+		return fmt.Errorf("%w: YAML expanded node count exceeds maximum of %d", domain.ErrInvalidConfig, maxYAMLVisitedNodes)
 	}
 	switch node.Kind {
 	case yaml.MappingNode:
@@ -88,19 +101,19 @@ func inspectNode(node *yaml.Node, path, lastKey string, envSet map[string]struct
 			if path != "" {
 				nextPath = path + "." + k
 			}
-			if err := inspectNode(node.Content[i+1], nextPath, k, envSet); err != nil {
+			if err := inspectNode(node.Content[i+1], nextPath, k, envSet, depth+1, visited); err != nil {
 				return err
 			}
 		}
 	case yaml.SequenceNode:
 		for idx, item := range node.Content {
 			nextPath := fmt.Sprintf("%s[%d]", path, idx)
-			if err := inspectNode(item, nextPath, lastKey, envSet); err != nil {
+			if err := inspectNode(item, nextPath, lastKey, envSet, depth+1, visited); err != nil {
 				return err
 			}
 		}
 	case yaml.AliasNode:
-		return inspectNode(node.Alias, path, lastKey, envSet)
+		return inspectNode(node.Alias, path, lastKey, envSet, depth+1, visited)
 	case yaml.ScalarNode:
 		return inspectScalar(node.Value, path, lastKey, envSet)
 	}

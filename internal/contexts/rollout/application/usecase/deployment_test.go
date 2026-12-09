@@ -176,6 +176,14 @@ func (s stubReconcilerDispatcher) MarkConflict(context.Context, port.MarkConflic
 	return domain.Assignment{}, nil
 }
 
+func (s stubReconcilerDispatcher) RecordDriftFailure(context.Context, port.RecordDriftFailureCommand) (domain.Assignment, error) {
+	return domain.Assignment{}, nil
+}
+
+func (s stubReconcilerDispatcher) ResetDriftFailures(context.Context, port.ResetDriftFailuresCommand) (domain.Assignment, error) {
+	return domain.Assignment{}, nil
+}
+
 func (s stubReconcilerDispatcher) GetAssignment(ctx context.Context, agentID string) (domain.Assignment, error) {
 	return s.getFn(ctx, agentID)
 }
