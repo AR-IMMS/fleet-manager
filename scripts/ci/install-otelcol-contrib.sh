@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-version="0.165.0"
+version="0.160.0"
 archive="otelcol-contrib_${version}_linux_amd64.tar.gz"
 checksums="otelcol-contrib_${version}_checksums.txt"
 base="https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download/v${version}"
