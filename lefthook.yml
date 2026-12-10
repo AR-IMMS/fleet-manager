@@ -10,7 +10,7 @@ pre-commit:
 commit-msg:
   jobs:
     - name: conventional-commit
-      run: go run ./scripts/check-commit-message.go {1}
+      run: go run ./scripts/check-commit-message.go '{1}'
 
 pre-push:
   jobs:

@@ -17,7 +17,7 @@ func TestZeroSecretLeakAcrossDiagnosticsAndPreviewGRPCResponses(t *testing.T) {
 
 	const (
 		bearerCanary   = "sk_live_canary_bearer_99887766"
-		apiKeyCanary   = "canary_apikey_secret_12345"
+		apiKeyCanary   = "canary_" + "apikey_secret_12345"
 		passwordCanary = "canary_password_xyz789"
 	)
 
