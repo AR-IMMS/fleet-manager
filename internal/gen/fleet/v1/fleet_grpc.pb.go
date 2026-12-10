@@ -27,6 +27,7 @@ const (
 	FleetService_GetActiveAgentByNode_FullMethodName   = "/arimms.fleet.v1.FleetService/GetActiveAgentByNode"
 	FleetService_CloseEnrollmentGate_FullMethodName    = "/arimms.fleet.v1.FleetService/CloseEnrollmentGate"
 	FleetService_CompleteEnrollmentGate_FullMethodName = "/arimms.fleet.v1.FleetService/CompleteEnrollmentGate"
+	FleetService_GetInventorySummary_FullMethodName    = "/arimms.fleet.v1.FleetService/GetInventorySummary"
 )
 
 // FleetServiceClient is the client API for FleetService service.
@@ -60,6 +61,8 @@ type FleetServiceClient interface {
 	// and version, and releases ownership. The target state is OPEN or CLOSED;
 	// COMPLETED is an operation outcome, not a gate state.
 	CompleteEnrollmentGate(ctx context.Context, in *CompleteEnrollmentGateRequest, opts ...grpc.CallOption) (*CompleteEnrollmentGateResponse, error)
+	// Returns an aggregated inventory summary across registered Fleet-managed Agents.
+	GetInventorySummary(ctx context.Context, in *GetInventorySummaryRequest, opts ...grpc.CallOption) (*GetInventorySummaryResponse, error)
 }
 
 type fleetServiceClient struct {
@@ -150,6 +153,16 @@ func (c *fleetServiceClient) CompleteEnrollmentGate(ctx context.Context, in *Com
 	return out, nil
 }
 
+func (c *fleetServiceClient) GetInventorySummary(ctx context.Context, in *GetInventorySummaryRequest, opts ...grpc.CallOption) (*GetInventorySummaryResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetInventorySummaryResponse)
+	err := c.cc.Invoke(ctx, FleetService_GetInventorySummary_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // FleetServiceServer is the server API for FleetService service.
 // All implementations must embed UnimplementedFleetServiceServer
 // for forward compatibility.
@@ -181,6 +194,8 @@ type FleetServiceServer interface {
 	// and version, and releases ownership. The target state is OPEN or CLOSED;
 	// COMPLETED is an operation outcome, not a gate state.
 	CompleteEnrollmentGate(context.Context, *CompleteEnrollmentGateRequest) (*CompleteEnrollmentGateResponse, error)
+	// Returns an aggregated inventory summary across registered Fleet-managed Agents.
+	GetInventorySummary(context.Context, *GetInventorySummaryRequest) (*GetInventorySummaryResponse, error)
 	mustEmbedUnimplementedFleetServiceServer()
 }
 
@@ -214,6 +229,9 @@ func (UnimplementedFleetServiceServer) CloseEnrollmentGate(context.Context, *Clo
 }
 func (UnimplementedFleetServiceServer) CompleteEnrollmentGate(context.Context, *CompleteEnrollmentGateRequest) (*CompleteEnrollmentGateResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method CompleteEnrollmentGate not implemented")
+}
+func (UnimplementedFleetServiceServer) GetInventorySummary(context.Context, *GetInventorySummaryRequest) (*GetInventorySummaryResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetInventorySummary not implemented")
 }
 func (UnimplementedFleetServiceServer) mustEmbedUnimplementedFleetServiceServer() {}
 func (UnimplementedFleetServiceServer) testEmbeddedByValue()                      {}
@@ -380,6 +398,24 @@ func _FleetService_CompleteEnrollmentGate_Handler(srv interface{}, ctx context.C
 	return interceptor(ctx, in, info, handler)
 }
 
+func _FleetService_GetInventorySummary_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetInventorySummaryRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(FleetServiceServer).GetInventorySummary(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: FleetService_GetInventorySummary_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(FleetServiceServer).GetInventorySummary(ctx, req.(*GetInventorySummaryRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // FleetService_ServiceDesc is the grpc.ServiceDesc for FleetService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -418,6 +454,10 @@ var FleetService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CompleteEnrollmentGate",
 			Handler:    _FleetService_CompleteEnrollmentGate_Handler,
+		},
+		{
+			MethodName: "GetInventorySummary",
+			Handler:    _FleetService_GetInventorySummary_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

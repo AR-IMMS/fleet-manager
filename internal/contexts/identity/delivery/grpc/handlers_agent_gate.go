@@ -9,6 +9,7 @@ import (
 	"github.com/AR-IMMS/fleet-manager/internal/platform/grpcapi"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // GetAgent returns the registered Agent and its representative enrollment.
@@ -199,6 +200,42 @@ func (h *Handler) CompleteEnrollmentGate(ctx context.Context, req *fleetv1.Compl
 		return nil, mapError(err)
 	}
 	return &fleetv1.CompleteEnrollmentGateResponse{}, nil
+}
+
+// GetInventorySummary returns aggregated Fleet-managed Agent inventory metrics.
+func (h *Handler) GetInventorySummary(ctx context.Context, req *fleetv1.GetInventorySummaryRequest) (*fleetv1.GetInventorySummaryResponse, error) {
+	if req == nil {
+		return nil, invalidArgument("request is required")
+	}
+	if _, ok := grpcapi.CorePrincipalFromContext(ctx); !ok {
+		return nil, status.Error(codes.Unauthenticated, "core service identity is required")
+	}
+	summary, err := h.summary.Execute(ctx)
+	if err != nil {
+		return nil, mapError(err)
+	}
+	return &fleetv1.GetInventorySummaryResponse{
+		GeneratedAt:                     timestamppb.New(summary.GeneratedAt),
+		TotalAgents:                     summary.TotalAgents,
+		ActiveNodes:                     summary.ActiveNodes,
+		OnlineActiveAgents:              summary.OnlineActiveAgents,
+		OfflineActiveAgents:             summary.OfflineActiveAgents,
+		UnknownConnectivityActiveAgents: summary.UnknownConnectivityActiveAgents,
+		StaleAgents_24H:                 summary.StaleAgents24h,
+		RecentlyEnrolled_24H:            summary.RecentlyEnrolled24h,
+		ByStatus: &fleetv1.TrustStatusCounts{
+			Active:  summary.ByStatus.Active,
+			Revoked: summary.ByStatus.Revoked,
+			Unknown: summary.ByStatus.Unknown,
+		},
+		ByConfigState: &fleetv1.ConfigStateCounts{
+			Effective:       summary.ByConfigState.Effective,
+			InProgress:      summary.ByConfigState.InProgress,
+			Failed:          summary.ByConfigState.Failed,
+			DriftOrConflict: summary.ByConfigState.DriftOrConflict,
+			Unassigned:      summary.ByConfigState.Unassigned,
+		},
+	}, nil
 }
 
 func toAgentView(item domain.EnrollmentInstallation) (*fleetv1.AgentView, error) {

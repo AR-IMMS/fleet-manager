@@ -86,6 +86,43 @@ func (r *Registry) ReadEvidence(ctx context.Context, id domain.AgentID, enrollme
 	return latest, nil
 }
 
+// InventorySnapshot captures live connectivity buckets and sub-24h last-seen
+// enrollment IDs under a single registry lock, enforcing LivenessBudget expiry.
+func (r *Registry) InventorySnapshot(now, cutoff24h time.Time) port.InventorySummarySessionSnapshot {
+	snap := port.InventorySummarySessionSnapshot{
+		OnlineEnrollmentIDs:        make([]string, 0),
+		OfflineEnrollmentIDs:       make([]string, 0),
+		FreshLastSeenEnrollmentIDs: make([]string, 0),
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, l := range r.latest {
+		if l == nil {
+			continue
+		}
+		enrollmentID := l.principal.EnrollmentID()
+		if enrollmentID == "" {
+			continue
+		}
+		status := l.snapshot.Status
+		if status == Online && (l.snapshot.LastSeenAt.IsZero() || now.Sub(l.snapshot.LastSeenAt) >= LivenessBudget) {
+			status = Unknown
+		}
+		switch status {
+		case Online:
+			snap.OnlineEnrollmentIDs = append(snap.OnlineEnrollmentIDs, enrollmentID)
+		case Offline:
+			snap.OfflineEnrollmentIDs = append(snap.OfflineEnrollmentIDs, enrollmentID)
+		case Unknown:
+			// Excluded from online/offline buckets; counted as UNKNOWN connectivity.
+		}
+		if !l.snapshot.LastSeenAt.IsZero() && !l.snapshot.LastSeenAt.Before(cutoff24h) {
+			snap.FreshLastSeenEnrollmentIDs = append(snap.FreshLastSeenEnrollmentIDs, enrollmentID)
+		}
+	}
+	return snap
+}
+
 func (r *Registry) currentEvidence(id domain.AgentID, enrollment string, now time.Time) (Evidence, port.ObservationStore) {
 	agentLock := r.agentLock(id)
 	agentLock.Lock()

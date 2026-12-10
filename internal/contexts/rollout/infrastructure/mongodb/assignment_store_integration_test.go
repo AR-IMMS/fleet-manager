@@ -87,6 +87,7 @@ func TestInitializeSchemaIdempotentAndStrict(t *testing.T) {
 	sort.Strings(gotNames)
 	wantNames := []string{
 		"_id_",
+		"ix_assignments_agent_enrollment_state",
 		"ix_assignments_managed_owner",
 		"ix_assignments_state_updated",
 	}

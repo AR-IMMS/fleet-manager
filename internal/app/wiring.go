@@ -133,6 +133,7 @@ func wireRuntime(
 		cancelUseCase := usecase.CancelInvitationUseCase{Store: enrollmentStore, Lifetimes: lifetimes}
 		gateUseCase := usecase.ManageEnrollmentGateUseCase{Store: enrollmentStore, Lifetimes: lifetimes}
 		queriesUseCase := usecase.QueryEnrollmentUseCase{Reader: enrollmentStore, Lifetimes: lifetimes}
+		summaryUseCase := usecase.GetInventorySummaryUseCase{Reader: enrollmentStore, Sessions: registry}
 		unlinkUseCase := usecase.UnlinkInstallationUseCase{Store: enrollmentStore}
 		if callbacks != nil {
 			unlinkUseCase.Sessions = callbacks.Sessions()
@@ -154,6 +155,7 @@ func wireRuntime(
 			Cancel:  cancelUseCase,
 			Gate:    gateUseCase,
 			Queries: queriesUseCase,
+			Summary: summaryUseCase,
 		})
 		if grpcGRPCErr := grpcErr; grpcGRPCErr != nil {
 			return runtime, fmt.Errorf("initialize enrollment gRPC adapter: %w", grpcGRPCErr)

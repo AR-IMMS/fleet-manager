@@ -14,6 +14,7 @@ type Dependencies struct {
 	Cancel  usecase.CancelInvitationUseCase
 	Gate    usecase.ManageEnrollmentGateUseCase
 	Queries usecase.QueryEnrollmentUseCase
+	Summary usecase.GetInventorySummaryUseCase
 }
 
 // Handler implements the generated arimms.fleet.v1.FleetServiceServer contract.
@@ -23,11 +24,12 @@ type Handler struct {
 	cancel  usecase.CancelInvitationUseCase
 	gate    usecase.ManageEnrollmentGateUseCase
 	queries usecase.QueryEnrollmentUseCase
+	summary usecase.GetInventorySummaryUseCase
 }
 
 // NewHandler validates required Identity use-case stores before registration.
 func NewHandler(deps Dependencies) (*Handler, error) {
-	if deps.Create.Store == nil || deps.Cancel.Store == nil || deps.Gate.Store == nil || deps.Queries.Reader == nil {
+	if deps.Create.Store == nil || deps.Cancel.Store == nil || deps.Gate.Store == nil || deps.Queries.Reader == nil || deps.Summary.Reader == nil {
 		return nil, fmt.Errorf("identity gRPC handler stores are required")
 	}
 	return &Handler{
@@ -35,6 +37,7 @@ func NewHandler(deps Dependencies) (*Handler, error) {
 		cancel:  deps.Cancel,
 		gate:    deps.Gate,
 		queries: deps.Queries,
+		summary: deps.Summary,
 	}, nil
 }
 
