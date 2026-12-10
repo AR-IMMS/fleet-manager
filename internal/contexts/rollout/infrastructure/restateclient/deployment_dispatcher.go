@@ -11,7 +11,6 @@ import (
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/application/port"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/application/usecase"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/domain"
-	restate "github.com/restatedev/sdk-go"
 	"github.com/restatedev/sdk-go/ingress"
 )
 
@@ -42,7 +41,7 @@ func (d *RestateDeploymentDispatcher) StartDeployment(ctx context.Context, cmd p
 	wf := ingress.Workflow[port.RunDeploymentCommand, struct {
 		DeploymentID string `json:"deployment_id"`
 	}](d.client, "BulkDeploymentWorkflow", cmd.DeploymentID, "Run")
-	_, err := wf.Send(ctx, cmd, restate.WithIdempotencyKey("run-"+cmd.DeploymentID))
+	_, err := wf.Send(ctx, cmd)
 	return err
 }
 
