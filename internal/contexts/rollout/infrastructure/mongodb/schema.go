@@ -203,6 +203,10 @@ func assignmentIndexes() []mongo.IndexModel {
 			Keys:    bson.D{{Key: "state", Value: 1}, {Key: "updated_at", Value: -1}},
 			Options: options.Index().SetName("ix_assignments_state_updated"),
 		},
+		{
+			Keys:    bson.D{{Key: "_id", Value: 1}, {Key: "enrollment_id", Value: 1}, {Key: "state", Value: 1}},
+			Options: options.Index().SetName("ix_assignments_agent_enrollment_state"),
+		},
 	}
 }
 

@@ -46,6 +46,8 @@ type stubStore struct {
 	closeResp   port.EnrollmentGateTransition
 	closeErr    error
 	completeErr error
+	summaryResp domain.InventorySummary
+	summaryErr  error
 }
 
 func (s *stubStore) CreateInvitation(_ context.Context, inv domain.EnrollmentInvitation) (domain.EnrollmentInvitation, error) {
@@ -81,6 +83,16 @@ func (s *stubStore) CloseGate(context.Context, string, string) (port.EnrollmentG
 func (s *stubStore) CompleteGate(context.Context, string, string, int64, domain.EnrollmentGateStatus) error {
 	return s.completeErr
 }
+func (s *stubStore) GetInventorySummary(_ context.Context, now, _ time.Time, _ port.InventorySummarySessionSnapshot) (domain.InventorySummary, error) {
+	if s.summaryErr != nil {
+		return domain.InventorySummary{}, s.summaryErr
+	}
+	resp := s.summaryResp
+	if resp.GeneratedAt.IsZero() {
+		resp.GeneratedAt = now
+	}
+	return resp, nil
+}
 
 func newBufConnClient(t *testing.T, store *stubStore, coreCN string) fleetv1.FleetServiceClient {
 	t.Helper()
@@ -94,6 +106,7 @@ func newBufConnClient(t *testing.T, store *stubStore, coreCN string) fleetv1.Fle
 		Cancel:  usecase.CancelInvitationUseCase{Store: store, Lifetimes: lifetimes},
 		Gate:    usecase.ManageEnrollmentGateUseCase{Store: store, Lifetimes: lifetimes},
 		Queries: usecase.QueryEnrollmentUseCase{Reader: store, Lifetimes: lifetimes},
+		Summary: usecase.GetInventorySummaryUseCase{Reader: store},
 	})
 	if err != nil {
 		t.Fatalf("NewHandler error: %v", err)
@@ -269,6 +282,32 @@ func TestFleetServiceAllEightRPCsAndValidation(t *testing.T) {
 		t.Fatalf("CompleteEnrollmentGate error: %v", err)
 	}
 
+	store.summaryResp = domain.InventorySummary{
+		GeneratedAt:                     expires,
+		TotalAgents:                     6,
+		ActiveNodes:                     3,
+		OnlineActiveAgents:              2,
+		OfflineActiveAgents:             1,
+		UnknownConnectivityActiveAgents: 1,
+		StaleAgents24h:                  1,
+		RecentlyEnrolled24h:             2,
+		ByStatus:                        domain.TrustStatusCounts{Active: 4, Revoked: 1, Unknown: 1},
+		ByConfigState:                   domain.ConfigStateCounts{Effective: 1, InProgress: 1, Failed: 1, DriftOrConflict: 0, Unassigned: 1},
+	}
+	sumResp, err := client.GetInventorySummary(ctx, &fleetv1.GetInventorySummaryRequest{})
+	if err != nil {
+		t.Fatalf("GetInventorySummary error: %v", err)
+	}
+	if sumResp.GetTotalAgents() != 6 || sumResp.GetActiveNodes() != 3 ||
+		sumResp.GetOnlineActiveAgents() != 2 || sumResp.GetOfflineActiveAgents() != 1 ||
+		sumResp.GetUnknownConnectivityActiveAgents() != 1 || sumResp.GetStaleAgents_24H() != 1 ||
+		sumResp.GetRecentlyEnrolled_24H() != 2 || !sumResp.GetGeneratedAt().AsTime().Equal(expires) ||
+		sumResp.GetByStatus().GetActive() != 4 || sumResp.GetByStatus().GetRevoked() != 1 || sumResp.GetByStatus().GetUnknown() != 1 ||
+		sumResp.GetByConfigState().GetEffective() != 1 || sumResp.GetByConfigState().GetInProgress() != 1 ||
+		sumResp.GetByConfigState().GetFailed() != 1 || sumResp.GetByConfigState().GetUnassigned() != 1 {
+		t.Fatalf("unexpected GetInventorySummary response: %+v", sumResp)
+	}
+
 	// Validation error mappings -> InvalidArgument
 	empty := ""
 	badStatus := fleetv1.TrustStatus_TRUST_STATUS_UNKNOWN
@@ -344,6 +383,7 @@ func TestHandlerRejectsMissingTLSPrincipalWithoutInterceptor(t *testing.T) {
 		Cancel:  usecase.CancelInvitationUseCase{Store: store, Lifetimes: lifetimes},
 		Gate:    usecase.ManageEnrollmentGateUseCase{Store: store, Lifetimes: lifetimes},
 		Queries: usecase.QueryEnrollmentUseCase{Reader: store, Lifetimes: lifetimes},
+		Summary: usecase.GetInventorySummaryUseCase{Reader: store},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -363,5 +403,9 @@ func TestHandlerRejectsMissingTLSPrincipalWithoutInterceptor(t *testing.T) {
 	_, err = fleetv1.NewFleetServiceClient(conn).GetAgent(context.Background(), &fleetv1.GetAgentRequest{AgentId: testAgentID})
 	if status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("expected Unauthenticated without mTLS principal, got %v", status.Code(err))
+	}
+	_, err = fleetv1.NewFleetServiceClient(conn).GetInventorySummary(context.Background(), &fleetv1.GetInventorySummaryRequest{})
+	if status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("expected Unauthenticated without mTLS principal on GetInventorySummary, got %v", status.Code(err))
 	}
 }
