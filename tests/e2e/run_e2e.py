@@ -215,7 +215,8 @@ def main(argv: list[str] | None = None) -> int:
         t0 = time.perf_counter()
         ex_cat = client.request_json("GET", f"{core_url}/api/v1/fleet/catalog/components", headers=auth_headers(token))
         ex_tpl = client.request_json("GET", f"{core_url}/api/v1/fleet/templates", headers=auth_headers(token))
-        cat_data = unwrap_data(ex_cat.response_body) or []
+        cat_raw = unwrap_data(ex_cat.response_body)
+        cat_data = cat_raw.get("items", []) if isinstance(cat_raw, dict) else (cat_raw or [])
         tpl_data = unwrap_data(ex_tpl.response_body) or []
         tpl_id = "host-metrics-otlp"
         if isinstance(tpl_data, list) and tpl_data and isinstance(tpl_data[0], dict) and tpl_data[0].get("template_id"):
