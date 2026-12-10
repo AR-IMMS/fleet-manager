@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -48,6 +49,8 @@ type options struct {
 	spikeNode        string
 	cleanupOnExit    bool
 	seed             int64
+	bootstrapConfig  string
+	configDumpDir    string
 }
 
 func main() {
@@ -94,8 +97,10 @@ func parseFlags(args []string, getenv func(string) string) (options, error) {
 	fs.Float64Var(&opts.offlineRate, "offline-rate", 0.0, "Fraction (0.0-1.0) of nodes periodically dropping and reconnecting WSS")
 	fs.DurationVar(&opts.driftInterval, "drift-interval", 0, "Interval at which nodes inject config hash drift (0 disables)")
 	fs.StringVar(&opts.spikeNode, "spike-node", "", "Target node hostname or 1-based index to emit CPU spike 0.96")
-	fs.BoolVar(&opts.cleanupOnExit, "cleanup-on-exit", false, "Unlink simulated Agents on exit")
+	fs.BoolVar(&opts.cleanupOnExit, "cleanup-on-exit", false, "Unlink simulated Agents (and remove --config-dump-dir) on exit")
 	fs.Int64Var(&opts.seed, "seed", 0, "Optional deterministic RNG seed")
+	fs.StringVar(&opts.bootstrapConfig, "bootstrap-config", "", "Optional Collector YAML path uploaded to Core and bulk-deployed to all enrolled agents")
+	fs.StringVar(&opts.configDumpDir, "config-dump-dir", "", "Optional directory to dump <dir>/<host.name>/config.yaml on each $REMOTE_CONFIG apply")
 
 	if err := fs.Parse(args); err != nil {
 		return options{}, err
@@ -105,6 +110,9 @@ func parseFlags(args []string, getenv func(string) string) (options, error) {
 	}
 	if opts.bootstrapMode != "core" && opts.bootstrapMode != "fleet-grpc" {
 		return options{}, fmt.Errorf("--bootstrap-mode must be core or fleet-grpc")
+	}
+	if strings.TrimSpace(opts.bootstrapConfig) != "" && opts.bootstrapMode != "core" {
+		return options{}, fmt.Errorf("--bootstrap-config requires --bootstrap-mode core")
 	}
 	if err := (chaos.Config{
 		FailRate:      opts.failRate,
@@ -208,6 +216,24 @@ func runSimulation(
 	tlsCfg *tls.Config,
 	logger *slog.Logger,
 ) error {
+	var bootstrapYAML string
+	var deployer bootstrap.ConfigDeployer
+	if cfgPath := strings.TrimSpace(opts.bootstrapConfig); cfgPath != "" {
+		rawBytes, err := os.ReadFile(cfgPath) //nolint:gosec // Operator-supplied config path from CLI flag.
+		if err != nil {
+			return fmt.Errorf("read --bootstrap-config %q: %w", cfgPath, err)
+		}
+		if strings.TrimSpace(string(rawBytes)) == "" {
+			return fmt.Errorf("--bootstrap-config %q is empty", cfgPath)
+		}
+		bootstrapYAML = string(rawBytes)
+		var ok bool
+		deployer, ok = bs.(bootstrap.ConfigDeployer)
+		if !ok {
+			return fmt.Errorf("bootstrapper does not support server-driven ConfigDeployer")
+		}
+	}
+
 	baseSeed := opts.seed
 	if baseSeed == 0 {
 		baseSeed = time.Now().UnixNano()
@@ -254,7 +280,6 @@ func runSimulation(
 			}
 
 			var emitter *metrics.OTLPEmitter
-			var onConfig func([]byte)
 			if strings.TrimSpace(opts.otlpEndpoint) != "" && node.OTLPToken != "" {
 				emitter = metrics.NewOTLPEmitter(metrics.EmitterConfig{
 					Endpoint:   opts.otlpEndpoint,
@@ -264,8 +289,8 @@ func runSimulation(
 					HTTPClient: otlpClient,
 					Logger:     logger,
 				})
-				onConfig = emitter.ApplyRemoteConfig
 			}
+			onConfig := buildOnRemoteConfigApplied(emitter, opts.configDumpDir, node.Profile.Hostname, logger)
 
 			simAgent, aErr := agent.New(agent.Config{
 				Node:                  node,
@@ -314,15 +339,88 @@ func runSimulation(
 	bootWG.Wait()
 
 	if firstErr != nil {
-		cleanupAgents(agents, emitters, enrolledNodes, bs, opts.cleanupOnExit, logger)
+		cleanupAgents(agents, emitters, enrolledNodes, bs, opts.cleanupOnExit, opts.configDumpDir, logger)
 		return firstErr
+	}
+
+	if bootstrapYAML != "" {
+		connectedCount := waitForAgentsConnected(ctx, agents, 10*time.Second)
+		if connectedCount < len(agents) {
+			logger.Warn("not all simulated agents reported connected before bootstrap deployment", "connected", connectedCount, "total", len(agents))
+		}
+		agentIDs := make([]string, 0, len(enrolledNodes))
+		for _, node := range enrolledNodes {
+			if node.AgentID != "" {
+				agentIDs = append(agentIDs, node.AgentID)
+			}
+		}
+		desc := "fleet-sim bootstrap config (" + filepath.Base(opts.bootstrapConfig) + ")"
+		revID, revErr := deployer.CreateRevision(ctx, bootstrapYAML, desc)
+		if revErr != nil {
+			cleanupAgents(agents, emitters, enrolledNodes, bs, opts.cleanupOnExit, opts.configDumpDir, logger)
+			return fmt.Errorf("server-driven bootstrap create revision: %w", revErr)
+		}
+		depID, depErr := deployer.CreateBulkDeployment(ctx, revID, agentIDs, false)
+		if depErr != nil {
+			cleanupAgents(agents, emitters, enrolledNodes, bs, opts.cleanupOnExit, opts.configDumpDir, logger)
+			return fmt.Errorf("server-driven bootstrap bulk deploy: %w", depErr)
+		}
+		logger.Info("triggered server-driven bootstrap deployment", "revision_id", revID, "deployment_id", depID, "targets", len(agentIDs))
 	}
 
 	logger.Info("all simulated agents started", "started", len(agents), "otlp_emitters", len(emitters))
 	<-ctx.Done()
 	logger.Info("shutting down simulated agents", "count", len(agents))
-	cleanupAgents(agents, emitters, enrolledNodes, bs, opts.cleanupOnExit, logger)
+	cleanupAgents(agents, emitters, enrolledNodes, bs, opts.cleanupOnExit, opts.configDumpDir, logger)
 	return nil
+}
+
+func buildOnRemoteConfigApplied(emitter *metrics.OTLPEmitter, dumpDir, hostname string, logger *slog.Logger) func([]byte) {
+	hasDump := strings.TrimSpace(dumpDir) != ""
+	if emitter == nil && !hasDump {
+		return nil
+	}
+	return func(rawYAML []byte) {
+		if emitter != nil {
+			emitter.ApplyRemoteConfig(rawYAML)
+		}
+		if hasDump {
+			if err := writeAgentConfig(dumpDir, hostname, rawYAML); err != nil && logger != nil {
+				logger.Warn("write simulated agent config dump failed", "host", hostname, "error", err)
+			}
+		}
+	}
+}
+
+func waitForAgentsConnected(ctx context.Context, agents []*agent.SimulatedAgent, timeout time.Duration) int {
+	if len(agents) == 0 {
+		return 0
+	}
+	deadline := time.Now().Add(timeout)
+	ticker := time.NewTicker(50 * time.Millisecond)
+	defer ticker.Stop()
+
+	countConnected := func() int {
+		n := 0
+		for _, ag := range agents {
+			if ag.IsConnected() {
+				n++
+			}
+		}
+		return n
+	}
+
+	for {
+		connected := countConnected()
+		if connected == len(agents) || time.Now().After(deadline) {
+			return connected
+		}
+		select {
+		case <-ctx.Done():
+			return countConnected()
+		case <-ticker.C:
+		}
+	}
 }
 
 func cleanupAgents(
@@ -331,6 +429,7 @@ func cleanupAgents(
 	nodes []bootstrap.EnrolledNode,
 	bs bootstrap.Bootstrapper,
 	unlink bool,
+	configDumpDir string,
 	logger *slog.Logger,
 ) {
 	for _, em := range emitters {
@@ -354,6 +453,11 @@ func cleanupAgents(
 
 	if !unlink {
 		return
+	}
+	if strings.TrimSpace(configDumpDir) != "" {
+		if err := cleanupConfigDumpDir(configDumpDir); err != nil {
+			logger.Warn("remove config dump directory failed", "dir", configDumpDir, "error", err)
+		}
 	}
 	logger.Info("cleaning up enrolled simulated nodes", "count", len(nodes))
 	sem := make(chan struct{}, 10)
