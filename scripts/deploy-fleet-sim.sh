@@ -13,6 +13,8 @@ CORE_IDENTIFIER="it-admin@example.test"
 CORE_PASSWORD="${FLEET_SIM_CORE_PASSWORD:-}"
 PROFILE_PRESET="mixed"
 CLEANUP_ON_EXIT="true"
+BOOTSTRAP_CONFIG="$REPO_ROOT/cmd/fleet-sim/configs/host-metrics-default.yaml"
+CONFIG_DUMP_DIR="/var/lib/fleet-sim/configs"
 SKIP_BUILD="false"
 RESTART_ONLY="false"
 UNINSTALL="false"
@@ -35,6 +37,10 @@ Options:
   --core-identifier <email>    Core login identifier (default: it-admin@example.test)
   --core-password <password>   Core login password (or set FLEET_SIM_CORE_PASSWORD env)
   --profile-preset <preset>    Profile preset: mixed, linux-only, policy-conflict (default: mixed)
+  --bootstrap-config <path>    Local Collector YAML uploaded & deployed via Core REST (default: cmd/fleet-sim/configs/host-metrics-default.yaml)
+  --no-bootstrap-config        Disable server-driven bootstrap config
+  --config-dump-dir <dir>      Remote directory for <dir>/<host.name>/config.yaml dumps (default: /var/lib/fleet-sim/configs)
+  --no-config-dump             Disable remote config dump directory
   --no-cleanup-on-exit         Do not pass --cleanup-on-exit to fleet-sim
   --skip-build                 Reuse existing bin/fleet-sim-linux without running go build
   --restart-only               Skip build/upload/config and only restart fleet-sim.service
@@ -76,6 +82,22 @@ while [[ $# -gt 0 ]]; do
     --profile-preset)
       PROFILE_PRESET="${2:-}"
       shift 2
+      ;;
+    --bootstrap-config)
+      BOOTSTRAP_CONFIG="${2:-}"
+      shift 2
+      ;;
+    --no-bootstrap-config)
+      BOOTSTRAP_CONFIG=""
+      shift
+      ;;
+    --config-dump-dir)
+      CONFIG_DUMP_DIR="${2:-}"
+      shift 2
+      ;;
+    --no-config-dump)
+      CONFIG_DUMP_DIR=""
+      shift
       ;;
     --no-cleanup-on-exit)
       CLEANUP_ON_EXIT="false"
@@ -134,6 +156,20 @@ if [[ "$RESTART_ONLY" == "true" && "$UNINSTALL" == "true" ]]; then
   exit 2
 fi
 
+if [[ "$UNINSTALL" != "true" && "$RESTART_ONLY" != "true" && -n "$BOOTSTRAP_CONFIG" ]]; then
+  if [[ ! -f "$BOOTSTRAP_CONFIG" || ! -s "$BOOTSTRAP_CONFIG" ]]; then
+    echo "Error: --bootstrap-config file does not exist or is empty: '$BOOTSTRAP_CONFIG'." >&2
+    exit 2
+  fi
+fi
+
+if [[ -n "$CONFIG_DUMP_DIR" ]]; then
+  if [[ "$CONFIG_DUMP_DIR" != /* || "$CONFIG_DUMP_DIR" == "/" || "$CONFIG_DUMP_DIR" == "/." || "$CONFIG_DUMP_DIR" == "/.." || "$CONFIG_DUMP_DIR" == *"/../"* || "$CONFIG_DUMP_DIR" == *"/.." ]]; then
+    echo "Error: --config-dump-dir must be a safe non-root absolute path (got: '$CONFIG_DUMP_DIR')." >&2
+    exit 2
+  fi
+fi
+
 SSH_OPTS=(-p "$SSH_PORT")
 SCP_OPTS=(-P "$SSH_PORT")
 if [[ -n "$SSH_KEY" ]]; then
@@ -147,9 +183,17 @@ if [[ "$UNINSTALL" == "true" ]]; then
 set -euo pipefail
 systemctl stop fleet-sim 2>/dev/null || true
 systemctl disable fleet-sim 2>/dev/null || true
+if [[ -f /etc/fleet-sim.env ]]; then
+  DUMP_DIR=$(sed -n 's/^CONFIG_DUMP_DIR=//p' /etc/fleet-sim.env | head -n1 || true)
+  if [[ -n "$DUMP_DIR" && "$DUMP_DIR" == /* && "$DUMP_DIR" != "/" && "$DUMP_DIR" != "/." && "$DUMP_DIR" != "/.." && "$DUMP_DIR" != *".."* ]]; then
+    rm -rf "$DUMP_DIR"
+  fi
+fi
 rm -f /etc/systemd/system/fleet-sim.service
 rm -f /usr/local/bin/fleet-sim-wrapper.sh
 rm -f /etc/fleet-sim.env
+rm -f /etc/fleet-sim-bootstrap.yaml
+rm -rf /var/lib/fleet-sim/configs
 rm -f /usr/local/bin/fleet-sim
 systemctl daemon-reload
 echo "Uninstalled fleet-sim systemd service and files."
@@ -203,6 +247,11 @@ PYEOF
   else
     echo "Warning: could not fetch Core token for summary verification." >&2
   fi
+  DUMP_DIR=$(sed -n 's/^CONFIG_DUMP_DIR=//p' /etc/fleet-sim.env | head -n1 || true)
+  if [[ -n "$DUMP_DIR" && -d "$DUMP_DIR" ]]; then
+    echo "--- Dumped agent configs ($DUMP_DIR) ---"
+    find "$DUMP_DIR" -maxdepth 2 -name config.yaml 2>/dev/null | sort || true
+  fi
 fi
 EOF
 }
@@ -242,13 +291,20 @@ fi
 echo "==> Uploading binary to ${HOST}:/tmp/fleet-sim..."
 scp "${SCP_OPTS[@]}" "$BIN_PATH" "${HOST}:/tmp/fleet-sim"
 
+REMOTE_BOOTSTRAP_CONFIG=""
+if [[ -n "$BOOTSTRAP_CONFIG" ]]; then
+  echo "==> Uploading bootstrap config to ${HOST}:/tmp/fleet-sim-bootstrap.yaml..."
+  scp "${SCP_OPTS[@]}" "$BOOTSTRAP_CONFIG" "${HOST}:/tmp/fleet-sim-bootstrap.yaml"
+  REMOTE_BOOTSTRAP_CONFIG="/etc/fleet-sim-bootstrap.yaml"
+fi
+
 CLEANUP_FLAG=""
 if [[ "$CLEANUP_ON_EXIT" == "true" ]]; then
   CLEANUP_FLAG="--cleanup-on-exit"
 fi
 
 ENV_DELIM="__FLEET_SIM_ENV_EOF_$(date +%s)_$$__"
-for val in "$CORE_URL" "$CORE_IDENTIFIER" "$CORE_PASSWORD" "$COUNT" "$PROFILE_PRESET" "$CLEANUP_FLAG"; do
+for val in "$CORE_URL" "$CORE_IDENTIFIER" "$CORE_PASSWORD" "$COUNT" "$PROFILE_PRESET" "$CLEANUP_FLAG" "$REMOTE_BOOTSTRAP_CONFIG" "$CONFIG_DUMP_DIR"; do
   if [[ "$val" == *$'\n'* || "$val" == *$'\r'* ]]; then
     echo "Error: configuration values must not contain newline characters." >&2
     exit 2
@@ -264,6 +320,13 @@ mv /tmp/fleet-sim /usr/local/bin/fleet-sim
 chmod 755 /usr/local/bin/fleet-sim
 REMOTE_HEADER
 
+  if [[ -n "$REMOTE_BOOTSTRAP_CONFIG" ]]; then
+    printf 'mv /tmp/fleet-sim-bootstrap.yaml %s\n' "$REMOTE_BOOTSTRAP_CONFIG"
+    printf 'chmod 600 %s\n' "$REMOTE_BOOTSTRAP_CONFIG"
+  else
+    printf 'rm -f /etc/fleet-sim-bootstrap.yaml\n'
+  fi
+
   printf "cat <<'%s' > /etc/fleet-sim.env\n" "$ENV_DELIM"
   printf 'CORE_URL=%s\n' "${CORE_URL%/}"
   printf 'CORE_IDENTIFIER=%s\n' "$CORE_IDENTIFIER"
@@ -271,6 +334,8 @@ REMOTE_HEADER
   printf 'SIM_COUNT=%s\n' "$COUNT"
   printf 'PROFILE_PRESET=%s\n' "$PROFILE_PRESET"
   printf 'CLEANUP_FLAG=%s\n' "$CLEANUP_FLAG"
+  printf 'BOOTSTRAP_CONFIG=%s\n' "$REMOTE_BOOTSTRAP_CONFIG"
+  printf 'CONFIG_DUMP_DIR=%s\n' "$CONFIG_DUMP_DIR"
   printf '%s\n' "$ENV_DELIM"
 
   cat <<'REMOTE_FOOTER'
@@ -307,6 +372,13 @@ fi
 EXTRA_ARGS=()
 if [[ -n "${CLEANUP_FLAG:-}" ]]; then
   EXTRA_ARGS+=("${CLEANUP_FLAG}")
+fi
+if [[ -n "${BOOTSTRAP_CONFIG:-}" ]]; then
+  EXTRA_ARGS+=(--bootstrap-config "${BOOTSTRAP_CONFIG}")
+fi
+if [[ -n "${CONFIG_DUMP_DIR:-}" ]]; then
+  mkdir -p "${CONFIG_DUMP_DIR}"
+  EXTRA_ARGS+=(--config-dump-dir "${CONFIG_DUMP_DIR}")
 fi
 
 exec /usr/local/bin/fleet-sim \
