@@ -2,6 +2,8 @@ name: Release Fleet image
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main, dev]
 
 permissions:
   contents: read
@@ -20,30 +22,46 @@ jobs:
             refs/heads/dev|refs/heads/main) ;;
             *) echo 'Release requires dev or main' >&2; exit 1 ;;
           esac
+
   quality:
     needs: validate-ref
     uses: ./.github/workflows/ci.yml
     with:
       publish: true
+
   publish:
+    name: Publish verified Docker image
     needs: quality
     runs-on: ubuntu-latest
     timeout-minutes: 15
+
+    outputs:
+      digest: ${{ steps.publish.outputs.digest }}
+
     permissions:
       contents: read
       packages: write
+
     steps:
-      - uses: actions/download-artifact@v4
+      - name: Download verified image
+        uses: actions/download-artifact@v4
         with:
           name: fleet-image
           path: artifacts
+
       - name: Load tested image
         run: gzip -dc artifacts/fleet-image.tar.gz | docker load
+
       - name: Authenticate GHCR
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+        run: |
+          echo "$GHCR_TOKEN" | docker login ghcr.io \
+            -u "$GITHUB_ACTOR" --password-stdin
+
       - name: Publish and record immutable digest
+        id: publish
+        shell: bash
         run: |
           set -euo pipefail
 
@@ -68,3 +86,16 @@ jobs:
             "$image" "$immutable" >> "$GITHUB_STEP_SUMMARY"
 
           echo "Published: $immutable"
+          printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+
+  promote:
+    name: Notify Infra of production image
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev'
+    needs: publish
+    uses: AR-IMMS/ar-imms-infra/.github/workflows/reusable-promote.yml@main
+    with:
+      service: fleet-manager
+      digest: ${{ needs.publish.outputs.digest }}
+      app-id: ${{ vars.PROMOTION_APP_ID }}
+    secrets:
+      PROMOTION_APP_PRIVATE_KEY: ${{ secrets.PROMOTION_APP_PRIVATE_KEY }}
