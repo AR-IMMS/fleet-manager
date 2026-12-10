@@ -337,7 +337,7 @@ func TestTargetedReEnrollmentAndOrdinaryReuseRejection(t *testing.T) {
 	}
 
 	// Revoke first enrollment via exact generation; Agent identity persists as REVOKED.
-	if err := useCases.Revoke.Execute(ctx, port.RevokeEnrollmentCommand{
+	if err := useCases.Revoker.RevokeEnrollment(ctx, port.RevokeEnrollmentCommand{
 		NodeID: primaryNode, AgentID: agentID, ExpectedBindingID: first.EnrollmentID,
 	}); err != nil {
 		t.Fatal("revoke active enrollment", err)
@@ -412,7 +412,7 @@ type testEnrollmentUseCases struct {
 	Recover  usecase.RecoverEnrollmentUseCase
 	Gate     usecase.ManageEnrollmentGateUseCase
 	Queries  usecase.QueryEnrollmentUseCase
-	Revoke   usecase.RevokeEnrollmentCredentialsUseCase
+	Revoker  port.EnrollmentCredentialRevoker
 }
 
 func newTestEnrollmentUseCases(store *MongoEnrollmentStore, revoker port.EnrollmentCredentialRevoker, lifetimes usecase.EnrollmentLifetimes, endpoint string) testEnrollmentUseCases {
@@ -423,6 +423,6 @@ func newTestEnrollmentUseCases(store *MongoEnrollmentStore, revoker port.Enrollm
 		Recover:  usecase.RecoverEnrollmentUseCase{Store: store, Lifetimes: lifetimes},
 		Gate:     usecase.ManageEnrollmentGateUseCase{Store: store, Lifetimes: lifetimes},
 		Queries:  usecase.QueryEnrollmentUseCase{Reader: store, Lifetimes: lifetimes},
-		Revoke:   usecase.RevokeEnrollmentCredentialsUseCase{Revoker: revoker},
+		Revoker:  revoker,
 	}
 }

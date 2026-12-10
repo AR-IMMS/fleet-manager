@@ -171,7 +171,7 @@ func TestRevokedAgentCanReEnrollWithoutLosingCredentialHistory(t *testing.T) {
 	if err := store.credentials.BindAndAuthorize(ctx, principal, uid); err != nil {
 		t.Fatal("bind first Supervisor UID", err)
 	}
-	if err := useCases.Revoke.Execute(ctx, port.RevokeEnrollmentCommand{
+	if err := useCases.Revoker.RevokeEnrollment(ctx, port.RevokeEnrollmentCommand{
 		NodeID: nodeID, AgentID: agentID, ExpectedBindingID: firstEnrollmentID,
 	}); err != nil {
 		t.Fatal("revoke first credentials", err)
@@ -303,10 +303,10 @@ func TestEnrollmentCancellationAndAgentCredentialRevocation(t *testing.T) {
 		t.Fatalf("OTLP token before revocation: %v", err)
 	}
 	revokeCmd := port.RevokeEnrollmentCommand{NodeID: "node-revoke", AgentID: revokeAgentID, ExpectedBindingID: enrolled.EnrollmentID}
-	if err := useCases.Revoke.Execute(ctx, revokeCmd); err != nil {
+	if err := useCases.Revoker.RevokeEnrollment(ctx, revokeCmd); err != nil {
 		t.Fatal(err)
 	}
-	if err := useCases.Revoke.Execute(ctx, revokeCmd); err != nil {
+	if err := useCases.Revoker.RevokeEnrollment(ctx, revokeCmd); err != nil {
 		t.Fatalf("revoke replay: %v", err)
 	}
 	if _, err := store.credentials.Verify(ctx, enrolled.Credential); !errors.Is(err, domain.ErrCredentialRejected) {
@@ -360,7 +360,7 @@ func TestRegistryReadsRepresentNodeLessAndRevokedOnlyAgents(t *testing.T) {
 
 	activeRes := enrollAgent("active", "node-reg-active", activeAgentID)
 	revokedRes := enrollAgent("revoked", "node-reg-revoked", revokedAgentID)
-	if err := useCases.Revoke.Execute(ctx, port.RevokeEnrollmentCommand{
+	if err := useCases.Revoker.RevokeEnrollment(ctx, port.RevokeEnrollmentCommand{
 		NodeID: "node-reg-revoked", AgentID: revokedAgentID, ExpectedBindingID: revokedRes.EnrollmentID,
 	}); err != nil {
 		t.Fatal(err)
