@@ -1,0 +1,50 @@
+# Production-valid OpenTelemetry Collector configuration for ar-imms-otelcol 0.1.0.
+# Compatible with Fleet SecretGuard, ar-imms-otelcol validate, fleet-sim config_watch,
+# and real telemetry-agent hosts (when OTEL_GATEWAY_ENDPOINT includes the https:// scheme).
+extensions:
+  health_check:
+    endpoint: 127.0.0.1:13133
+  bearertokenauth/otlp:
+    filename: '${env:AR_IMMS_OTLP_TOKEN_FILE}'
+    retry_on_failure:
+      enabled: false
+
+receivers:
+  host_metrics:
+    collection_interval: 15s
+    scrapers:
+      cpu: {}
+      disk: {}
+      filesystem: {}
+      load: {}
+      memory: {}
+      network: {}
+      paging: {}
+
+processors:
+  memory_limiter:
+    check_interval: 5s
+    limit_mib: 256
+    spike_limit_mib: 64
+  batch:
+    send_batch_size: 512
+    timeout: 5s
+
+exporters:
+  otlp_http/gateway:
+    endpoint: '${env:OTEL_GATEWAY_ENDPOINT}'
+    encoding: json
+    compression: none
+    auth:
+      authenticator: bearertokenauth/otlp
+    tls:
+      insecure: false
+      ca_file: '${env:AR_IMMS_OTLP_CA_FILE}'
+
+service:
+  extensions: [health_check, bearertokenauth/otlp]
+  pipelines:
+    metrics:
+      receivers: [host_metrics]
+      processors: [memory_limiter, batch]
+      exporters: [otlp_http/gateway]

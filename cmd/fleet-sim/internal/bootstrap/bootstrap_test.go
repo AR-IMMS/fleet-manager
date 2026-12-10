@@ -171,3 +171,84 @@ func TestCoreHTTPBootstrapperWithExplicitNodeIDSkipsTopologyCreation(t *testing.
 		t.Fatalf("NodeID = %q, want existing-node-99", enrolled.NodeID)
 	}
 }
+
+func TestCoreHTTPBootstrapperCreateRevisionAndBulkDeployment(t *testing.T) {
+	var gotIdempotency string
+	coreSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer test-core-token" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/fleet/revisions":
+			var body struct {
+				RawYAML     string `json:"raw_yaml"`
+				Description string `json:"description"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Fatal(err)
+			}
+			if body.RawYAML == "" || body.Description != "sim bootstrap" {
+				t.Fatalf("unexpected revision body: %+v", body)
+			}
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"data": map[string]any{
+					"revision_id":  "rev-sim-1",
+					"deduplicated": false,
+				},
+			})
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/fleet/deployments":
+			gotIdempotency = r.Header.Get("Idempotency-Key")
+			var body struct {
+				RevisionID     string   `json:"revision_id"`
+				TargetAgentIDs []string `json:"target_agent_ids"`
+				ForceOverride  bool     `json:"force_override"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Fatal(err)
+			}
+			if body.RevisionID != "rev-sim-1" || len(body.TargetAgentIDs) != 2 || body.ForceOverride {
+				t.Fatalf("unexpected deployment body: %+v", body)
+			}
+			w.WriteHeader(http.StatusAccepted)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"data": map[string]any{
+					"deployment_id": "dep-sim-1",
+				},
+			})
+		default:
+			t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
+		}
+	}))
+	defer coreSrv.Close()
+
+	bs, err := NewCoreHTTPBootstrapper(coreSrv.URL, "test-core-token", "https://127.0.0.1:28081", coreSrv.Client(), coreSrv.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	revID, err := bs.CreateRevision(context.Background(), "receivers:\n  nop:\n", "sim bootstrap")
+	if err != nil || revID != "rev-sim-1" {
+		t.Fatalf("CreateRevision() = %q, err=%v", revID, err)
+	}
+
+	depID, err := bs.CreateBulkDeployment(context.Background(), revID, []string{"agent-1", "agent-2"}, false)
+	if err != nil || depID != "dep-sim-1" {
+		t.Fatalf("CreateBulkDeployment() = %q, err=%v", depID, err)
+	}
+	if gotIdempotency == "" {
+		t.Fatal("expected non-empty Idempotency-Key header on bulk deployment")
+	}
+
+	if _, err := bs.CreateRevision(context.Background(), "   ", "empty"); err == nil {
+		t.Fatal("expected error for empty YAML")
+	}
+	if _, err := bs.CreateBulkDeployment(context.Background(), "", []string{"agent-1"}, false); err == nil {
+		t.Fatal("expected error for empty revision_id")
+	}
+	if _, err := bs.CreateBulkDeployment(context.Background(), "rev-sim-1", nil, false); err == nil {
+		t.Fatal("expected error for empty target_agent_ids")
+	}
+}

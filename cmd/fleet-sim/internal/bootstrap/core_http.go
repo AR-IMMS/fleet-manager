@@ -152,6 +152,73 @@ func (b *CoreHTTPBootstrapper) CleanupNode(ctx context.Context, node EnrolledNod
 	return nil
 }
 
+// CreateRevision uploads an immutable Collector configuration YAML via Core REST
+// and returns the created (or SHA-256 deduplicated) revision_id.
+func (b *CoreHTTPBootstrapper) CreateRevision(ctx context.Context, rawYAML string, description string) (string, error) {
+	if strings.TrimSpace(rawYAML) == "" {
+		return "", fmt.Errorf("bootstrap config YAML must not be empty")
+	}
+	payload := map[string]any{
+		"raw_yaml": rawYAML,
+	}
+	if strings.TrimSpace(description) != "" {
+		payload["description"] = strings.TrimSpace(description)
+	}
+	resp, err := b.doCoreJSON(
+		ctx,
+		http.MethodPost,
+		"/api/v1/fleet/revisions",
+		payload,
+		nil,
+		http.StatusCreated,
+		http.StatusOK,
+	)
+	if err != nil {
+		return "", fmt.Errorf("create fleet revision: %w", err)
+	}
+	revisionID, _ := resp["revision_id"].(string)
+	if strings.TrimSpace(revisionID) == "" {
+		return "", fmt.Errorf("create fleet revision response missing revision_id")
+	}
+	return revisionID, nil
+}
+
+// CreateBulkDeployment triggers a Bulk Deployment targeting agentIDs via Core REST
+// and returns the created deployment_id.
+func (b *CoreHTTPBootstrapper) CreateBulkDeployment(ctx context.Context, revisionID string, agentIDs []string, forceOverride bool) (string, error) {
+	rev := strings.TrimSpace(revisionID)
+	if rev == "" {
+		return "", fmt.Errorf("revision_id is required for bulk deployment")
+	}
+	if len(agentIDs) == 0 {
+		return "", fmt.Errorf("target_agent_ids must not be empty for bulk deployment")
+	}
+	resp, err := b.doCoreJSON(
+		ctx,
+		http.MethodPost,
+		"/api/v1/fleet/deployments",
+		map[string]any{
+			"revision_id":      rev,
+			"target_agent_ids": agentIDs,
+			"force_override":   forceOverride,
+		},
+		map[string]string{
+			"Idempotency-Key": uuid.NewString(),
+		},
+		http.StatusAccepted,
+		http.StatusCreated,
+		http.StatusOK,
+	)
+	if err != nil {
+		return "", fmt.Errorf("create fleet bulk deployment: %w", err)
+	}
+	deploymentID, _ := resp["deployment_id"].(string)
+	if strings.TrimSpace(deploymentID) == "" {
+		return "", fmt.Errorf("create fleet bulk deployment response missing deployment_id")
+	}
+	return deploymentID, nil
+}
+
 func (b *CoreHTTPBootstrapper) createPlacedNode(ctx context.Context, p profile.AgentProfile) (string, error) {
 	rackID, uPos, err := b.allocateRackSlot(ctx)
 	if err != nil {

@@ -32,6 +32,13 @@ type Bootstrapper interface {
 	CleanupNode(ctx context.Context, node EnrolledNode) error
 }
 
+// ConfigDeployer creates immutable Config Revisions and triggers Bulk Deployments
+// through the Core Backend REST API.
+type ConfigDeployer interface {
+	CreateRevision(ctx context.Context, rawYAML string, description string) (string, error)
+	CreateBulkDeployment(ctx context.Context, revisionID string, agentIDs []string, forceOverride bool) (string, error)
+}
+
 // BuildTLSConfig constructs a TLS client config honoring an optional custom CA
 // bundle or explicit dev insecure skip-verify flag.
 func BuildTLSConfig(caFile string, insecure bool) (*tls.Config, error) {

@@ -366,3 +366,143 @@ func TestSimulatedAgentChaosFailRateAndDrift(t *testing.T) {
 		}
 	})
 }
+
+func TestSimulatedAgentReportsEffectiveConfigAcrossUpdateAndRollback(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	cfgV1 := []byte("receivers:\n  host_metrics:\n    collection_interval: 15s\n")
+	cfgV2 := []byte("receivers:\n  host_metrics:\n    collection_interval: 30s\n")
+	sumV1 := sha256.Sum256(cfgV1)
+	sumV2 := sha256.Sum256(cfgV2)
+
+	var mu sync.Mutex
+	var stage int
+	var reportedEffective []string
+	var appliedHooks []string
+	doneCh := make(chan struct{}, 1)
+
+	sendRemoteConfig := func(c servertypes.Connection, uid []byte, sum [32]byte, body []byte) {
+		_ = c.Send(ctx, &protobufs.ServerToAgent{
+			InstanceUid: uid,
+			RemoteConfig: &protobufs.AgentRemoteConfig{
+				ConfigHash: sum[:],
+				Config: &protobufs.AgentConfigMap{
+					ConfigMap: map[string]*protobufs.AgentConfigObject{
+						"": {Body: body, ContentType: "text/yaml"},
+					},
+				},
+			},
+		})
+	}
+
+	srv := server.New(noopServerLogger{})
+	attach, connCtx, err := srv.Attach(server.Settings{
+		Callbacks: servertypes.Callbacks{
+			OnConnecting: func(_ *http.Request) servertypes.ConnectionResponse {
+				return servertypes.ConnectionResponse{
+					Accept: true,
+					ConnectionCallbacks: servertypes.ConnectionCallbacks{
+						OnMessage: func(_ context.Context, c servertypes.Connection, msg *protobufs.AgentToServer) *protobufs.ServerToAgent {
+							mu.Lock()
+							defer mu.Unlock()
+							if eff := msg.GetEffectiveConfig(); eff != nil {
+								if obj := eff.GetConfigMap().GetConfigMap()[""]; obj != nil && len(obj.GetBody()) > 0 {
+									reportedEffective = append(reportedEffective, string(obj.GetBody()))
+								}
+							}
+							if msg.GetHealth() != nil && stage == 0 {
+								stage = 1
+								sendRemoteConfig(c, msg.GetInstanceUid(), sumV1, cfgV1)
+							}
+							if st := msg.GetRemoteConfigStatus(); st != nil && st.GetStatus() == protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLIED {
+								switch stage {
+								case 1:
+									stage = 2
+									sendRemoteConfig(c, msg.GetInstanceUid(), sumV2, cfgV2)
+								case 2:
+									stage = 3
+									sendRemoteConfig(c, msg.GetInstanceUid(), sumV1, cfgV1)
+								case 3:
+									stage = 4
+									select {
+									case doneCh <- struct{}{}:
+									default:
+									}
+								}
+							}
+							return &protobufs.ServerToAgent{
+								InstanceUid: msg.GetInstanceUid(),
+								Capabilities: uint64(
+									protobufs.ServerCapabilities_ServerCapabilities_AcceptsStatus |
+										protobufs.ServerCapabilities_ServerCapabilities_OffersRemoteConfig |
+										protobufs.ServerCapabilities_ServerCapabilities_AcceptsEffectiveConfig,
+								),
+							}
+						},
+					},
+				}
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	httpSrv := httptest.NewUnstartedServer(http.HandlerFunc(attach))
+	httpSrv.Config.ConnContext = connCtx
+	httpSrv.Start()
+	defer httpSrv.Close()
+
+	ag, err := New(Config{
+		Node: bootstrap.EnrolledNode{
+			AgentID:       "11111111-1111-4111-8111-111111111114",
+			NodeID:        "node-rollback",
+			OpAMPToken:    "bearer-opamp-rb",
+			OpAMPEndpoint: "ws" + strings.TrimPrefix(httpSrv.URL, "http"),
+			Profile:       profile.Generate(0, profile.PresetLinuxOnly, nil),
+		},
+		ApplyDelayMin: 5 * time.Millisecond,
+		ApplyDelayMax: 10 * time.Millisecond,
+		OnRemoteConfigApplied: func(raw []byte) {
+			mu.Lock()
+			appliedHooks = append(appliedHooks, string(raw))
+			mu.Unlock()
+		},
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ag.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		stopCtx, stopCancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer stopCancel()
+		_ = ag.Stop(stopCtx)
+	}()
+
+	select {
+	case <-doneCh:
+	case <-ctx.Done():
+		t.Fatalf("timed out waiting for v1 -> v2 -> v1 rollback convergence")
+	}
+
+	eff, err := ag.getEffectiveConfig(ctx)
+	if err != nil {
+		t.Fatalf("getEffectiveConfig() error = %v", err)
+	}
+	if got := string(eff.GetConfigMap().GetConfigMap()[""].GetBody()); got != string(cfgV1) {
+		t.Fatalf("final EffectiveConfig = %q, want rollback v1 %q", got, string(cfgV1))
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(appliedHooks) != 3 || appliedHooks[0] != string(cfgV1) || appliedHooks[1] != string(cfgV2) || appliedHooks[2] != string(cfgV1) {
+		t.Fatalf("unexpected OnRemoteConfigApplied sequence: %q", appliedHooks)
+	}
+	if len(reportedEffective) < 3 || reportedEffective[len(reportedEffective)-1] != string(cfgV1) {
+		t.Fatalf("unexpected server-reported EffectiveConfig sequence: %q", reportedEffective)
+	}
+}
