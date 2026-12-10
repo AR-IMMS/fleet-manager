@@ -9,17 +9,43 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
-// ListInstallations uses the same representative rule as GetInstallationByAgentID.
-// Filters apply after grouping, so a revoked historical credential cannot mask an active installation.
+// ListInstallations roots queries in identity_agents and composes each Agent's
+// active or latest revoked enrollment ID.
 func (s *MongoEnrollmentStore) ListInstallations(ctx context.Context, q port.InstallationListQuery) (port.InstallationPage, error) {
 	if q.Limit < 1 || q.Limit > 50 {
 		return port.InstallationPage{}, domain.ErrEnrollmentConflict
 	}
-	filter := bson.M{"agent_id": bson.M{"$gt": q.After}, "$or": opampScopeFilter(), "status": bson.M{"$in": bson.A{"ACTIVE", "REVOKED"}}}
+	enrollmentLookup := bson.D{
+		{Key: "from", Value: enrollmentsCollectionName},
+		{Key: "let", Value: bson.M{"aid": "$_id"}},
+		{Key: "pipeline", Value: mongo.Pipeline{
+			{{Key: "$match", Value: bson.M{"$expr": bson.M{"$eq": bson.A{"$agent_id", "$$aid"}}}}},
+			{{Key: "$sort", Value: bson.D{{Key: "status", Value: 1}, {Key: "enrolled_at", Value: -1}, {Key: "_id", Value: -1}}}},
+			{{Key: "$project", Value: bson.M{"_id": 1, "node_id": 1, "status": 1}}},
+		}},
+		{Key: "as", Value: "enrollments"},
+	}
+
 	pipeline := mongo.Pipeline{
-		{{Key: "$match", Value: filter}},
-		{{Key: "$sort", Value: bson.D{{Key: "agent_id", Value: 1}, {Key: "status", Value: 1}, {Key: "_id", Value: -1}}}},
-		{{Key: "$group", Value: bson.M{"_id": "$agent_id", "installation_id": bson.M{"$first": "$agent_id"}, "node_id": bson.M{"$first": "$node_id"}, "status": bson.M{"$first": "$status"}, "credential_id": bson.M{"$first": "$credential_id"}, "active_count": bson.M{"$sum": bson.M{"$cond": bson.A{bson.M{"$eq": bson.A{"$status", "ACTIVE"}}, 1, 0}}}}}},
+		{{Key: "$match", Value: bson.M{"_id": bson.M{"$gt": q.After}}}},
+		{{Key: "$sort", Value: bson.D{{Key: "_id", Value: 1}}}},
+		{{Key: "$lookup", Value: enrollmentLookup}},
+		{{Key: "$addFields", Value: bson.M{
+			"selected": bson.M{"$arrayElemAt": bson.A{"$enrollments", 0}},
+			"active_count": bson.M{"$size": bson.M{"$filter": bson.M{
+				"input": "$enrollments",
+				"as":    "e",
+				"cond":  bson.M{"$eq": bson.A{"$$e.status", string(domain.EnrollmentActive)}},
+			}}},
+		}}},
+		{{Key: "$project", Value: bson.M{
+			"_id":             1,
+			"installation_id": "$_id",
+			"node_id":         bson.M{"$ifNull": bson.A{"$selected.node_id", ""}},
+			"status":          bson.M{"$ifNull": bson.A{"$selected.status", "UNKNOWN"}},
+			"enrollment_id":   bson.M{"$ifNull": bson.A{"$selected._id", ""}},
+			"active_count":    1,
+		}}},
 	}
 	post := bson.M{}
 	if q.NodeID != "" {
@@ -32,7 +58,8 @@ func (s *MongoEnrollmentStore) ListInstallations(ctx context.Context, q port.Ins
 		pipeline = append(pipeline, bson.D{{Key: "$match", Value: post}})
 	}
 	pipeline = append(pipeline, bson.D{{Key: "$sort", Value: bson.D{{Key: "_id", Value: 1}}}}, bson.D{{Key: "$limit", Value: int64(q.Limit + 1)}})
-	cursor, err := s.database.Collection(collectionName).Aggregate(ctx, pipeline)
+
+	cursor, err := s.database.Collection(agentsCollectionName).Aggregate(ctx, pipeline)
 	if err != nil {
 		return port.InstallationPage{}, errEnrollmentStoreUnavailable
 	}
@@ -41,7 +68,7 @@ func (s *MongoEnrollmentStore) ListInstallations(ctx context.Context, q port.Ins
 		InstallationID string `bson:"installation_id"`
 		NodeID         string `bson:"node_id"`
 		Status         string `bson:"status"`
-		CredentialID   string `bson:"credential_id"`
+		EnrollmentID   string `bson:"enrollment_id"`
 		ActiveCount    int    `bson:"active_count"`
 	}
 	if err = cursor.All(ctx, &rows); err != nil {
@@ -56,7 +83,12 @@ func (s *MongoEnrollmentStore) ListInstallations(ctx context.Context, q port.Ins
 			result.NextCursor = result.Items[i-1].InstallationID
 			break
 		}
-		result.Items = append(result.Items, domain.EnrollmentInstallation{InstallationID: row.InstallationID, NodeID: row.NodeID, Status: row.Status, CredentialID: row.CredentialID})
+		result.Items = append(result.Items, domain.EnrollmentInstallation{
+			InstallationID: row.InstallationID,
+			NodeID:         row.NodeID,
+			Status:         row.Status,
+			EnrollmentID:   row.EnrollmentID,
+		})
 	}
 	return result, nil
 }

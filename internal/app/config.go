@@ -18,8 +18,14 @@ type LoggingConfig = platformconfig.LoggingConfig
 // HTTPConfig contains Fleet REST listener settings.
 type HTTPConfig = platformconfig.HTTPConfig
 
+// GRPCConfig contains Fleet private gRPC listener settings.
+type GRPCConfig = platformconfig.GRPCConfig
+
 // EnrollmentConfig contains enrollment route and secret escrow settings.
 type EnrollmentConfig = platformconfig.EnrollmentConfig
+
+// ValidatorConfig contains native OTel Collector validator settings.
+type ValidatorConfig = platformconfig.ValidatorConfig
 
 // LookupEnv reads a runtime setting.
 type LookupEnv = platformconfig.LookupEnv

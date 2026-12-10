@@ -29,10 +29,11 @@ func TestExchangeReplayAndRecoveryReturnSameCredential(t *testing.T) {
 		Store:     store,
 		Lifetimes: EnrollmentLifetimes{DefaultInviteTTL: 10 * time.Minute, MaximumInviteTTL: time.Hour, RecoveryTTL: 24 * time.Hour},
 	}
+	const agentID = "bfbfe8c8-2bf5-4b77-86b0-29071c9ca1e5"
 	command := ExchangeInvitationCommand{
 		AttemptID:       "attempt-1",
-		AgentID:         "agent-1",
-		InvitationToken: "invitation-secret-012345678901234567890123", // gitleaks:allow - synthetic test fixture
+		AgentID:         agentID,
+		InvitationToken: "invite-00000000000000000000000000000000", // gitleaks:allow - synthetic test fixture
 		RecoveryProof:   "recovery-secret-01234567890123456789012345",
 	}
 
@@ -89,8 +90,8 @@ func TestExchangeRejectsDifferentRecoveryProofForExistingAttempt(t *testing.T) {
 		Entropy:   bytes.NewReader(bytes.Repeat([]byte{0x25}, 512)), OpAMPEndpoint: "wss://fleet.example.test/v1/opamp",
 	}
 	command := ExchangeInvitationCommand{
-		AttemptID: "attempt-2", AgentID: "agent-2",
-		InvitationToken: "invitation-secret-012345678901234567890123", // gitleaks:allow - synthetic test fixture
+		AttemptID: "attempt-2", AgentID: "11111111-2222-4333-8444-555555555555",
+		InvitationToken: "invite-00000000000000000000000000000000", // gitleaks:allow - synthetic test fixture
 		RecoveryProof:   "recovery-secret-01234567890123456789012345",
 	}
 	if _, err := exchangeUseCase.Execute(context.Background(), command); err != nil {
@@ -100,6 +101,18 @@ func TestExchangeRejectsDifferentRecoveryProofForExistingAttempt(t *testing.T) {
 	if _, err := exchangeUseCase.Execute(context.Background(), command); !errors.Is(err, domain.ErrEnrollmentConflict) {
 		t.Fatalf("different proof must conflict, got %v", err)
 	}
+	if _, err := exchangeUseCase.Execute(context.Background(), ExchangeInvitationCommand{
+		AttemptID: "attempt-invalid-agent", AgentID: "not-a-uuid",
+		InvitationToken: "invite-00000000000000000000000000000000",
+		RecoveryProof:   "recovery-secret-01234567890123456789012345",
+	}); !errors.Is(err, domain.ErrInvalidAgentID) {
+		t.Fatalf("non-UUID Agent ID must be rejected with ErrInvalidAgentID, got %v", err)
+	}
+	if _, err := (RecoverEnrollmentUseCase{Store: store, Lifetimes: EnrollmentLifetimes{DefaultInviteTTL: 10 * time.Minute, MaximumInviteTTL: time.Hour, RecoveryTTL: 24 * time.Hour}}).Execute(
+		context.Background(), "attempt-invalid-agent", "BFBFE8C8-2BF5-4B77-86B0-29071C9CA1E5", "recovery-secret-01234567890123456789012345",
+	); !errors.Is(err, domain.ErrInvalidAgentID) {
+		t.Fatalf("uppercase UUID recovery must be rejected with ErrInvalidAgentID, got %v", err)
+	}
 }
 
 type memoryEnrollmentStore struct {
@@ -108,7 +121,6 @@ type memoryEnrollmentStore struct {
 }
 
 func (s *memoryEnrollmentStore) CancelInvitation(context.Context, string, string) error { return nil }
-func (s *memoryEnrollmentStore) RevokeAgent(context.Context, string) error              { return nil }
 
 func (s *memoryEnrollmentStore) CreateInvitation(
 	_ context.Context,
@@ -159,17 +171,8 @@ func (s *memoryEnrollmentStore) CompleteGate(context.Context, string, string, in
 	return nil
 }
 
-func (s *memoryEnrollmentStore) ChangeGate(
-	_ context.Context,
-	command port.ChangeEnrollmentGateCommand,
-) (domain.EnrollmentGate, error) {
-	return domain.EnrollmentGate{
-		NodeID: command.NodeID, Status: command.Status, OperationID: command.OperationID, Version: 1,
-	}, nil
-}
-
-func (*memoryEnrollmentStore) GetStatus(_ context.Context, operationID string) (domain.EnrollmentStatus, error) {
-	return domain.EnrollmentStatus{OperationID: operationID, Status: string(domain.InvitationPending)}, nil
+func (*memoryEnrollmentStore) GetStatus(_ context.Context, operationID string) (domain.EnrollmentStatusSummary, error) {
+	return domain.EnrollmentStatusSummary{OperationID: operationID, Status: string(domain.InvitationPending)}, nil
 }
 
 func (*memoryEnrollmentStore) GetInstallationByAgentID(_ context.Context, agentID string) (domain.EnrollmentInstallation, error) {
@@ -177,5 +180,5 @@ func (*memoryEnrollmentStore) GetInstallationByAgentID(_ context.Context, agentI
 }
 
 func (*memoryEnrollmentStore) GetActiveInstallationByNode(_ context.Context, nodeID string) (domain.EnrollmentInstallation, error) {
-	return domain.EnrollmentInstallation{InstallationID: "agent-1", NodeID: nodeID, Status: "ACTIVE"}, nil
+	return domain.EnrollmentInstallation{InstallationID: "bfbfe8c8-2bf5-4b77-86b0-29071c9ca1e5", NodeID: nodeID, Status: "ACTIVE"}, nil
 }

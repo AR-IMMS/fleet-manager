@@ -1,7 +1,18 @@
 // Package restate adapts native Restate invocations to identity use cases.
 package restate
 
-import "strings"
+import (
+	"regexp"
+
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
+)
+
+const (
+	restateSchemaVersion = 2
+	maxSafeJSInteger     = int64(9007199254740991)
+)
+
+var safeIDPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
 
 // CloseGateRequest identifies a stable lifecycle operation across all retries.
 type CloseGateRequest struct {
@@ -16,7 +27,7 @@ type ActiveBinding struct {
 	BindingID      string `json:"binding_id"`
 }
 
-// CloseGateResponse is secret-free and mirrors the existing HTTP snapshot.
+// CloseGateResponse is secret-free and preserves the Restate v2 gate snapshot shape.
 type CloseGateResponse struct {
 	NodeID        string         `json:"node_id"`
 	OperationID   string         `json:"operation_id"`
@@ -50,15 +61,25 @@ type Completion struct {
 	Completed bool `json:"completed"`
 }
 
-// validIdentity applies the same bounded identity shape as the HTTP adapter.
-func validIdentity(version int, ids ...string) bool {
-	if version != 1 {
+// validCloseGate validates schema version 2 and bounded Node/operation references.
+func validCloseGate(version int, nodeID, operationID string) bool {
+	return version == restateSchemaVersion &&
+		safeIDPattern.MatchString(nodeID) &&
+		safeIDPattern.MatchString(operationID)
+}
+
+// validGateVersion checks positive JS-safe integers supported by Core Restate.
+func validGateVersion(version int64) bool {
+	return version > 0 && version <= maxSafeJSInteger
+}
+
+// validUnlink validates v2 unlink request identities and fence version.
+func validUnlink(r UnlinkRequest) bool {
+	if !validCloseGate(r.SchemaVersion, r.NodeID, r.OperationID) || !validGateVersion(r.GateVersion) {
 		return false
 	}
-	for _, id := range ids {
-		if id == "" || len(id) > 128 || strings.TrimSpace(id) != id {
-			return false
-		}
+	if _, err := domain.ParseAgentID(r.AgentID); err != nil {
+		return false
 	}
-	return true
+	return domain.IsValidUUIDv4(r.ExpectedBindingID)
 }

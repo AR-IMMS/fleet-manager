@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port"
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/session"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/usecase"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/delivery/opamp"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
@@ -31,7 +32,8 @@ import (
 
 const (
 	testCredential       = "supervisor-integration-token-012345678901234567890"
-	testAgentID          = "supervisor-uid-continuity-agent"
+	testAgentID          = "00000000-0000-4000-8000-000000000001"
+	testEnrollmentID     = "00000000-0000-4000-8000-000000000002"
 	testCredentialID     = "supervisor-uid-continuity-credential"
 	messageLimit         = 1 << 20
 	supervisorStartLimit = 30 * time.Second
@@ -48,7 +50,7 @@ func (acceptingVerifier) Verify(_ context.Context, credential string) (domain.Pr
 	if credential != testCredential {
 		return domain.Principal{}, domain.ErrCredentialRejected
 	}
-	return domain.NewPrincipal(testAgentID, testCredentialID)
+	return domain.NewPrincipal(testAgentID, testEnrollmentID, testCredentialID)
 }
 
 type acceptingAuthorizer struct{ events chan<- uidEvent }
@@ -62,13 +64,17 @@ func (a acceptingAuthorizer) BindAndAuthorize(_ context.Context, _ domain.Princi
 }
 
 type opampHarness struct {
-	t          *testing.T
-	root       string
-	collector  string
-	pidFile    string
-	childLog   string
-	processes  []*supervisorProcess
-	logBuffers []*safeBuffer
+	t                     *testing.T
+	root                  string
+	collector             string
+	pidFile               string
+	childLog              string
+	processes             []*supervisorProcess
+	logBuffers            []*safeBuffer
+	reportComponents      bool
+	acceptsRestartCommand bool
+	nonIdentifyingAttrs   map[string]string
+	registry              *session.Registry
 }
 
 func newHarness(t *testing.T) *opampHarness {
@@ -83,8 +89,8 @@ func newHarness(t *testing.T) *opampHarness {
 		t.Fatalf("read Supervisor build information: %v", err)
 	}
 	if info.Path != "github.com/open-telemetry/opentelemetry-collector-contrib/cmd/opampsupervisor" ||
-		(info.Main.Version != "v0.160.0" && info.Main.Version != "v0.160.0+dirty") {
-		t.Fatalf("expected pinned Supervisor module v0.160.0, got path=%q version=%q", info.Path, info.Main.Version)
+		(info.Main.Version != "v0.165.0" && info.Main.Version != "v0.165.0+dirty") {
+		t.Fatalf("expected pinned Supervisor module v0.165.0, got path=%q version=%q", info.Path, info.Main.Version)
 	}
 	h := &opampHarness{
 		t:         t,
@@ -112,13 +118,18 @@ func requireIntegrationDependency(t *testing.T, message string) {
 
 func (h *opampHarness) server(t *testing.T, authorizer port.SessionAuthorizer) (*opamp.OpAMPServer, <-chan uidEvent) {
 	t.Helper()
+	return h.serverWithVerifier(t, acceptingVerifier{}, authorizer)
+}
+
+func (h *opampHarness) serverWithVerifier(t *testing.T, verifier port.IdentityVerifier, authorizer port.SessionAuthorizer) (*opamp.OpAMPServer, <-chan uidEvent) {
+	t.Helper()
 	events := make(chan uidEvent, 1024)
 	if authorizer == nil {
 		authorizer = acceptingAuthorizer{events: events}
 	} else {
 		authorizer = eventAuthorizer{delegate: authorizer, events: events}
 	}
-	authenticator, err := usecase.NewAuthenticateCredentialUseCase(acceptingVerifier{}, 5*time.Second)
+	authenticator, err := usecase.NewAuthenticateCredentialUseCase(verifier, 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,6 +142,7 @@ func (h *opampHarness) server(t *testing.T, authorizer port.SessionAuthorizer) (
 	if err != nil {
 		t.Fatal(err)
 	}
+	h.registry = callbacks.Sessions()
 	server, err := opamp.NewServer(platformconfig.OpAMPConfig{
 		ListenAddress:   "127.0.0.1:0",
 		OpAMPPath:       "/v1/opamp",
@@ -168,7 +180,8 @@ func (a eventAuthorizer) BindAndAuthorize(ctx context.Context, principal domain.
 }
 
 type supervisorConfig struct {
-	Server struct {
+	Capabilities map[string]bool `yaml:"capabilities,omitempty"`
+	Server       struct {
 		Endpoint string            `yaml:"endpoint"`
 		Headers  map[string]string `yaml:"headers"`
 	} `yaml:"server"`
@@ -177,6 +190,9 @@ type supervisorConfig struct {
 		Env             map[string]string `yaml:"env"`
 		ConfigFiles     []string          `yaml:"config_files,omitempty"`
 		OpAMPServerPort int               `yaml:"opamp_server_port"`
+		Description     *struct {
+			NonIdentifyingAttributes map[string]string `yaml:"non_identifying_attributes,omitempty"`
+		} `yaml:"description,omitempty"`
 	} `yaml:"agent"`
 	Storage struct {
 		Directory string `yaml:"directory"`
@@ -202,6 +218,17 @@ func (h *opampHarness) startWithCredential(t *testing.T, endpoint, stateDir, cre
 		t.Fatal("create Supervisor state directory", err)
 	}
 	cfg := supervisorConfig{}
+	if h.reportComponents {
+		cfg.Capabilities = map[string]bool{
+			"reports_available_components": true,
+			"accepts_remote_config":        true,
+			"reports_effective_config":     true,
+			"reports_health":               true,
+		}
+		if h.acceptsRestartCommand {
+			cfg.Capabilities["accepts_restart_command"] = true
+		}
+	}
 	cfg.Server.Endpoint = endpoint
 	cfg.Server.Headers = map[string]string{"Authorization": "Bearer " + credential}
 	portListener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -211,6 +238,11 @@ func (h *opampHarness) startWithCredential(t *testing.T, endpoint, stateDir, cre
 	cfg.Agent.OpAMPServerPort = portListener.Addr().(*net.TCPAddr).Port
 	if err := portListener.Close(); err != nil {
 		t.Fatal("release local Supervisor OpAMP port", err)
+	}
+	if len(h.nonIdentifyingAttrs) > 0 {
+		cfg.Agent.Description = &struct {
+			NonIdentifyingAttributes map[string]string `yaml:"non_identifying_attributes,omitempty"`
+		}{NonIdentifyingAttributes: h.nonIdentifyingAttrs}
 	}
 	cfg.Agent.Executable = h.collector
 	cfg.Agent.Env = map[string]string{
@@ -410,5 +442,5 @@ func TestSupervisorUIDContinuityWithRetainedAndFreshState(t *testing.T) {
 		t.Fatalf("fresh Supervisor state reused UID %x; expected a new UID", first.uid)
 	}
 	thirdProcess.stop()
-	t.Logf("Supervisor v0.160.0 UID continuity: retained=%x fresh=%x", first.uid, third.uid)
+	t.Logf("Supervisor v0.165.0 UID continuity: retained=%x fresh=%x", first.uid, third.uid)
 }

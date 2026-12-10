@@ -7,6 +7,7 @@ import (
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 // CreateInvitation stores a pending invitation or returns its canonical result
@@ -44,6 +45,11 @@ func (s *MongoEnrollmentStore) CreateInvitation(ctx context.Context, invitation 
 		} else if !errors.Is(findErr, mongo.ErrNoDocuments) {
 			return nil, findErr
 		}
+		if invitation.TargetAgentID != "" {
+			if err := s.validateTargetedReenrollment(txCtx, invitation.TargetAgentID.String(), invitation.NodeID, domain.ErrEnrollmentNotFound); err != nil {
+				return nil, err
+			}
+		}
 		if err := s.touchOpenGate(txCtx, invitation.NodeID, ""); err != nil {
 			return nil, err
 		}
@@ -51,17 +57,15 @@ func (s *MongoEnrollmentStore) CreateInvitation(ctx context.Context, invitation 
 			ID: invitation.OperationID, OperationID: invitation.OperationID,
 			CorePrincipalID: invitation.CorePrincipalID,
 			IdempotencyHash: invitation.IdempotencyHash, Fingerprint: invitation.Fingerprint,
-			ActorID: invitation.ActorID, NodeID: invitation.NodeID, InvitationID: invitation.InvitationID,
-			TokenHash: tokenDigest(invitation.Secret),
-			Status:    string(invitation.Status), ExpiresAt: invitation.ExpiresAt,
+			ActorID: invitation.ActorID, NodeID: invitation.NodeID, TargetAgentID: invitation.TargetAgentID.String(),
+			InvitationID: invitation.InvitationID,
+			TokenHash:    tokenDigest(invitation.Secret),
+			Status:       string(invitation.Status), ExpiresAt: invitation.ExpiresAt,
 		}
 		if _, insertErr := collection.InsertOne(txCtx, stored); insertErr != nil {
-			if mongo.IsDuplicateKeyError(insertErr) {
-				// Resolve a concurrent insert after the transaction aborts. The
-				// winner is canonical for this principal/key; the caller below
-				// still checks its operation and normalized request fingerprint.
-				return nil, insertErr
-			}
+			// Resolve a concurrent insert after the transaction aborts. The
+			// winner is canonical for this principal/key; the caller below
+			// still checks its operation and normalized request fingerprint.
 			return nil, insertErr
 		}
 		if _, insertErr := s.database.Collection(invitationEscrowName).InsertOne(txCtx, invitationEscrow{
@@ -97,7 +101,7 @@ func (s *MongoEnrollmentStore) CreateInvitation(ctx context.Context, invitation 
 				return domain.EnrollmentInvitation{}, errEnrollmentStoreUnavailable
 			}
 		} else {
-			if errors.Is(err, domain.ErrInvitationRejected) || errors.Is(err, domain.ErrEnrollmentConflict) {
+			if errors.Is(err, domain.ErrInvitationRejected) || errors.Is(err, domain.ErrEnrollmentConflict) || errors.Is(err, domain.ErrEnrollmentNotFound) {
 				return domain.EnrollmentInvitation{}, err
 			}
 			return domain.EnrollmentInvitation{}, errEnrollmentStoreUnavailable
@@ -119,6 +123,42 @@ func (s *MongoEnrollmentStore) CreateInvitation(ctx context.Context, invitation 
 	invitation.ExpiresAt = stored.ExpiresAt
 	invitation.Replayed = replayed
 	return invitation, nil
+}
+
+// validateTargetedReenrollment enforces F02: targeted re-enrollment requires an
+// existing inactive Agent whose most recent enrollment was revoked on the same Node.
+func (s *MongoEnrollmentStore) validateTargetedReenrollment(ctx context.Context, agentID, nodeID string, missingAgentErr error) error {
+	exists, err := s.agents.exists(ctx, agentID)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return missingAgentErr
+	}
+	enrollments := s.database.Collection(enrollmentsCollectionName)
+	activeCount, err := enrollments.CountDocuments(ctx, bson.M{"agent_id": agentID, "status": string(domain.EnrollmentActive)})
+	if err != nil {
+		return err
+	}
+	if activeCount > 0 {
+		return domain.ErrEnrollmentConflict
+	}
+	var latest enrollmentRecord
+	err = enrollments.FindOne(
+		ctx,
+		bson.M{"agent_id": agentID},
+		options.FindOne().SetSort(bson.D{{Key: "enrolled_at", Value: -1}, {Key: "_id", Value: -1}}),
+	).Decode(&latest)
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		return domain.ErrEnrollmentConflict
+	}
+	if err != nil {
+		return err
+	}
+	if latest.Status != string(domain.EnrollmentRevoked) || latest.NodeID != nodeID {
+		return domain.ErrEnrollmentConflict
+	}
+	return nil
 }
 
 // CancelInvitation atomically cancels an unconsumed invitation and erases its replay secret.

@@ -1,0 +1,430 @@
+{
+  "catalog_version": "v0.1.0",
+  "components": [
+    {
+      "kind": "receiver",
+      "type": "docker_stats",
+      "display_name": "Docker Stats Receiver",
+      "description": "Collects container CPU, memory, network, and block I/O metrics from Docker Engine.",
+      "supported_signals": ["metrics"],
+      "supervisor_managed": false,
+      "json_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "endpoint": { "type": "string", "minLength": 1 },
+          "collection_interval": { "type": "string", "minLength": 1 },
+          "timeout": { "type": "string", "minLength": 1 },
+          "api_version": { "type": "string", "minLength": 1 },
+          "excluded_images": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 }
+          }
+        }
+      }
+    },
+    {
+      "kind": "receiver",
+      "type": "host_metrics",
+      "display_name": "Host Metrics Receiver",
+      "description": "Collects OS-level CPU, memory, disk, filesystem, load, and network metrics.",
+      "supported_signals": ["metrics", "logs"],
+      "supervisor_managed": false,
+      "json_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "collection_interval": { "type": "string", "minLength": 1 },
+          "root_path": { "type": "string" },
+          "scrapers": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "cpu": { "type": "object" },
+              "disk": { "type": "object" },
+              "filesystem": { "type": "object" },
+              "load": { "type": "object" },
+              "memory": { "type": "object" },
+              "network": { "type": "object" },
+              "paging": { "type": "object" },
+              "process": { "type": "object" },
+              "processes": { "type": "object" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "kind": "receiver",
+      "type": "nop",
+      "display_name": "Nop Receiver",
+      "description": "No-op placeholder receiver for dry-run validation or testing pipelines.",
+      "supported_signals": ["traces", "metrics", "logs"],
+      "supervisor_managed": false,
+      "json_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "kind": "receiver",
+      "type": "otlp",
+      "display_name": "OTLP Receiver",
+      "description": "Receives OpenTelemetry traces, metrics, and logs over gRPC and/or HTTP.",
+      "supported_signals": ["traces", "metrics", "logs"],
+      "supervisor_managed": false,
+      "json_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "protocols": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "grpc": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "endpoint": { "type": "string", "minLength": 1 }
+                }
+              },
+              "http": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "endpoint": { "type": "string", "minLength": 1 }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "kind": "receiver",
+      "type": "postgresql",
+      "display_name": "PostgreSQL Receiver",
+      "description": "Collects PostgreSQL instance and database metrics and logs.",
+      "supported_signals": ["metrics", "logs"],
+      "supervisor_managed": false,
+      "json_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["endpoint"],
+        "properties": {
+          "endpoint": { "type": "string", "minLength": 1 },
+          "transport": { "type": "string", "enum": ["tcp", "unix"] },
+          "username": { "type": "string" },
+          "password": { "type": "string" },
+          "databases": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "collection_interval": { "type": "string", "minLength": 1 },
+          "tls": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "insecure": { "type": "boolean" },
+              "insecure_skip_verify": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "kind": "receiver",
+      "type": "prometheus",
+      "display_name": "Prometheus Receiver",
+      "description": "Scrapes Prometheus /metrics endpoints using Prometheus scrape_configs.",
+      "supported_signals": ["metrics"],
+      "supervisor_managed": false,
+      "json_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["config"],
+        "properties": {
+          "config": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["scrape_configs"],
+            "properties": {
+              "scrape_configs": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["job_name"],
+                  "properties": {
+                    "job_name": { "type": "string", "minLength": 1 },
+                    "scrape_interval": { "type": "string", "minLength": 1 },
+                    "metrics_path": { "type": "string", "minLength": 1 },
+                    "static_configs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["targets"],
+                        "properties": {
+                          "targets": {
+                            "type": "array",
+                            "items": { "type": "string", "minLength": 1 }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "kind": "receiver",
+      "type": "redis",
+      "display_name": "Redis Receiver",
+      "description": "Collects Redis server and keyspace metrics.",
+      "supported_signals": ["metrics"],
+      "supervisor_managed": false,
+      "json_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["endpoint"],
+        "properties": {
+          "endpoint": { "type": "string", "minLength": 1 },
+          "username": { "type": "string" },
+          "password": { "type": "string" },
+          "collection_interval": { "type": "string", "minLength": 1 },
+          "tls": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "insecure": { "type": "boolean" },
+              "insecure_skip_verify": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "kind": "processor",
+      "type": "batch",
+      "display_name": "Batch Processor",
+      "description": "Batches telemetry items to improve compression and reduce export requests.",
+      "supported_signals": ["traces", "metrics", "logs"],
+      "supervisor_managed": false,
+      "json_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "send_batch_size": { "type": "integer", "minimum": 1 },
+          "send_batch_max_size": { "type": "integer", "minimum": 0 },
+          "timeout": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    {
+      "kind": "processor",
+      "type": "memory_limiter",
+      "display_name": "Memory Limiter Processor",
+      "description": "Prevents OOM crashes by enforcing Collector memory soft/hard limits.",
+      "supported_signals": ["traces", "metrics", "logs"],
+      "supervisor_managed": false,
+      "json_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["check_interval"],
+        "properties": {
+          "check_interval": { "type": "string", "minLength": 1 },
+          "limit_mib": { "type": "integer", "minimum": 1 },
+          "spike_limit_mib": { "type": "integer", "minimum": 0 },
+          "limit_percentage": { "type": "integer", "minimum": 1, "maximum": 100 },
+          "spike_limit_percentage": { "type": "integer", "minimum": 0, "maximum": 100 }
+        }
+      }
+    },
+    {
+      "kind": "processor",
+      "type": "resource",
+      "display_name": "Resource Processor",
+      "description": "Inserts, updates, or deletes resource attributes on telemetry batches.",
+      "supported_signals": ["traces", "metrics", "logs"],
+      "supervisor_managed": false,
+      "json_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["attributes"],
+        "properties": {
+          "attributes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["key", "action"],
+              "properties": {
+                "key": { "type": "string", "minLength": 1 },
+                "value": { "type": "string" },
+                "action": {
+                  "type": "string",
+                  "enum": ["insert", "update", "upsert", "delete", "hash", "extract"]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "kind": "exporter",
+      "type": "debug",
+      "display_name": "Debug Exporter",
+      "description": "Writes telemetry summaries or payloads to Collector stdout for diagnostics.",
+      "supported_signals": ["traces", "metrics", "logs"],
+      "supervisor_managed": false,
+      "json_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "verbosity": { "type": "string", "enum": ["basic", "normal", "detailed"] },
+          "sampling_initial": { "type": "integer", "minimum": 0 },
+          "sampling_thereafter": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
+    {
+      "kind": "exporter",
+      "type": "nop",
+      "display_name": "Nop Exporter",
+      "description": "Drops exported telemetry items; useful for synthetic benchmarks and dry-runs.",
+      "supported_signals": ["traces", "metrics", "logs"],
+      "supervisor_managed": false,
+      "json_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "kind": "exporter",
+      "type": "otlp_grpc",
+      "display_name": "OTLP gRPC Exporter",
+      "description": "Exports telemetry via OpenTelemetry Protocol over gRPC.",
+      "supported_signals": ["traces", "metrics", "logs"],
+      "supervisor_managed": false,
+      "json_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["endpoint"],
+        "properties": {
+          "endpoint": { "type": "string", "minLength": 1 },
+          "compression": { "type": "string", "enum": ["gzip", "zstd", "none"] },
+          "timeout": { "type": "string", "minLength": 1 },
+          "headers": {
+            "type": "object",
+            "additionalProperties": { "type": "string" }
+          },
+          "auth": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "authenticator": { "type": "string", "minLength": 1 }
+            }
+          },
+          "tls": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "insecure": { "type": "boolean" },
+              "insecure_skip_verify": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "kind": "exporter",
+      "type": "otlp_http",
+      "display_name": "OTLP HTTP Exporter",
+      "description": "Exports telemetry via OpenTelemetry Protocol over HTTP/protobuf.",
+      "supported_signals": ["traces", "metrics", "logs"],
+      "supervisor_managed": false,
+      "json_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["endpoint"],
+        "properties": {
+          "endpoint": { "type": "string", "minLength": 1 },
+          "compression": { "type": "string", "enum": ["gzip", "zstd", "none"] },
+          "timeout": { "type": "string", "minLength": 1 },
+          "headers": {
+            "type": "object",
+            "additionalProperties": { "type": "string" }
+          },
+          "auth": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "authenticator": { "type": "string", "minLength": 1 }
+            }
+          },
+          "tls": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "insecure": { "type": "boolean" },
+              "insecure_skip_verify": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "kind": "extension",
+      "type": "bearertokenauth",
+      "display_name": "Bearer Token Auth Extension",
+      "description": "Attaches or validates static bearer tokens sourced via ${env:VAR}.",
+      "supported_signals": [],
+      "supervisor_managed": false,
+      "json_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "scheme": { "type": "string", "minLength": 1 },
+          "token": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    {
+      "kind": "extension",
+      "type": "health_check",
+      "display_name": "Health Check Extension",
+      "description": "Exposes an HTTP health status endpoint for readiness and liveness probes.",
+      "supported_signals": [],
+      "supervisor_managed": false,
+      "json_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "endpoint": { "type": "string", "minLength": 1 },
+          "path": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    {
+      "kind": "extension",
+      "type": "opamp",
+      "display_name": "OpAMP Extension",
+      "description": "Managed exclusively by the local OpAMP Supervisor; not directly editable in Composer.",
+      "supported_signals": [],
+      "supervisor_managed": true,
+      "json_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    }
+  ]
+}

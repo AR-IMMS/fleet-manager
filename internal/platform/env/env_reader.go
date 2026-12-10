@@ -46,10 +46,15 @@ func (r Reader) Setting(key, fallback string) (string, error) {
 	return value, nil
 }
 
-// optional returns an empty string for absent or explicitly empty settings.
+// Optional returns an empty string for absent or explicitly empty settings.
 func (r Reader) Optional(key string) string {
 	value, _ := r.lookup(key)
 	return strings.TrimSpace(value)
+}
+
+// Lookup exposes the raw underlying lookup without trimming or defaulting.
+func (r Reader) Lookup(key string) (string, bool) {
+	return r.lookup(key)
 }
 
 // duration parses Go duration syntax without exposing the supplied value.

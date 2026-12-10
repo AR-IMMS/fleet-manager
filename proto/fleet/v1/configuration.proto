@@ -1,0 +1,181 @@
+syntax = "proto3";
+
+package arimms.fleet.config.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/AR-IMMS/fleet-manager/internal/gen/fleet/config/v1;fleetconfigv1";
+
+// Internal unary Configuration API for Core Backend over mTLS.
+// Mutating RPCs require gRPC metadata x-arimms-actor-id (fail-closed PermissionDenied).
+// Revisions are immutable and content-addressed by SHA-256 of LF-normalized OTel YAML.
+service ConfigurationService {
+  // Validates raw OTel YAML through Secret Guard + native otelcol validate and
+  // persists an immutable revision (idempotent by sha256).
+  rpc CreateRevision(CreateRevisionRequest) returns (CreateRevisionResponse);
+
+  // Returns an immutable revision by ID.
+  rpc GetRevision(GetRevisionRequest) returns (GetRevisionResponse);
+
+  // Lists revision summaries in descending creation order with cursor pagination.
+  rpc ListRevisions(ListRevisionsRequest) returns (ListRevisionsResponse);
+
+  // Dry-runs Secret Guard + native otelcol validate without persisting a revision.
+  rpc ValidateConfig(ValidateConfigRequest) returns (ValidateConfigResponse);
+
+  // Lists curated ar-imms-otelcol components and their parameter schemas.
+  rpc ListCatalogComponents(ListCatalogComponentsRequest) returns (ListCatalogComponentsResponse);
+
+  // Lists Copy-on-Create starter integration templates with cursor pagination.
+  rpc ListTemplates(ListTemplatesRequest) returns (ListTemplatesResponse);
+
+  // Instantiates an independent Copy-on-Create Composer draft and YAML preview.
+  rpc InstantiateTemplate(InstantiateTemplateRequest) returns (InstantiateTemplateResponse);
+
+  // Compiles Composer JSON (1-way) into deterministic OTel YAML and optionally persists a revision.
+  rpc ComposeRevision(ComposeRevisionRequest) returns (ComposeRevisionResponse);
+}
+
+enum RevisionSource {
+  REVISION_SOURCE_UNSPECIFIED = 0;
+  REVISION_SOURCE_RAW_YAML = 1;
+  REVISION_SOURCE_COMPOSER = 2;
+}
+
+enum RevisionStatus {
+  REVISION_STATUS_UNSPECIFIED = 0;
+  REVISION_STATUS_VALIDATED = 1;
+}
+
+message ComponentRef {
+  // Allowed values: "receiver", "processor", "exporter", "connector", "extension".
+  string kind = 1;
+  // Factory type before '/', e.g. "otlp", "host_metrics", "docker_stats".
+  string type = 2;
+}
+
+message Revision {
+  string revision_id = 1;
+  string sha256 = 2;
+  string raw_yaml = 3;
+  repeated ComponentRef required_components = 4;
+  RevisionSource source = 5;
+  RevisionStatus status = 6;
+  string description = 7;
+  string created_by = 8;
+  google.protobuf.Timestamp created_at = 9;
+}
+
+message RevisionSummary {
+  string revision_id = 1;
+  string sha256 = 2;
+  repeated ComponentRef required_components = 3;
+  RevisionSource source = 4;
+  RevisionStatus status = 5;
+  string description = 6;
+  string created_by = 7;
+  google.protobuf.Timestamp created_at = 8;
+}
+
+message CreateRevisionRequest {
+  string raw_yaml = 1;
+  string description = 2;
+}
+
+message CreateRevisionResponse {
+  Revision revision = 1;
+  bool deduplicated = 2;
+}
+
+message GetRevisionRequest {
+  string revision_id = 1;
+}
+
+message GetRevisionResponse {
+  Revision revision = 1;
+}
+
+message ListRevisionsRequest {
+  string cursor = 1;
+  uint32 limit = 2;
+  RevisionSource source = 3;
+}
+
+message ListRevisionsResponse {
+  repeated RevisionSummary items = 1;
+  string next_cursor = 2;
+}
+
+message ValidateConfigRequest {
+  string raw_yaml = 1;
+}
+
+message ValidateConfigResponse {
+  bool valid = 1;
+  repeated ComponentRef required_components = 2;
+  repeated string diagnostics = 3;
+}
+
+message ListCatalogComponentsRequest {
+  string kind = 1;
+}
+
+message CatalogComponent {
+  string kind = 1;
+  string type = 2;
+  string display_name = 3;
+  string description = 4;
+  repeated string supported_signals = 5;
+  string json_schema = 6;
+  bool supervisor_managed = 7;
+}
+
+message ListCatalogComponentsResponse {
+  string catalog_version = 1;
+  repeated CatalogComponent items = 2;
+}
+
+message ListTemplatesRequest {
+  string cursor = 1;
+  uint32 limit = 2;
+}
+
+message IntegrationTemplateSummary {
+  string template_id = 1;
+  string name = 2;
+  string description = 3;
+  string params_schema_json = 4;
+  repeated ComponentRef required_components = 5;
+}
+
+message ListTemplatesResponse {
+  repeated IntegrationTemplateSummary items = 1;
+  string next_cursor = 2;
+}
+
+message InstantiateTemplateRequest {
+  string template_id = 1;
+  string params_json = 2;
+  bool inherit_live = 3;
+}
+
+message InstantiateTemplateResponse {
+  string draft_json = 1;
+  string raw_yaml_preview = 2;
+  repeated ComponentRef required_components = 3;
+}
+
+message ComposeRevisionRequest {
+  string composer_json = 1;
+  bool dry_run = 2;
+  string description = 3;
+}
+
+message ComposeRevisionResponse {
+  bool valid = 1;
+  string raw_yaml = 2;
+  repeated ComponentRef required_components = 3;
+  repeated string diagnostics = 4;
+  Revision revision = 5;
+  bool deduplicated = 6;
+}

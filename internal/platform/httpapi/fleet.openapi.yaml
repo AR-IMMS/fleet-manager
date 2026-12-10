@@ -1,66 +1,20 @@
 openapi: 3.1.0
 info:
-  title: Fleet Management API
-  version: 0.1.0-provisional
+  title: Fleet Management HTTP API
+  version: 0.1.0
   description: |
-    Describes the Fleet HTTP routes present in this build. Enrollment wire
-    details remain provisional and are not an approved cross-repository
-    contract. This document does not describe Core-owned public APIs.
+    Describes the Fleet Manager HTTP routes retained in this build (health/readiness,
+    Agent bootstrap enrollment exchange/recovery, and OTLP ingress introspection).
+    Core administration and lifecycle operations use the private mTLS FleetService
+    gRPC server and private Restate v2 FleetIdentityLifecycle service.
 servers:
   - url: /
     description: Current Fleet HTTP origin
 tags:
   - name: Health
-  - name: Enrollment (provisional)
-  - name: Core administration (provisional)
+  - name: Enrollment (Agent HTTP)
+  - name: OTLP Ingress Introspection
 paths:
-  /internal/v1/installations:
-    get:
-      tags: [Core administration (provisional)]
-      summary: List canonical installations
-      description: Returns secret-free installation records for the verified Core service.
-      operationId: listInstallations
-      security: [{ CoreClientCertificate: [] }]
-      parameters:
-        - name: cursor
-          in: query
-          schema:
-            type: string
-        - name: node_id
-          in: query
-          schema:
-            type: string
-        - name: status
-          in: query
-          schema:
-            type: string
-            enum: [ACTIVE, REVOKED]
-        - name: limit
-          in: query
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 50
-            default: 20
-      responses:
-        '200':
-          description: Canonical installation page
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [items, next_cursor]
-                properties:
-                  items:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/Installation'
-                  next_cursor:
-                    type: [string, 'null']
-        '400': { $ref: '#/components/responses/Problem' }
-        '401': { $ref: '#/components/responses/Problem' }
-        '409': { $ref: '#/components/responses/Problem' }
-        '503': { $ref: '#/components/responses/Problem' }
   /health/live:
     get:
       tags: [Health]
@@ -86,187 +40,11 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/HealthStatus' }
-  /internal/v1/enrollment/invitations:
-    post:
-      tags: [Core administration (provisional)]
-      summary: Create or replay an enrollment invitation
-      description: Requires a verified Core client certificate with the configured common name. The raw invitation token is returned only in the response.
-      security: [{ CoreClientCertificate: [] }]
-      parameters:
-        - { $ref: '#/components/parameters/OperationID' }
-        - { $ref: '#/components/parameters/IdempotencyKey' }
-        - { $ref: '#/components/parameters/ActorID' }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/CreateInvitationRequest' }
-            example: { schema_version: 1, operation_id: '7ee1d0a0-1ab2-4a30-82ca-84c9c8f1fb62', node_id: 'a3cb4e2c-15c1-4c3d-8cc9-110a47ac7001', requested_ttl_seconds: 600 }
-      responses:
-        '201':
-          description: Invitation created
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Invitation' }
-        '200': { description: Canonical invitation replayed }
-        '400': { $ref: '#/components/responses/Problem' }
-        '401': { $ref: '#/components/responses/Problem' }
-        '409': { $ref: '#/components/responses/Problem' }
-  /internal/v1/enrollment/invitations/{invitation_id}/cancel:
-    post:
-      tags: [Core administration (provisional)]
-      summary: Cancel a pending invitation
-      security: [{ CoreClientCertificate: [] }]
-      parameters:
-        - { $ref: '#/components/parameters/InvitationID' }
-        - { $ref: '#/components/parameters/OperationID' }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { type: object, required: [schema_version, operation_id], properties: { schema_version: { const: 1 }, operation_id: { type: string } } }
-      responses:
-        '204': { description: Invitation cancelled }
-        '400': { $ref: '#/components/responses/Problem' }
-        '401': { $ref: '#/components/responses/Problem' }
-        '404': { $ref: '#/components/responses/Problem' }
-        '409': { $ref: '#/components/responses/Problem' }
-  /internal/v1/nodes/{node_id}/unlink:
-    post:
-      tags: [Core administration (provisional)]
-      summary: Atomically unlink an exact enrollment generation
-      description: |
-        Requires the verified Core client certificate and an acquired enrollment
-        gate. The operation_id must match X-ARIMMS-Operation-Id. The binding ID
-        is the OpAMP credential ID from the immutable gate acquisition snapshot.
-        Success revokes both credentials, releases the technical binding and
-        invalidates pending invitations. The gate remains closed until explicitly
-        completed. Identical historical retries return success without mutations.
-      security: [{ CoreClientCertificate: [] }]
-      parameters:
-        - { name: node_id, in: path, required: true, schema: { type: string, minLength: 1, maxLength: 128 } }
-        - { $ref: '#/components/parameters/OperationID' }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              required: [schema_version, operation_id, agent_id, expected_binding_id, gate_version]
-              properties:
-                schema_version: { type: integer, const: 1 }
-                operation_id: { type: string, minLength: 1, maxLength: 128 }
-                agent_id: { type: string, minLength: 1, maxLength: 128 }
-                expected_binding_id: { type: string, minLength: 1, maxLength: 128 }
-                gate_version: { type: integer, format: int64, minimum: 1 }
-      responses:
-        '204': { description: Technical unlink committed or canonical replay; Core business finalization is separate }
-        '400': { $ref: '#/components/responses/Problem' }
-        '401': { $ref: '#/components/responses/Problem' }
-        '404': { $ref: '#/components/responses/Problem' }
-        '409': { $ref: '#/components/responses/Problem' }
-        '503': { $ref: '#/components/responses/Problem' }
-  /internal/v1/enrollment/nodes/{node_id}/gate:
-    post:
-      tags: [Core administration (provisional)]
-      summary: Change a Node enrollment gate
-      security: [{ CoreClientCertificate: [] }]
-      parameters:
-        - { name: node_id, in: path, required: true, schema: { type: string } }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { type: object, required: [operation_id, status], properties: { operation_id: { type: string }, status: { type: string, enum: [OPEN, CLOSED] } } }
-            example: { operation_id: '7ee1d0a0-1ab2-4a30-82ca-84c9c8f1fb62', status: OPEN }
-      responses:
-        '200':
-          description: Gate state changed
-          content:
-            application/json:
-              schema: { type: object, required: [node_id, status, operation_id, version, bound_agent_ids], properties: { node_id: { type: string }, status: { type: string }, operation_id: { type: string }, version: { type: integer }, bound_agent_ids: { type: array, items: { type: string } } } }
-        '400': { $ref: '#/components/responses/Problem' }
-        '401': { $ref: '#/components/responses/Problem' }
-        '409': { $ref: '#/components/responses/Problem' }
-  /internal/v1/nodes/{node_id}/enrollment-gate/close:
-    post:
-      tags: [Core administration (provisional)]
-      summary: Close a Node enrollment gate and return compensation details
-      security: [{ CoreClientCertificate: [] }]
-      parameters:
-        - { name: node_id, in: path, required: true, schema: { type: string } }
-        - { $ref: '#/components/parameters/OperationID' }
-      responses:
-        '200':
-          description: Gate closed
-          content:
-            application/json:
-              schema: { type: object, required: [node_id, operation_id, version, previous_state], properties: { node_id: { type: string }, operation_id: { type: string }, version: { type: integer }, previous_state: { type: string }, active_binding: { oneOf: [{ $ref: '#/components/schemas/ActiveBinding' }, { type: 'null' }] } } }
-        '400': { $ref: '#/components/responses/Problem' }
-        '401': { $ref: '#/components/responses/Problem' }
-        '404': { $ref: '#/components/responses/Problem' }
-  /internal/v1/nodes/{node_id}/enrollment-gate:
-    put:
-      tags: [Core administration (provisional)]
-      summary: Complete a versioned enrollment gate transition
-      security: [{ CoreClientCertificate: [] }]
-      parameters:
-        - { name: node_id, in: path, required: true, schema: { type: string } }
-        - { $ref: '#/components/parameters/OperationID' }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { type: object, required: [schema_version, operation_id, version, state], properties: { schema_version: { const: 1 }, operation_id: { type: string }, version: { type: integer, minimum: 1 }, state: { type: string, enum: [OPEN, CLOSED] } } }
-      responses:
-        '204': { description: Gate transition completed }
-        '400': { $ref: '#/components/responses/Problem' }
-        '401': { $ref: '#/components/responses/Problem' }
-        '404': { $ref: '#/components/responses/Problem' }
-        '409': { $ref: '#/components/responses/Problem' }
-  /internal/v1/enrollment/operations/{operation_id}:
-    get:
-      tags: [Core administration (provisional)]
-      summary: Read secret-free enrollment operation status
-      security: [{ CoreClientCertificate: [] }]
-      parameters:
-        - { name: operation_id, in: path, required: true, schema: { type: string } }
-      responses:
-        '200':
-          description: Operation status; credential secrets are not returned
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/EnrollmentStatus' }
-        '401': { $ref: '#/components/responses/Problem' }
-        '404': { $ref: '#/components/responses/Problem' }
-  /internal/v1/installations/{agent_id}:
-    get:
-      tags: [Core administration (provisional)]
-      summary: Read a secret-free installation record by Agent ID
-      security: [{ CoreClientCertificate: [] }]
-      parameters:
-        - { name: agent_id, in: path, required: true, schema: { type: string } }
-      responses:
-        '200': { description: Installation record, content: { application/json: { schema: { $ref: '#/components/schemas/Installation' } } } }
-        '401': { $ref: '#/components/responses/Problem' }
-        '404': { $ref: '#/components/responses/Problem' }
-  /internal/v1/nodes/{node_id}/active-installation:
-    get:
-      tags: [Core administration (provisional)]
-      summary: Read a Node's active installation
-      security: [{ CoreClientCertificate: [] }]
-      parameters:
-        - { name: node_id, in: path, required: true, schema: { type: string } }
-      responses:
-        '200': { description: Active installation, content: { application/json: { schema: { $ref: '#/components/schemas/Installation' } } } }
-        '401': { $ref: '#/components/responses/Problem' }
-        '404': { $ref: '#/components/responses/Problem' }
   /v1/enrollment/exchanges:
     post:
-      tags: [Enrollment (provisional)]
-      summary: Exchange an invitation for an OpAMP credential
-      description: Possession of the invitation token and recovery proof authenticates this request. The returned credential is secret, scoped to OpAMP connection only, and returned with Cache-Control no-store. It is not a Core API or OTLP credential.
+      tags: [Enrollment (Agent HTTP)]
+      summary: Exchange an invitation for OpAMP and OTLP credentials
+      description: Possession of the invitation token and recovery proof authenticates this request. Returned credentials are scoped and returned with Cache-Control no-store.
       security: []
       requestBody:
         required: true
@@ -276,7 +54,7 @@ paths:
             example: { enrollment_attempt_id: 'fc555a2f-b6d1-4b0e-9d14-76c5cfdc385e', agent_id: 'bfbfe8c8-2bf5-4b77-86b0-29071c9ca1e5', invitation_token: 'EXAMPLE_ONLY_NOT_A_SECRET', recovery_proof: 'EXAMPLE_ONLY_NOT_A_SECRET' }
       responses:
         '201':
-          description: Credential issued
+          description: Credentials issued
           content:
             application/json:
               schema: { $ref: '#/components/schemas/EnrollmentCredential' }
@@ -286,9 +64,9 @@ paths:
         '410': { $ref: '#/components/responses/Problem' }
   /v1/enrollment/recoveries:
     post:
-      tags: [Enrollment (provisional)]
+      tags: [Enrollment (Agent HTTP)]
       summary: Recover the prior result for a proven enrollment attempt
-      description: Possession of the enrollment attempt, Agent ID, and recovery proof is required. The credential response is secret and returned with Cache-Control no-store.
+      description: Possession of the enrollment attempt, Agent ID, and recovery proof is required. Returned credentials are sent with Cache-Control no-store.
       security: []
       requestBody:
         required: true
@@ -298,39 +76,41 @@ paths:
             example: { enrollment_attempt_id: 'fc555a2f-b6d1-4b0e-9d14-76c5cfdc385e', agent_id: 'bfbfe8c8-2bf5-4b77-86b0-29071c9ca1e5', recovery_proof: 'EXAMPLE_ONLY_NOT_A_SECRET' }
       responses:
         '200':
-          description: Original enrollment credential recovered
+          description: Original enrollment credentials recovered
           content:
             application/json:
               schema: { $ref: '#/components/schemas/EnrollmentCredential' }
         '401': { $ref: '#/components/responses/Problem' }
         '410': { $ref: '#/components/responses/Problem' }
+  /internal/v1/otlp/credentials/introspect:
+    post:
+      tags: [OTLP Ingress Introspection]
+      summary: Introspect an OTLP write credential
+      description: Requires a verified OTLP Gateway ingress client certificate distinct from the Core certificate CN. Positive results are not cached.
+      security: [{ OTLPIngressClientCertificate: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string, minLength: 32, maxLength: 256, writeOnly: true }
+      responses:
+        '200':
+          description: Credential introspection result
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OTLPIntrospectionResponse' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
 components:
   securitySchemes:
-    CoreClientCertificate:
+    OTLPIngressClientCertificate:
       type: mutualTLS
-      description: TLS client certificate verified against the dedicated Core client CA; Fleet additionally checks the exact configured certificate common name.
-  parameters:
-    OperationID:
-      name: X-ARIMMS-Operation-Id
-      in: header
-      required: true
-      schema: { type: string, minLength: 1, maxLength: 128 }
-    IdempotencyKey:
-      name: Idempotency-Key
-      in: header
-      required: true
-      schema: { type: string, minLength: 16, maxLength: 128 }
-    ActorID:
-      name: X-ARIMMS-Actor-Id
-      in: header
-      required: true
-      description: Audit attribution only; the verified Core certificate is the service identity.
-      schema: { type: string, minLength: 1, maxLength: 128 }
-    InvitationID:
-      name: invitation_id
-      in: path
-      required: true
-      schema: { type: string }
+      description: Dedicated TLS client certificate verified for the OTLP Gateway ingress common name.
   responses:
     Problem:
       description: Fleet Problem response
@@ -343,25 +123,6 @@ components:
       required: [status]
       properties:
         status: { type: string, enum: [alive, ready, not_ready] }
-    CreateInvitationRequest:
-      type: object
-      required: [schema_version, operation_id, node_id]
-      properties:
-        schema_version: { const: 1 }
-        operation_id: { type: string }
-        node_id: { type: string }
-        requested_ttl_seconds: { type: integer, minimum: 60, maximum: 86400 }
-    Invitation:
-      type: object
-      required: [schema_version, operation_id, invitation_id, invitation_token, node_id, status, expires_at]
-      properties:
-        schema_version: { const: 1 }
-        operation_id: { type: string }
-        invitation_id: { type: string }
-        invitation_token: { type: string }
-        node_id: { type: string }
-        status: { type: string }
-        expires_at: { type: string, format: date-time }
     ExchangeRequest:
       type: object
       required: [enrollment_attempt_id, agent_id, invitation_token, recovery_proof]
@@ -377,42 +138,36 @@ components:
         enrollment_attempt_id: { type: string }
         agent_id: { type: string }
         recovery_proof: { type: string, writeOnly: true }
+    OTLPCredential:
+      type: object
+      required: [credential_id, credential, credential_scope, credential_expires_at]
+      properties:
+        credential_id: { type: string }
+        credential: { type: string }
+        credential_scope: { const: otlp.write }
+        credential_expires_at: { type: [string, 'null'], format: date-time }
+    OTLPIntrospectionResponse:
+      type: object
+      required: [schema_version, active]
+      properties:
+        schema_version: { const: 1 }
+        active: { type: boolean }
+        agent_id: { type: string, format: uuid }
+        credential_id: { type: string }
+        scope: { const: otlp.write }
+        expires_at: { type: [string, 'null'], format: date-time }
     EnrollmentCredential:
       type: object
       required: [agent_id, node_id, credential_id, credential, credential_scope, opamp_endpoint]
       properties:
-        agent_id: { type: string }
+        agent_id: { type: string, format: uuid }
         node_id: { type: string }
         credential_id: { type: string }
         credential: { type: string }
         credential_scope: { const: opamp.connect }
         opamp_endpoint: { type: string, format: uri }
         credential_expires_at: { type: [string, 'null'], format: date-time }
-    EnrollmentStatus:
-      type: object
-      required: [schema_version, operation_id, invitation_id, node_id, status]
-      properties:
-        schema_version: { const: 1 }
-        operation_id: { type: string }
-        invitation_id: { type: string }
-        node_id: { type: string }
-        status: { type: string }
-        agent_id: { type: string }
-        credential_id: { type: string }
-    Installation:
-      type: object
-      required: [installation_id, node_id, status, credential_id]
-      properties:
-        credential_id: { type: string, description: Non-secret OpAMP credential generation of the selected record }
-        installation_id: { type: string }
-        node_id: { type: string }
-        status: { type: string }
-    ActiveBinding:
-      type: object
-      required: [installation_id, binding_id]
-      properties:
-        installation_id: { type: string }
-        binding_id: { type: string }
+        otlp_credential: { $ref: '#/components/schemas/OTLPCredential' }
     Problem:
       type: object
       required: [type, title, status, detail, instance, code, request_id]

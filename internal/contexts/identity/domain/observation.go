@@ -1,0 +1,66 @@
+package domain
+
+import "time"
+
+// Description contains only selected, bounded, reported resource attributes.
+// These values are evidence, never proof of Agent identity or Node placement.
+type Description struct {
+	ServiceName    string
+	ServiceVersion string
+	Hostname       string
+	OS             string
+	Architecture   string
+	Env            string            `bson:"-"`
+	HostTags       map[string]string `bson:"-"`
+}
+
+// LiveAgentDescriptor captures bounded live session attributes and config hashes for downstream evaluation.
+type LiveAgentDescriptor struct {
+	AgentID                AgentID
+	EnrollmentID           string
+	OS                     string
+	Env                    string
+	HostTags               map[string]string
+	ComponentsComplete     bool
+	EffectiveConfigHashHex string
+	ReportedConfigHashHex  string
+}
+
+// ComponentHealthEntry is a normalized bounded entry from OpAMP Health.ComponentHealthMap.
+type ComponentHealthEntry struct {
+	ComponentID        string
+	Kind               string
+	Pipeline           string
+	Status             string
+	Healthy            bool
+	LastError          string
+	StatusTimeUnixNano uint64
+}
+
+// ComponentHealthSummary preserves normalized live OpAMP ComponentHealth details in memory.
+type ComponentHealthSummary struct {
+	Healthy            bool
+	StartTimeUnixNano  uint64
+	Status             string
+	LastError          string
+	StatusTimeUnixNano uint64
+	Components         []ComponentHealthEntry
+}
+
+// Observation contains connection-scoped reported facts and per-field receipt
+// times. Consumers must evaluate freshness and enrollment independently.
+type Observation struct {
+	Description            Description
+	DescriptionAt          time.Time
+	Components             ComponentInventory
+	Health                 string
+	HealthAt               time.Time
+	HealthDetail           ComponentHealthSummary `bson:"-"`
+	RemoteConfigStatus     string
+	RemoteConfigStatusAt   time.Time
+	EffectiveConfigSeenAt  time.Time
+	AdvertisedCapabilities uint64
+	CapabilitiesAt         time.Time
+	Sequence               uint64
+	ReceivedAt             time.Time
+}

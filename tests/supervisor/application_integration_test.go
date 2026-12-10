@@ -34,11 +34,8 @@ func TestApplicationRunStartsAuthenticatedOpAMPAndShutsDown(t *testing.T) {
 
 	client, database := createApplicationTestDatabase(t, ctx, mongoURI)
 	databaseName := database.Name()
-	if err := identitymongo.Migrate(ctx, database); err != nil {
-		t.Fatal("migrate test identity database", err)
-	}
-	if err := identitymongo.EnsureIndexes(ctx, database); err != nil {
-		t.Fatal("reconcile test identity indexes", err)
+	if err := identitymongo.InitializeSchema(ctx, database); err != nil {
+		t.Fatal("initialize test identity database", err)
 	}
 	store, err := identitymongo.NewMongoEnrollmentStore(database, []byte("0123456789abcdef0123456789abcdef"))
 	if err != nil {
@@ -50,7 +47,7 @@ func TestApplicationRunStartsAuthenticatedOpAMPAndShutsDown(t *testing.T) {
 	lifetimes := identityusecase.EnrollmentLifetimes{
 		DefaultInviteTTL: 10 * time.Minute, MaximumInviteTTL: time.Hour, RecoveryTTL: 24 * time.Hour,
 	}
-	agentID := "supervisor-enrolled-agent-" + uuid.NewString()
+	agentID := uuid.NewString()
 	invitation, err := (identityusecase.CreateInvitationUseCase{Store: store, Lifetimes: lifetimes}).Execute(ctx, identityusecase.CreateInvitationCommand{
 		OperationID:     "supervisor-enrollment-" + uuid.NewString(),
 		CorePrincipalID: "fleet-application-integration",
@@ -111,7 +108,7 @@ func TestApplicationRunStartsAuthenticatedOpAMPAndShutsDown(t *testing.T) {
 	endpoint := (&url.URL{Scheme: "ws", Host: opampAddress, Path: cfg.OpAMPPath}).String()
 	supervisor := h.startWithCredential(t, endpoint, filepath.Join(h.root, "application-state"), issued.Credential)
 	_ = supervisor
-	uid := waitForMongoBinding(t, ctx, database.Collection("identity_installations"), agentID, issued.CredentialID)
+	uid := waitForMongoBinding(t, ctx, database.Collection("identity_credentials"), agentID, issued.CredentialID)
 	decodedUID, err := hex.DecodeString(uid)
 	if err != nil || len(decodedUID) != 16 {
 		t.Fatalf("stored Supervisor UID is not a 16-byte UID: %q", uid)
@@ -174,7 +171,7 @@ func TestApplicationRunFailsBeforeListenersOnIdentityIndexConflict(t *testing.T)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	client, database := createApplicationTestDatabase(t, ctx, mongoURI)
-	_, err := database.Collection("identity_installations").Indexes().CreateOne(ctx, driver.IndexModel{
+	_, err := database.Collection("identity_credentials").Indexes().CreateOne(ctx, driver.IndexModel{
 		Keys:    bson.D{{Key: "credential_hash", Value: 1}},
 		Options: options.Index().SetName("credential_hash_1"),
 	})
@@ -304,7 +301,7 @@ func waitForMongoBinding(t *testing.T, ctx context.Context, collection *driver.C
 	defer timer.Stop()
 	for {
 		var record bson.M
-		err := collection.FindOne(ctx, bson.M{"agent_id": agentID, "credential_id": credentialID}).Decode(&record)
+		err := collection.FindOne(ctx, bson.M{"_id": credentialID, "agent_id": agentID}).Decode(&record)
 		if err == nil {
 			if uid, ok := record["instance_uid"].(string); ok && uid != "" {
 				return uid

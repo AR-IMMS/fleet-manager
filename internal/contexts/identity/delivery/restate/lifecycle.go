@@ -37,7 +37,7 @@ func (h *IdentityLifecycleHandler) Definition() sdk.ServiceDefinition {
 // CloseEnrollmentGate journals the original acquisition snapshot. A lost
 // acknowledgement can repeat the database call using the same operation ID.
 func (h *IdentityLifecycleHandler) CloseEnrollmentGate(ctx sdk.Context, r CloseGateRequest) (CloseGateResponse, error) {
-	if !validIdentity(r.SchemaVersion, r.NodeID, r.OperationID) {
+	if !validCloseGate(r.SchemaVersion, r.NodeID, r.OperationID) {
 		return CloseGateResponse{}, invalidRequest()
 	}
 	return sdk.Run(ctx, func(runCtx sdk.RunContext) (CloseGateResponse, error) { return h.close(runCtx, r) })
@@ -45,7 +45,7 @@ func (h *IdentityLifecycleHandler) CloseEnrollmentGate(ctx sdk.Context, r CloseG
 
 // UnlinkInstallation journals technical unlink only; Core owns finalization.
 func (h *IdentityLifecycleHandler) UnlinkInstallation(ctx sdk.Context, r UnlinkRequest) (Completion, error) {
-	if !validIdentity(r.SchemaVersion, r.NodeID, r.OperationID, r.AgentID, r.ExpectedBindingID) || r.GateVersion <= 0 {
+	if !validUnlink(r) {
 		return Completion{}, invalidRequest()
 	}
 	return sdk.Run(ctx, func(runCtx sdk.RunContext) (Completion, error) { return h.executeUnlink(runCtx, r) })
@@ -53,7 +53,7 @@ func (h *IdentityLifecycleHandler) UnlinkInstallation(ctx sdk.Context, r UnlinkR
 
 // CompleteEnrollmentGate releases the exact fence at the caller's request.
 func (h *IdentityLifecycleHandler) CompleteEnrollmentGate(ctx sdk.Context, r CompleteGateRequest) (Completion, error) {
-	if !validIdentity(r.SchemaVersion, r.NodeID, r.OperationID) || r.Version <= 0 || (r.State != "OPEN" && r.State != "CLOSED") {
+	if !validCloseGate(r.SchemaVersion, r.NodeID, r.OperationID) || !validGateVersion(r.Version) || (r.State != "OPEN" && r.State != "CLOSED") {
 		return Completion{}, invalidRequest()
 	}
 	return sdk.Run(ctx, func(runCtx sdk.RunContext) (Completion, error) { return h.complete(runCtx, r) })
@@ -70,6 +70,9 @@ func (h *IdentityLifecycleHandler) close(ctx context.Context, r CloseGateRequest
 	}
 	out := CloseGateResponse{NodeID: t.NodeID, OperationID: t.OperationID, Version: t.Version, PreviousState: string(t.PreviousState)}
 	if t.ActiveBindingID != "" {
+		if _, err := domain.ParseAgentID(t.ActiveInstallationID); err != nil || !domain.IsValidUUIDv4(t.ActiveBindingID) {
+			return CloseGateResponse{}, mapError(domain.ErrEnrollmentConflict)
+		}
 		out.ActiveBinding = &ActiveBinding{InstallationID: t.ActiveInstallationID, BindingID: t.ActiveBindingID}
 	}
 	return out, nil

@@ -1,0 +1,402 @@
+// Package session owns process-local authenticated management connection leases.
+package session
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"maps"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port"
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
+)
+
+var (
+	// ErrAgentOffline indicates no live authenticated OpAMP lease for push delivery.
+	ErrAgentOffline = errors.New("agent does not have a live OpAMP session")
+	// ErrRemotePushFailed indicates the live OpAMP socket rejected the RemoteConfig send.
+	ErrRemotePushFailed = errors.New("failed to push RemoteConfig over OpAMP session")
+)
+
+// RemoteConfigSendFunc delivers an AgentRemoteConfig frame over an active connection.
+type RemoteConfigSendFunc func(ctx context.Context, cfgHash []byte, rawYAML []byte) error
+
+// CustomMessageSendFunc delivers a CustomMessage frame over an active connection.
+type CustomMessageSendFunc func(ctx context.Context, capability, msgType string, data []byte) error
+
+// CommandSendFunc delivers a typed ServerToAgentCommand frame over an active connection.
+type CommandSendFunc func(ctx context.Context) error
+
+const maxTracked = 1024
+
+// Connectivity describes observed management connectivity, not host health.
+type Connectivity string
+
+const (
+	Unknown Connectivity = "UNKNOWN"
+	Online  Connectivity = "ONLINE"
+	Offline Connectivity = "OFFLINE"
+)
+
+// Snapshot is process-local evidence for the exact enrollment generation.
+type Snapshot struct {
+	AgentID        domain.AgentID
+	EnrollmentID   string
+	Status         Connectivity
+	ConnectedAt    time.Time
+	LastSeenAt     time.Time
+	DisconnectedAt time.Time
+}
+
+// Lease is an opaque, process-local connection identity. It cannot be reused.
+type Lease struct {
+	principal               domain.Principal
+	serial                  uint64
+	generation              uint64
+	disconnect              func()
+	sendRemoteConfig        RemoteConfigSendFunc
+	sendCustomMessage       CustomMessageSendFunc
+	sendCommand             CommandSendFunc
+	customCapabilities      map[string]struct{}
+	connectedNotified       bool
+	componentsReadyNotified bool
+	effectiveConfigHashHex  string
+	reportedConfigHashHex   string
+	snapshot                Snapshot
+	observation             Observation
+	openedAt                time.Time
+}
+
+// Registry admits pending connections and selects one authenticated owner per Agent.
+// Socket callbacks execute outside its lock; callers still authorize every message.
+type Registry struct {
+	mu sync.Mutex
+	// Agent state operations use a fixed set of locks, so unrelated Agents do
+	// not wait on Mongo I/O and registry lifetime does not grow a lock per Agent.
+	agentLocks        [64]sync.Mutex
+	serial            uint64
+	store             port.ObservationStore
+	remoteObserver    port.RemoteConfigObserver
+	connectedObserver port.AgentConnectedObserver
+	healthObserver    port.HealthObserver
+	pending           map[*Lease]struct{}
+	latest            map[domain.AgentID]*Lease
+	customWaiters     map[customWaiterKey]chan port.CustomMessageResponse
+
+	persistenceMu      sync.Mutex
+	persistenceQueue   chan observationKey
+	persistencePending map[observationKey]*pendingObservation
+	persistenceCancel  context.CancelFunc
+	persistenceDone    chan struct{}
+	persistenceLogger  *slog.Logger
+	persistenceStarted bool
+	persistenceStopped bool
+}
+
+// NewRegistry starts with no connectivity evidence, including after restart.
+func NewRegistry() *Registry {
+	return &Registry{
+		pending:       make(map[*Lease]struct{}),
+		latest:        make(map[domain.AgentID]*Lease),
+		customWaiters: make(map[customWaiterKey]chan port.CustomMessageResponse),
+	}
+}
+
+// Open registers a socket after handshake authentication, before UID authorization.
+// A pending socket is not ONLINE. The disconnect function must be idempotent.
+func (r *Registry) Open(p domain.Principal, disconnect func()) *Lease {
+	if !p.Valid() || disconnect == nil {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.pending) >= maxTracked {
+		return nil
+	}
+	r.serial++
+	l := &Lease{principal: p, serial: r.serial, openedAt: time.Now().UTC(), disconnect: disconnect, snapshot: Snapshot{AgentID: p.AgentID(), EnrollmentID: p.EnrollmentID(), Status: Unknown}}
+	r.pending[l] = struct{}{}
+	return l
+}
+
+func (r *Registry) agentLock(id domain.AgentID) *sync.Mutex {
+	// FNV-1a selects a stable shard without allocating a per-Agent lock entry.
+	hash := uint32(2166136261)
+	for _, value := range id.String() {
+		hash = (hash ^ uint32(value)) * 16777619
+	}
+	return &r.agentLocks[hash%uint32(len(r.agentLocks))]
+}
+
+// Accept records an already-authorized message, rejecting superseded leases.
+// A delayed first report from an older admitted connection cannot steal ownership.
+func (r *Registry) Accept(l *Lease, now time.Time) bool {
+	if l == nil {
+		return false
+	}
+	agentLock := r.agentLock(l.principal.AgentID())
+	agentLock.Lock()
+	defer agentLock.Unlock()
+	r.mu.Lock()
+	if _, ok := r.pending[l]; !ok {
+		r.mu.Unlock()
+		return false
+	}
+	id := l.principal.AgentID()
+	old := r.latest[id]
+	if old != nil && old.serial > l.serial {
+		r.mu.Unlock()
+		return false
+	}
+	if old != nil && old.principal.EnrollmentID() == l.principal.EnrollmentID() {
+		l.generation = old.generation
+	}
+	if old == nil && len(r.latest) >= maxTracked {
+		// Only discard ended evidence; never evict a live owner to admit another Agent.
+		var victim *Lease
+		for _, e := range r.latest {
+			if e.snapshot.Status == Offline && (victim == nil || e.serial < victim.serial) {
+				victim = e
+			}
+		}
+		if victim == nil {
+			r.mu.Unlock()
+			return false
+		}
+		delete(r.latest, victim.principal.AgentID())
+	}
+	// Fence older pending leases as well as the former owner. Otherwise an
+	// old first report could be admitted after historical evidence is evicted.
+	var closes []func()
+	for candidate := range r.pending {
+		if candidate.principal.AgentID() == id && candidate.serial < l.serial {
+			closes = append(closes, candidate.disconnect)
+			r.endLocked(candidate, now)
+		}
+	}
+	if l.snapshot.ConnectedAt.IsZero() {
+		l.snapshot.ConnectedAt = now
+	}
+	l.snapshot.Status = Online
+	l.snapshot.LastSeenAt = now
+	r.latest[id] = l
+	var connObserver port.AgentConnectedObserver
+	var connEvent *port.AgentConnectedEvent
+	if !l.connectedNotified {
+		l.connectedNotified = true
+		if r.connectedObserver != nil {
+			connObserver = r.connectedObserver
+			connEvent = &port.AgentConnectedEvent{
+				AgentID:            id,
+				EnrollmentID:       l.principal.EnrollmentID(),
+				ComponentsComplete: l.observation.Components.Complete,
+				ConnectedAt:        now,
+			}
+		}
+	}
+	r.mu.Unlock()
+	for _, closeConn := range closes {
+		closeConn()
+	}
+	if connObserver != nil && connEvent != nil {
+		connObserver.OnAgentConnected(context.Background(), *connEvent)
+	}
+	return true
+}
+
+// SetAgentConnectedObserver registers an outbound observer invoked when an Agent
+// transitions online or finishes reporting AvailableComponents.
+func (r *Registry) SetAgentConnectedObserver(observer port.AgentConnectedObserver) {
+	r.mu.Lock()
+	r.connectedObserver = observer
+	r.mu.Unlock()
+}
+
+// SetRemoteConfigObserver registers an outbound observer for RemoteConfigStatus,
+// EffectiveConfig, and Health updates without coupling session to rollout.
+func (r *Registry) SetRemoteConfigObserver(observer port.RemoteConfigObserver) {
+	r.mu.Lock()
+	r.remoteObserver = observer
+	r.mu.Unlock()
+}
+
+// BindRemoteConfigSender attaches the connection-scoped RemoteConfig sender to a
+// live lease after UID authorization.
+func (r *Registry) BindRemoteConfigSender(l *Lease, send RemoteConfigSendFunc) {
+	if l == nil || send == nil {
+		return
+	}
+	agentLock := r.agentLock(l.principal.AgentID())
+	agentLock.Lock()
+	defer agentLock.Unlock()
+	r.mu.Lock()
+	if _, ok := r.pending[l]; ok {
+		l.sendRemoteConfig = send
+	}
+	r.mu.Unlock()
+}
+
+// CurrentEnrollmentID returns the active enrollment ID for an Agent if it holds
+// a live online OpAMP lease.
+func (r *Registry) CurrentEnrollmentID(agentID domain.AgentID) (string, bool) {
+	agentLock := r.agentLock(agentID)
+	agentLock.Lock()
+	defer agentLock.Unlock()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	l := r.latest[agentID]
+	if l == nil || l.snapshot.Status != Online {
+		return "", false
+	}
+	if _, ok := r.pending[l]; !ok {
+		return "", false
+	}
+	return l.principal.EnrollmentID(), true
+}
+
+// GetLiveConfigEvidence returns the latest applied/effective hash and health state observed on the active lease.
+func (r *Registry) GetLiveConfigEvidence(agentID domain.AgentID, enrollmentID string) (reportedHashHex, effectiveHashHex, remoteConfigStatus string, healthy bool) {
+	agentLock := r.agentLock(agentID)
+	agentLock.Lock()
+	defer agentLock.Unlock()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	l := r.latest[agentID]
+	if l == nil || l.snapshot.Status != Online || l.principal.EnrollmentID() != enrollmentID {
+		return "", "", "", false
+	}
+	if _, ok := r.pending[l]; !ok {
+		return "", "", "", false
+	}
+	return l.reportedConfigHashHex, l.effectiveConfigHashHex, l.observation.RemoteConfigStatus, l.observation.Health == "HEALTHY"
+}
+
+// ListLiveAgents returns bounded live descriptors for all online leases for Policy/Drift evaluation.
+func (r *Registry) ListLiveAgents() []domain.LiveAgentDescriptor {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	out := make([]domain.LiveAgentDescriptor, 0, len(r.latest))
+	for _, l := range r.latest {
+		if l == nil || l.snapshot.Status != Online {
+			continue
+		}
+		if _, ok := r.pending[l]; !ok {
+			continue
+		}
+		out = append(out, domain.LiveAgentDescriptor{
+			AgentID:                l.principal.AgentID(),
+			EnrollmentID:           l.principal.EnrollmentID(),
+			OS:                     l.observation.Description.OS,
+			Env:                    l.observation.Description.Env,
+			HostTags:               maps.Clone(l.observation.Description.HostTags),
+			ComponentsComplete:     l.observation.Components.Complete,
+			EffectiveConfigHashHex: l.effectiveConfigHashHex,
+			ReportedConfigHashHex:  l.reportedConfigHashHex,
+		})
+	}
+	return out
+}
+
+// PushRemoteConfig delivers raw OTel YAML and its 32-byte hash over the live
+// authorized OpAMP connection for the exact agent and enrollment generation.
+func (r *Registry) PushRemoteConfig(ctx context.Context, agentID domain.AgentID, enrollmentID string, cfgHash []byte, rawYAML []byte) error {
+	if ctx == nil || ctx.Err() != nil {
+		return ErrRemotePushFailed
+	}
+	agentLock := r.agentLock(agentID)
+	agentLock.Lock()
+	r.mu.Lock()
+	l := r.latest[agentID]
+	var send RemoteConfigSendFunc
+	if l != nil && l.snapshot.Status == Online && l.principal.EnrollmentID() == enrollmentID {
+		if _, ok := r.pending[l]; ok {
+			send = l.sendRemoteConfig
+		}
+	}
+	r.mu.Unlock()
+	agentLock.Unlock()
+	if send == nil {
+		return ErrAgentOffline
+	}
+	if err := send(ctx, slices.Clone(cfgHash), slices.Clone(rawYAML)); err != nil {
+		return errors.Join(ErrRemotePushFailed, err)
+	}
+	return nil
+}
+
+// Close ends only the given lease; late close callbacks cannot end a newer owner.
+func (r *Registry) Close(l *Lease, now time.Time) {
+	if l == nil {
+		return
+	}
+	agentLock := r.agentLock(l.principal.AgentID())
+	agentLock.Lock()
+	defer agentLock.Unlock()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.endLocked(l, now)
+}
+
+func (r *Registry) endLocked(l *Lease, now time.Time) {
+	if _, ok := r.pending[l]; !ok {
+		return
+	}
+	delete(r.pending, l)
+	l.snapshot.Status = Offline
+	l.snapshot.DisconnectedAt = now
+	l.disconnect = nil
+	l.sendRemoteConfig = nil
+	l.sendCustomMessage = nil
+	l.sendCommand = nil
+}
+
+// InvalidateEnrollment fences pending and current sockets after durable unlink.
+// A retry for an older enrollment cannot invalidate a newly enrolled Agent.
+func (r *Registry) InvalidateEnrollment(agentID domain.AgentID, enrollmentID string) {
+	r.mu.Lock()
+	candidates := make([]*Lease, 0)
+	for l := range r.pending {
+		if l.principal.AgentID() == agentID && l.principal.EnrollmentID() == enrollmentID {
+			candidates = append(candidates, l)
+		}
+	}
+	r.mu.Unlock()
+	var closes []func()
+	lock := r.agentLock(agentID)
+	for _, l := range candidates {
+		lock.Lock()
+		r.mu.Lock()
+		if _, ok := r.pending[l]; ok && l.principal.EnrollmentID() == enrollmentID {
+			closes = append(closes, l.disconnect)
+			r.endLocked(l, time.Now().UTC())
+		}
+		r.mu.Unlock()
+		lock.Unlock()
+	}
+	for _, closeConn := range closes {
+		closeConn()
+	}
+}
+
+// Get returns evidence for an exact enrollment. Silence past the caller's
+// freshness budget becomes UNKNOWN, not proof of a disconnected socket.
+func (r *Registry) Get(agentID domain.AgentID, enrollmentID string, now time.Time, freshness time.Duration) Snapshot {
+	agentLock := r.agentLock(agentID)
+	agentLock.Lock()
+	defer agentLock.Unlock()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	l := r.latest[agentID]
+	if l == nil || l.principal.EnrollmentID() != enrollmentID {
+		return Snapshot{AgentID: agentID, EnrollmentID: enrollmentID, Status: Unknown}
+	}
+	result := l.snapshot
+	if result.Status == Online && (freshness <= 0 || now.Sub(result.LastSeenAt) > freshness) {
+		result.Status = Unknown
+	}
+	return result
+}

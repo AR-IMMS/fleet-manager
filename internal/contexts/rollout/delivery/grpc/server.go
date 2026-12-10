@@ -1,0 +1,400 @@
+// Package grpc exposes RolloutService over the private mTLS gRPC server.
+package grpc
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/application/port"
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/application/usecase"
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/domain"
+	fleetrolloutv1 "github.com/AR-IMMS/fleet-manager/internal/gen/fleet/rollout/v1"
+	"google.golang.org/grpc"
+	"google.golang.org/protobuf/types/known/timestamppb"
+)
+
+// Dependencies holds the Rollout application dispatcher, deployment, and policy use cases required by gRPC.
+type Dependencies struct {
+	Dispatcher  port.ReconcilerDispatcher
+	Deployments usecase.DeploymentUseCase
+	Policies    usecase.PolicyUseCase
+}
+
+// Handler implements fleetrolloutv1.RolloutServiceServer.
+type Handler struct {
+	fleetrolloutv1.UnimplementedRolloutServiceServer
+	dispatcher  port.ReconcilerDispatcher
+	deployments usecase.DeploymentUseCase
+	policies    usecase.PolicyUseCase
+}
+
+// NewHandler verifies required Rollout dependencies before registration.
+func NewHandler(deps Dependencies) (*Handler, error) {
+	if deps.Dispatcher == nil {
+		return nil, fmt.Errorf("rollout dispatcher is required")
+	}
+	if deps.Deployments.Deployments == nil || deps.Deployments.Revisions == nil || deps.Deployments.Reconciler == nil || deps.Deployments.Runner == nil {
+		return nil, fmt.Errorf("rollout deployment use case dependencies are required")
+	}
+	if deps.Policies.Policies == nil {
+		return nil, fmt.Errorf("rollout policy store is required")
+	}
+	return &Handler{
+		dispatcher:  deps.Dispatcher,
+		deployments: deps.Deployments,
+		policies:    deps.Policies,
+	}, nil
+}
+
+// Register binds RolloutService onto registrar.
+func (h *Handler) Register(registrar grpc.ServiceRegistrar) {
+	fleetrolloutv1.RegisterRolloutServiceServer(registrar, h)
+}
+
+// AssignAgent assigns a validated revision to a single online Linux Agent under MANUAL ownership.
+func (h *Handler) AssignAgent(ctx context.Context, req *fleetrolloutv1.AssignAgentRequest) (*fleetrolloutv1.AssignAgentResponse, error) {
+	if req == nil {
+		return nil, mapError(fmt.Errorf("%w: request is required", domain.ErrInvalidRequest))
+	}
+	caller, err := requireCallerContext(ctx, req.GetIdempotencyKey())
+	if err != nil {
+		return nil, err
+	}
+	assignment, err := h.dispatcher.Assign(ctx, port.AssignCommand{
+		AgentID:        req.GetAgentId(),
+		RevisionID:     req.GetRevisionId(),
+		ManagedBy:      domain.ManagedByManual,
+		OwnerID:        caller.ActorID,
+		ActorID:        caller.ActorID,
+		IdempotencyKey: caller.IdempotencyKey,
+	})
+	if err != nil {
+		return nil, mapError(err)
+	}
+	return &fleetrolloutv1.AssignAgentResponse{Assignment: toProtoAssignment(assignment)}, nil
+}
+
+// GetAssignment reads the current convergence state of a single Agent assignment.
+func (h *Handler) GetAssignment(ctx context.Context, req *fleetrolloutv1.GetAssignmentRequest) (*fleetrolloutv1.GetAssignmentResponse, error) {
+	if req == nil {
+		return nil, mapError(fmt.Errorf("%w: request is required", domain.ErrInvalidRequest))
+	}
+	assignment, err := h.dispatcher.GetAssignment(ctx, req.GetAgentId())
+	if err != nil {
+		return nil, mapError(err)
+	}
+	return &fleetrolloutv1.GetAssignmentResponse{Assignment: toProtoAssignment(assignment)}, nil
+}
+
+// RollbackAgent restores previous_revision_id (or an explicit target revision).
+func (h *Handler) RollbackAgent(ctx context.Context, req *fleetrolloutv1.RollbackAgentRequest) (*fleetrolloutv1.RollbackAgentResponse, error) {
+	if req == nil {
+		return nil, mapError(fmt.Errorf("%w: request is required", domain.ErrInvalidRequest))
+	}
+	caller, err := requireCallerContext(ctx, req.GetIdempotencyKey())
+	if err != nil {
+		return nil, err
+	}
+	assignment, err := h.dispatcher.Rollback(ctx, port.RollbackCommand{
+		AgentID:          req.GetAgentId(),
+		TargetRevisionID: req.GetTargetRevisionId(),
+		ActorID:          caller.ActorID,
+		IdempotencyKey:   caller.IdempotencyKey,
+	})
+	if err != nil {
+		return nil, mapError(err)
+	}
+	return &fleetrolloutv1.RollbackAgentResponse{Assignment: toProtoAssignment(assignment)}, nil
+}
+
+// ReleaseManualOwnership unlocks a MANUAL assignment so Policy reconciliation can resume.
+func (h *Handler) ReleaseManualOwnership(ctx context.Context, req *fleetrolloutv1.ReleaseManualOwnershipRequest) (*fleetrolloutv1.ReleaseManualOwnershipResponse, error) {
+	if req == nil {
+		return nil, mapError(fmt.Errorf("%w: request is required", domain.ErrInvalidRequest))
+	}
+	caller, err := requireCallerContext(ctx, req.GetIdempotencyKey())
+	if err != nil {
+		return nil, err
+	}
+	assignment, err := h.dispatcher.ReleaseManual(ctx, port.ReleaseManualCommand{
+		AgentID:        req.GetAgentId(),
+		ActorID:        caller.ActorID,
+		IdempotencyKey: caller.IdempotencyKey,
+	})
+	if err != nil {
+		return nil, mapError(err)
+	}
+	if updated, ok, _ := h.policies.ReconcileAgentByID(ctx, req.GetAgentId(), caller.ActorID); ok {
+		assignment = updated
+	}
+	return &fleetrolloutv1.ReleaseManualOwnershipResponse{Assignment: toProtoAssignment(assignment)}, nil
+}
+
+// CreateDeployment validates inputs, freezes target_agent_ids, and triggers Restate fan-out.
+func (h *Handler) CreateDeployment(ctx context.Context, req *fleetrolloutv1.CreateDeploymentRequest) (*fleetrolloutv1.CreateDeploymentResponse, error) {
+	if req == nil {
+		return nil, mapError(fmt.Errorf("%w: request is required", domain.ErrInvalidRequest))
+	}
+	caller, err := requireCallerContext(ctx, req.GetIdempotencyKey())
+	if err != nil {
+		return nil, err
+	}
+	if caller.IdempotencyKey == "" {
+		return nil, mapError(fmt.Errorf("%w: idempotency_key is required", domain.ErrInvalidRequest))
+	}
+	var scheduledAt *time.Time
+	if req.GetScheduledAt() != nil {
+		t := req.GetScheduledAt().AsTime()
+		scheduledAt = &t
+	}
+	res, err := h.deployments.Create(ctx, usecase.CreateDeploymentRequest{
+		RevisionID:     req.GetRevisionId(),
+		TargetAgentIDs: req.GetTargetAgentIds(),
+		ForceOverride:  req.GetForceOverride(),
+		ActorID:        caller.ActorID,
+		IdempotencyKey: caller.IdempotencyKey,
+		TargetQuery:    req.GetTargetQuery(),
+		CanaryPercent:  req.GetCanaryPercent(),
+		Strategy:       req.GetStrategy(),
+		ScheduledAt:    scheduledAt,
+	})
+	if err != nil {
+		return nil, mapError(err)
+	}
+	return &fleetrolloutv1.CreateDeploymentResponse{
+		Deployment:   toProtoDeployment(res.Deployment),
+		Deduplicated: res.Deduplicated,
+	}, nil
+}
+
+// ListDeployments returns descending cursor-paginated deployment summaries.
+func (h *Handler) ListDeployments(ctx context.Context, req *fleetrolloutv1.ListDeploymentsRequest) (*fleetrolloutv1.ListDeploymentsResponse, error) {
+	if req == nil {
+		req = &fleetrolloutv1.ListDeploymentsRequest{}
+	}
+	st, err := fromProtoDeploymentStatus(req.GetStatus())
+	if err != nil {
+		return nil, mapError(err)
+	}
+	page, err := h.deployments.List(ctx, port.DeploymentListQuery{
+		Cursor: req.GetCursor(),
+		Limit:  int(req.GetLimit()),
+		Status: st,
+	})
+	if err != nil {
+		return nil, mapError(err)
+	}
+	items := make([]*fleetrolloutv1.DeploymentSummaryItem, 0, len(page.Items))
+	for _, dep := range page.Items {
+		items = append(items, toProtoDeploymentSummaryItem(dep))
+	}
+	return &fleetrolloutv1.ListDeploymentsResponse{
+		Items:      items,
+		NextCursor: page.NextCursor,
+	}, nil
+}
+
+// GetDeployment returns a deployment summary and per-target convergence breakdown.
+func (h *Handler) GetDeployment(ctx context.Context, req *fleetrolloutv1.GetDeploymentRequest) (*fleetrolloutv1.GetDeploymentResponse, error) {
+	if req == nil {
+		return nil, mapError(fmt.Errorf("%w: request is required", domain.ErrInvalidRequest))
+	}
+	dep, err := h.deployments.Get(ctx, req.GetDeploymentId())
+	if err != nil {
+		return nil, mapError(err)
+	}
+	return &fleetrolloutv1.GetDeploymentResponse{Deployment: toProtoDeployment(dep)}, nil
+}
+
+// RollbackDeploymentTarget rolls back one target agent owned by the specified deployment.
+func (h *Handler) RollbackDeploymentTarget(ctx context.Context, req *fleetrolloutv1.RollbackDeploymentTargetRequest) (*fleetrolloutv1.RollbackDeploymentTargetResponse, error) {
+	if req == nil {
+		return nil, mapError(fmt.Errorf("%w: request is required", domain.ErrInvalidRequest))
+	}
+	caller, err := requireCallerContext(ctx, req.GetIdempotencyKey())
+	if err != nil {
+		return nil, err
+	}
+	if caller.IdempotencyKey == "" {
+		return nil, mapError(fmt.Errorf("%w: idempotency_key is required", domain.ErrInvalidRequest))
+	}
+	res, err := h.deployments.RollbackTarget(ctx, usecase.RollbackDeploymentTargetRequest{
+		DeploymentID:   req.GetDeploymentId(),
+		AgentID:        req.GetAgentId(),
+		ActorID:        caller.ActorID,
+		IdempotencyKey: caller.IdempotencyKey,
+		AtomicAll:      req.GetAtomicAll(),
+	})
+	if err != nil {
+		return nil, mapError(err)
+	}
+	return &fleetrolloutv1.RollbackDeploymentTargetResponse{
+		DeploymentId: res.DeploymentID,
+		AgentId:      res.AgentID,
+		TargetState:  toProtoTargetState(res.TargetState),
+		Assignment:   toProtoAssignment(res.Assignment),
+	}, nil
+}
+
+func toProtoAssignment(a domain.Assignment) *fleetrolloutv1.Assignment {
+	var effAt *timestamppb.Timestamp
+	if !a.EffectiveAt.IsZero() {
+		effAt = timestamppb.New(a.EffectiveAt)
+	}
+	var lastDriftAt *timestamppb.Timestamp
+	if !a.LastDriftAt.IsZero() {
+		lastDriftAt = timestamppb.New(a.LastDriftAt)
+	}
+	return &fleetrolloutv1.Assignment{
+		AgentId:            a.AgentID,
+		EnrollmentId:       a.EnrollmentID,
+		ManagedBy:          toProtoManagedBy(a.ManagedBy),
+		OwnerId:            a.OwnerID,
+		DesiredRevisionId:  a.DesiredRevisionID,
+		DesiredHash:        a.DesiredHash,
+		PreviousRevisionId: a.PreviousRevisionID,
+		ReportedHash:       a.ReportedHash,
+		EffectiveHash:      a.EffectiveHash,
+		State:              toProtoState(a.State),
+		LastError:          a.LastError,
+		UpdatedBy:          a.UpdatedBy,
+		UpdatedAt:          timestamppb.New(a.UpdatedAt),
+		EffectiveAt:        effAt,
+		DriftFailures:      uint32(a.DriftFailures),
+		LastDriftAt:        lastDriftAt,
+	}
+}
+
+func toProtoManagedBy(m domain.ManagedBy) fleetrolloutv1.ManagedBy {
+	switch m {
+	case domain.ManagedByManual:
+		return fleetrolloutv1.ManagedBy_MANAGED_BY_MANUAL
+	case domain.ManagedByDeployment:
+		return fleetrolloutv1.ManagedBy_MANAGED_BY_DEPLOYMENT
+	case domain.ManagedByPolicy:
+		return fleetrolloutv1.ManagedBy_MANAGED_BY_POLICY
+	default:
+		return fleetrolloutv1.ManagedBy_MANAGED_BY_UNSPECIFIED
+	}
+}
+
+func toProtoState(s domain.AssignmentState) fleetrolloutv1.AssignmentState {
+	switch s {
+	case domain.AssignmentStateDesired:
+		return fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_DESIRED
+	case domain.AssignmentStateReceived:
+		return fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_RECEIVED
+	case domain.AssignmentStateApplying:
+		return fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_APPLYING
+	case domain.AssignmentStateApplied:
+		return fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_APPLIED
+	case domain.AssignmentStateEffective:
+		return fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_EFFECTIVE
+	case domain.AssignmentStateFailed:
+		return fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_FAILED
+	case domain.AssignmentStateConflict:
+		return fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_CONFLICT
+	case domain.AssignmentStateDriftReconcileHalted:
+		return fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_DRIFT_RECONCILE_HALTED
+	default:
+		return fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_UNSPECIFIED
+	}
+}
+
+func toProtoDeployment(d domain.Deployment) *fleetrolloutv1.Deployment {
+	targets := make([]*fleetrolloutv1.DeploymentTarget, 0, len(d.Targets))
+	for _, t := range d.Targets {
+		targets = append(targets, &fleetrolloutv1.DeploymentTarget{
+			AgentId:            t.AgentID,
+			ManagedBy:          toProtoManagedBy(t.ManagedBy),
+			State:              toProtoTargetState(t.State),
+			SkipReason:         t.SkipReason,
+			PreviousRevisionId: t.PreviousRevisionID,
+			LastError:          t.LastError,
+			UpdatedAt:          timestamppb.New(t.UpdatedAt),
+		})
+	}
+	return &fleetrolloutv1.Deployment{
+		DeploymentId:  d.DeploymentID,
+		RevisionId:    d.RevisionID,
+		RevisionHash:  d.RevisionHash,
+		ForceOverride: d.ForceOverride,
+		Status:        toProtoDeploymentStatus(d.Status),
+		Summary:       toProtoDeploymentSummary(d.Summary),
+		Targets:       targets,
+		CreatedBy:     d.CreatedBy,
+		CreatedAt:     timestamppb.New(d.CreatedAt),
+		UpdatedAt:     timestamppb.New(d.UpdatedAt),
+	}
+}
+
+func toProtoDeploymentSummaryItem(d domain.Deployment) *fleetrolloutv1.DeploymentSummaryItem {
+	return &fleetrolloutv1.DeploymentSummaryItem{
+		DeploymentId:  d.DeploymentID,
+		RevisionId:    d.RevisionID,
+		RevisionHash:  d.RevisionHash,
+		ForceOverride: d.ForceOverride,
+		Status:        toProtoDeploymentStatus(d.Status),
+		Summary:       toProtoDeploymentSummary(d.Summary),
+		CreatedBy:     d.CreatedBy,
+		CreatedAt:     timestamppb.New(d.CreatedAt),
+		UpdatedAt:     timestamppb.New(d.UpdatedAt),
+	}
+}
+
+func toProtoDeploymentSummary(s domain.DeploymentSummary) *fleetrolloutv1.DeploymentSummary {
+	return &fleetrolloutv1.DeploymentSummary{
+		Total:          uint32(s.Total),
+		PendingOffline: uint32(s.PendingOffline),
+		InProgress:     uint32(s.InProgress),
+		Effective:      uint32(s.Effective),
+		Failed:         uint32(s.Failed),
+		Skipped:        uint32(s.Skipped),
+	}
+}
+
+func toProtoDeploymentStatus(s domain.DeploymentStatus) fleetrolloutv1.DeploymentStatus {
+	switch s {
+	case domain.DeploymentStatusInProgress:
+		return fleetrolloutv1.DeploymentStatus_DEPLOYMENT_STATUS_IN_PROGRESS
+	case domain.DeploymentStatusCompleted:
+		return fleetrolloutv1.DeploymentStatus_DEPLOYMENT_STATUS_COMPLETED
+	case domain.DeploymentStatusCompletedWithFailures:
+		return fleetrolloutv1.DeploymentStatus_DEPLOYMENT_STATUS_COMPLETED_WITH_FAILURES
+	default:
+		return fleetrolloutv1.DeploymentStatus_DEPLOYMENT_STATUS_UNSPECIFIED
+	}
+}
+
+func fromProtoDeploymentStatus(s fleetrolloutv1.DeploymentStatus) (domain.DeploymentStatus, error) {
+	switch s {
+	case fleetrolloutv1.DeploymentStatus_DEPLOYMENT_STATUS_UNSPECIFIED:
+		return "", nil
+	case fleetrolloutv1.DeploymentStatus_DEPLOYMENT_STATUS_IN_PROGRESS:
+		return domain.DeploymentStatusInProgress, nil
+	case fleetrolloutv1.DeploymentStatus_DEPLOYMENT_STATUS_COMPLETED:
+		return domain.DeploymentStatusCompleted, nil
+	case fleetrolloutv1.DeploymentStatus_DEPLOYMENT_STATUS_COMPLETED_WITH_FAILURES:
+		return domain.DeploymentStatusCompletedWithFailures, nil
+	default:
+		return "", fmt.Errorf("%w: unsupported deployment status", domain.ErrInvalidRequest)
+	}
+}
+
+func toProtoTargetState(s domain.TargetState) fleetrolloutv1.DeploymentTargetState {
+	switch s {
+	case domain.TargetStatePendingOffline:
+		return fleetrolloutv1.DeploymentTargetState_DEPLOYMENT_TARGET_STATE_PENDING_OFFLINE
+	case domain.TargetStateInProgress:
+		return fleetrolloutv1.DeploymentTargetState_DEPLOYMENT_TARGET_STATE_IN_PROGRESS
+	case domain.TargetStateEffective:
+		return fleetrolloutv1.DeploymentTargetState_DEPLOYMENT_TARGET_STATE_EFFECTIVE
+	case domain.TargetStateFailed:
+		return fleetrolloutv1.DeploymentTargetState_DEPLOYMENT_TARGET_STATE_FAILED
+	case domain.TargetStateSkipped:
+		return fleetrolloutv1.DeploymentTargetState_DEPLOYMENT_TARGET_STATE_SKIPPED
+	default:
+		return fleetrolloutv1.DeploymentTargetState_DEPLOYMENT_TARGET_STATE_UNSPECIFIED
+	}
+}

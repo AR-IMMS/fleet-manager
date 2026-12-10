@@ -1,0 +1,385 @@
+{
+  "templates": [
+    {
+      "template_id": "docker-stats-otlp",
+      "name": "Docker Container Metrics -> OTLP HTTP",
+      "description": "Collects Docker container stats with memory protection and batching, exported via OTLP HTTP with env-injected credentials.",
+      "defaults": {
+        "docker_endpoint": "unix:///var/run/docker.sock",
+        "collection_interval": "30s"
+      },
+      "params_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "docker_endpoint": { "type": "string", "minLength": 1 },
+          "collection_interval": { "type": "string", "minLength": 1 }
+        }
+      },
+      "required_components": [
+        { "kind": "receiver", "type": "docker_stats" },
+        { "kind": "processor", "type": "memory_limiter" },
+        { "kind": "processor", "type": "batch" },
+        { "kind": "exporter", "type": "otlp_http" }
+      ],
+      "draft": {
+        "schema_version": "v1",
+        "receivers": [
+          {
+            "type": "docker_stats",
+            "config": {
+              "endpoint": "{{docker_endpoint}}",
+              "collection_interval": "{{collection_interval}}"
+            }
+          }
+        ],
+        "processors": [
+          {
+            "type": "memory_limiter",
+            "config": {
+              "check_interval": "5s",
+              "limit_mib": 256,
+              "spike_limit_mib": 64
+            }
+          },
+          {
+            "type": "batch",
+            "config": {
+              "send_batch_size": 512,
+              "timeout": "5s"
+            }
+          }
+        ],
+        "exporters": [
+          {
+            "type": "otlp_http",
+            "config": {
+              "endpoint": "${env:OTLP_HTTP_ENDPOINT}",
+              "headers": {
+                "Authorization": "Bearer ${env:OTLP_TOKEN}"
+              }
+            }
+          }
+        ],
+        "pipelines": [
+          {
+            "signal": "metrics",
+            "receivers": ["docker_stats"],
+            "processors": ["memory_limiter", "batch"],
+            "exporters": ["otlp_http"]
+          }
+        ]
+      }
+    },
+    {
+      "template_id": "host-metrics-otlp",
+      "name": "Host Metrics -> OTLP HTTP",
+      "description": "Baseline Linux/Windows host telemetry pipeline collecting CPU, memory, disk, filesystem, load, and network metrics.",
+      "defaults": {
+        "collection_interval": "30s"
+      },
+      "params_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "collection_interval": { "type": "string", "minLength": 1 }
+        }
+      },
+      "required_components": [
+        { "kind": "receiver", "type": "host_metrics" },
+        { "kind": "processor", "type": "memory_limiter" },
+        { "kind": "processor", "type": "batch" },
+        { "kind": "exporter", "type": "otlp_http" }
+      ],
+      "draft": {
+        "schema_version": "v1",
+        "receivers": [
+          {
+            "type": "host_metrics",
+            "config": {
+              "collection_interval": "{{collection_interval}}",
+              "scrapers": {
+                "cpu": {},
+                "disk": {},
+                "filesystem": {},
+                "load": {},
+                "memory": {},
+                "network": {}
+              }
+            }
+          }
+        ],
+        "processors": [
+          {
+            "type": "memory_limiter",
+            "config": {
+              "check_interval": "5s",
+              "limit_mib": 256,
+              "spike_limit_mib": 64
+            }
+          },
+          {
+            "type": "batch",
+            "config": {
+              "send_batch_size": 512,
+              "timeout": "5s"
+            }
+          }
+        ],
+        "exporters": [
+          {
+            "type": "otlp_http",
+            "config": {
+              "endpoint": "${env:OTLP_HTTP_ENDPOINT}",
+              "headers": {
+                "Authorization": "Bearer ${env:OTLP_TOKEN}"
+              }
+            }
+          }
+        ],
+        "pipelines": [
+          {
+            "signal": "metrics",
+            "receivers": ["host_metrics"],
+            "processors": ["memory_limiter", "batch"],
+            "exporters": ["otlp_http"]
+          }
+        ]
+      }
+    },
+    {
+      "template_id": "postgres-metrics-otlp",
+      "name": "PostgreSQL Metrics -> OTLP HTTP",
+      "description": "Collects PostgreSQL metrics using env-injected password credentials and exports via OTLP HTTP.",
+      "defaults": {
+        "postgres_endpoint": "localhost:5432",
+        "postgres_username": "postgres",
+        "collection_interval": "30s"
+      },
+      "params_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "postgres_endpoint": { "type": "string", "minLength": 1 },
+          "postgres_username": { "type": "string", "minLength": 1 },
+          "collection_interval": { "type": "string", "minLength": 1 }
+        }
+      },
+      "required_components": [
+        { "kind": "receiver", "type": "postgresql" },
+        { "kind": "processor", "type": "memory_limiter" },
+        { "kind": "processor", "type": "batch" },
+        { "kind": "exporter", "type": "otlp_http" }
+      ],
+      "draft": {
+        "schema_version": "v1",
+        "receivers": [
+          {
+            "type": "postgresql",
+            "config": {
+              "endpoint": "{{postgres_endpoint}}",
+              "username": "{{postgres_username}}",
+              "password": "${env:POSTGRES_PASSWORD}",
+              "collection_interval": "{{collection_interval}}",
+              "tls": {
+                "insecure": true
+              }
+            }
+          }
+        ],
+        "processors": [
+          {
+            "type": "memory_limiter",
+            "config": {
+              "check_interval": "5s",
+              "limit_mib": 256,
+              "spike_limit_mib": 64
+            }
+          },
+          {
+            "type": "batch",
+            "config": {
+              "send_batch_size": 512,
+              "timeout": "5s"
+            }
+          }
+        ],
+        "exporters": [
+          {
+            "type": "otlp_http",
+            "config": {
+              "endpoint": "${env:OTLP_HTTP_ENDPOINT}",
+              "headers": {
+                "Authorization": "Bearer ${env:OTLP_TOKEN}"
+              }
+            }
+          }
+        ],
+        "pipelines": [
+          {
+            "signal": "metrics",
+            "receivers": ["postgresql"],
+            "processors": ["memory_limiter", "batch"],
+            "exporters": ["otlp_http"]
+          }
+        ]
+      }
+    },
+    {
+      "template_id": "prometheus-scrape-otlp",
+      "name": "Prometheus Scrape -> OTLP HTTP",
+      "description": "Scrapes application Prometheus endpoints and forwards metrics via OTLP HTTP.",
+      "defaults": {
+        "job_name": "app",
+        "scrape_interval": "30s",
+        "scrape_target": "localhost:9090"
+      },
+      "params_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "job_name": { "type": "string", "minLength": 1 },
+          "scrape_interval": { "type": "string", "minLength": 1 },
+          "scrape_target": { "type": "string", "minLength": 1 }
+        }
+      },
+      "required_components": [
+        { "kind": "receiver", "type": "prometheus" },
+        { "kind": "processor", "type": "memory_limiter" },
+        { "kind": "processor", "type": "batch" },
+        { "kind": "exporter", "type": "otlp_http" }
+      ],
+      "draft": {
+        "schema_version": "v1",
+        "receivers": [
+          {
+            "type": "prometheus",
+            "config": {
+              "config": {
+                "scrape_configs": [
+                  {
+                    "job_name": "{{job_name}}",
+                    "scrape_interval": "{{scrape_interval}}",
+                    "static_configs": [
+                      {
+                        "targets": ["{{scrape_target}}"]
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "processors": [
+          {
+            "type": "memory_limiter",
+            "config": {
+              "check_interval": "5s",
+              "limit_mib": 256,
+              "spike_limit_mib": 64
+            }
+          },
+          {
+            "type": "batch",
+            "config": {
+              "send_batch_size": 512,
+              "timeout": "5s"
+            }
+          }
+        ],
+        "exporters": [
+          {
+            "type": "otlp_http",
+            "config": {
+              "endpoint": "${env:OTLP_HTTP_ENDPOINT}",
+              "headers": {
+                "Authorization": "Bearer ${env:OTLP_TOKEN}"
+              }
+            }
+          }
+        ],
+        "pipelines": [
+          {
+            "signal": "metrics",
+            "receivers": ["prometheus"],
+            "processors": ["memory_limiter", "batch"],
+            "exporters": ["otlp_http"]
+          }
+        ]
+      }
+    },
+    {
+      "template_id": "redis-metrics-otlp",
+      "name": "Redis Metrics -> OTLP HTTP",
+      "description": "Collects Redis metrics using env-injected password credentials and exports via OTLP HTTP.",
+      "defaults": {
+        "redis_endpoint": "localhost:6379",
+        "collection_interval": "30s"
+      },
+      "params_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "redis_endpoint": { "type": "string", "minLength": 1 },
+          "collection_interval": { "type": "string", "minLength": 1 }
+        }
+      },
+      "required_components": [
+        { "kind": "receiver", "type": "redis" },
+        { "kind": "processor", "type": "memory_limiter" },
+        { "kind": "processor", "type": "batch" },
+        { "kind": "exporter", "type": "otlp_http" }
+      ],
+      "draft": {
+        "schema_version": "v1",
+        "receivers": [
+          {
+            "type": "redis",
+            "config": {
+              "endpoint": "{{redis_endpoint}}",
+              "password": "${env:REDIS_PASSWORD}",
+              "collection_interval": "{{collection_interval}}"
+            }
+          }
+        ],
+        "processors": [
+          {
+            "type": "memory_limiter",
+            "config": {
+              "check_interval": "5s",
+              "limit_mib": 256,
+              "spike_limit_mib": 64
+            }
+          },
+          {
+            "type": "batch",
+            "config": {
+              "send_batch_size": 512,
+              "timeout": "5s"
+            }
+          }
+        ],
+        "exporters": [
+          {
+            "type": "otlp_http",
+            "config": {
+              "endpoint": "${env:OTLP_HTTP_ENDPOINT}",
+              "headers": {
+                "Authorization": "Bearer ${env:OTLP_TOKEN}"
+              }
+            }
+          }
+        ],
+        "pipelines": [
+          {
+            "signal": "metrics",
+            "receivers": ["redis"],
+            "processors": ["memory_limiter", "batch"],
+            "exporters": ["otlp_http"]
+          }
+        ]
+      }
+    }
+  ]
+}

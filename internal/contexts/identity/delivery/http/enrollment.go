@@ -16,28 +16,19 @@ import (
 
 const maxEnrollmentRequestBytes = 32 << 10
 
-// EnrollmentRoutes mounts Core, Agent, and optional OTLP handlers.
+// EnrollmentRoutes mounts Agent enrollment and optional OTLP introspection handlers.
 // It owns transport composition only; business actions live in use cases.
 type EnrollmentRoutes struct {
-	core  *CoreEnrollmentHandler
 	agent *AgentEnrollmentHandler
 	otlp  *OTLPIntrospectionHandler
 }
 
-// NewEnrollmentRoutes constructs the HTTP adapter with a trusted Core mTLS identity.
-func NewEnrollmentRoutes(dependencies *EnrollmentUseCases, coreClientCN string) (*EnrollmentRoutes, error) {
-	if dependencies == nil || strings.TrimSpace(coreClientCN) == "" || strings.TrimSpace(coreClientCN) != coreClientCN {
+// NewEnrollmentRoutes constructs the Agent and OTLP HTTP routes.
+func NewEnrollmentRoutes(dependencies *EnrollmentUseCases) (*EnrollmentRoutes, error) {
+	if dependencies == nil {
 		return nil, errors.New("enrollment handler dependencies are invalid")
 	}
 	return &EnrollmentRoutes{
-		core: &CoreEnrollmentHandler{
-			coreCN:         coreClientCN,
-			createUseCase:  dependencies.Create,
-			cancelUseCase:  dependencies.Cancel,
-			gateUseCase:    dependencies.Gate,
-			queriesUseCase: dependencies.Queries,
-			unlinkUseCase:  dependencies.Unlink,
-		},
 		agent: &AgentEnrollmentHandler{
 			exchangeUseCase: dependencies.Exchange,
 			recoverUseCase:  dependencies.Recover,
@@ -45,21 +36,11 @@ func NewEnrollmentRoutes(dependencies *EnrollmentUseCases, coreClientCN string) 
 	}, nil
 }
 
-// Mount registers provisional invitation and Agent exchange routes.
+// Mount registers Agent exchange/recovery and OTLP introspection routes.
 func (h *EnrollmentRoutes) Mount(router chi.Router) {
 	if h.otlp != nil {
 		router.Post("/internal/v1/otlp/credentials/introspect", h.otlp.introspectOTLP)
 	}
-	router.Post("/internal/v1/enrollment/invitations", h.core.createInvitation)
-	router.Post("/internal/v1/enrollment/invitations/{invitation_id}/cancel", h.core.cancelInvitation)
-	router.Post("/internal/v1/nodes/{node_id}/unlink", h.core.unlinkInstallation)
-	router.Post("/internal/v1/enrollment/nodes/{node_id}/gate", h.core.changeGate)
-	router.Post("/internal/v1/nodes/{node_id}/enrollment-gate/close", h.core.closeGate)
-	router.Put("/internal/v1/nodes/{node_id}/enrollment-gate", h.core.completeGate)
-	router.Get("/internal/v1/enrollment/operations/{operation_id}", h.core.getStatus)
-	router.Get("/internal/v1/installations", h.core.listInstallations)
-	router.Get("/internal/v1/installations/{agent_id}", h.core.getInstallation)
-	router.Get("/internal/v1/nodes/{node_id}/active-installation", h.core.getActiveInstallation)
 	router.Post("/v1/enrollment/exchanges", h.agent.exchange)
 	router.Post("/v1/enrollment/recoveries", h.agent.recover)
 }
@@ -140,11 +121,6 @@ func writeEnrollmentProblem(w http.ResponseWriter, r *http.Request, status int, 
 
 // EnrollmentUseCases holds explicit HTTP handler dependencies, not business behavior.
 type EnrollmentUseCases struct {
-	Create   usecase.CreateInvitationUseCase
-	Cancel   usecase.CancelInvitationUseCase
 	Exchange usecase.ExchangeInvitationUseCase
 	Recover  usecase.RecoverEnrollmentUseCase
-	Gate     usecase.ManageEnrollmentGateUseCase
-	Queries  usecase.QueryEnrollmentUseCase
-	Unlink   usecase.UnlinkInstallationUseCase
 }

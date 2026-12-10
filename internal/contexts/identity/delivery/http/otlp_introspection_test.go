@@ -24,7 +24,7 @@ func (f otlpVerifierFunc) VerifyOTLP(ctx context.Context, token string) (domain.
 
 func TestOTLPIntrospectionRequiresGatewayCertificateAndHidesToken(t *testing.T) {
 	service := enrollmentTestUseCases(&httpEnrollmentStore{})
-	handler, err := NewEnrollmentRoutes(&service, "fleet-core")
+	handler, err := NewEnrollmentRoutes(&service)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -42,3 +42,33 @@ func TestUnlinkInstallationUseCase(t *testing.T) {
 		t.Fatal("missing store accepted")
 	}
 }
+
+type invalidatorFunc func(domain.AgentID, string)
+
+func (f invalidatorFunc) InvalidateEnrollment(id domain.AgentID, enrollment string) {
+	f(id, enrollment)
+}
+
+func TestUnlinkInvalidatesOnlyAfterSuccessfulCommit(t *testing.T) {
+	cmd := port.UnlinkInstallationCommand{OperationID: "op", NodeID: "node", AgentID: "bfbfe8c8-2bf5-4b77-86b0-29071c9ca1e5", ExpectedBindingID: "85af335b-c08d-434e-b585-d979bccd0715", GateVersion: 1}
+	committed := false
+	called := 0
+	u := UnlinkInstallationUseCase{Store: unlinkStoreFunc(func(context.Context, port.UnlinkInstallationCommand) error {
+		if !committed {
+			return domain.ErrEnrollmentUnavailable
+		}
+		return nil
+	}), Sessions: invalidatorFunc(func(id domain.AgentID, enrollment string) {
+		if !committed || id.String() != cmd.AgentID || enrollment != cmd.ExpectedBindingID {
+			t.Fatal("wrong invalidation fence")
+		}
+		called++
+	})}
+	if u.Execute(context.Background(), cmd) == nil || called != 0 {
+		t.Fatal("invalidated before commit")
+	}
+	committed = true
+	if u.Execute(context.Background(), cmd) != nil || called != 1 {
+		t.Fatal("missing post-commit invalidation")
+	}
+}

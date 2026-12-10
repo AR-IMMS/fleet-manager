@@ -9,6 +9,7 @@ import (
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/usecase"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
+	"github.com/google/uuid"
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
@@ -26,7 +27,8 @@ func TestEnrollmentOutboxAtomicityAndLease(t *testing.T) {
 	if _, err = db.Collection(enrollmentOutboxName).InsertOne(ctx, bson.M{"_id": id}); err != nil {
 		t.Fatal(err)
 	}
-	command := usecase.ExchangeInvitationCommand{AttemptID: "outbox-attempt", AgentID: "outbox-agent", InvitationToken: inv.Secret, RecoveryProof: "outbox-recovery-proof-012345678901234567890123456789"}
+	agentID := uuid.NewString()
+	command := usecase.ExchangeInvitationCommand{AttemptID: "outbox-attempt", AgentID: agentID, InvitationToken: inv.Secret, RecoveryProof: "outbox-recovery-proof-012345678901234567890123456789"}
 	if _, err = exchange.Execute(ctx, command); err == nil {
 		t.Fatal("expected event insertion failure")
 	}
@@ -35,7 +37,9 @@ func TestEnrollmentOutboxAtomicityAndLease(t *testing.T) {
 		filter     bson.M
 		want       int64
 	}{
-		{collectionName, bson.M{"enrollment_id": inv.InvitationID}, 0},
+		{agentsCollectionName, bson.M{"_id": agentID}, 0},
+		{enrollmentsCollectionName, bson.M{"agent_id": agentID}, 0},
+		{credentialsCollectionName, bson.M{"agent_id": agentID}, 0},
 		{invitationsCollectionName, bson.M{"invitation_id": inv.InvitationID, "status": string(domain.InvitationPending)}, 1},
 		{attemptsCollectionName, bson.M{"attempt_id": command.AttemptID}, 0},
 	} {
@@ -61,8 +65,8 @@ func TestEnrollmentOutboxAtomicityAndLease(t *testing.T) {
 	queue := NewMongoEnrollmentOutbox(db)
 	now := time.Now().UTC().Add(time.Second)
 	event, err := queue.Claim(ctx, now, time.Minute, "worker-1")
-	if err != nil || event == nil || event.Data.FleetBindingID != result.CredentialID {
-		t.Fatalf("claim failed: %v", err)
+	if err != nil || event == nil || event.SchemaVersion != 2 || event.Data.FleetBindingID != result.EnrollmentID {
+		t.Fatalf("claim failed: event=%+v err=%v", event, err)
 	}
 	event, err = queue.Claim(ctx, now, time.Minute, "worker-2")
 	if err != nil || event != nil {
@@ -83,7 +87,7 @@ func TestEnrollmentOutboxAtomicityAndLease(t *testing.T) {
 		t.Fatal("delivered event claimed again")
 	}
 	page, err := store.ListInstallations(ctx, port.InstallationListQuery{Limit: 1, NodeID: "outbox-node", Status: "ACTIVE"})
-	if err != nil || len(page.Items) != 1 || page.Items[0].CredentialID != result.CredentialID {
+	if err != nil || len(page.Items) != 1 || page.Items[0].EnrollmentID != result.EnrollmentID {
 		t.Fatal("canonical list mismatch", err)
 	}
 }

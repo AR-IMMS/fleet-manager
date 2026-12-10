@@ -8,12 +8,22 @@ import (
 	"net/http"
 	"reflect"
 	"strings"
+	"time"
 
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port"
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/session"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 	"github.com/open-telemetry/opamp-go/protobufs"
 	"github.com/open-telemetry/opamp-go/server/types"
 )
+
+const serverCapabilities = uint64(
+	protobufs.ServerCapabilities_ServerCapabilities_AcceptsStatus |
+		protobufs.ServerCapabilities_ServerCapabilities_OffersRemoteConfig |
+		protobufs.ServerCapabilities_ServerCapabilities_AcceptsEffectiveConfig,
+)
+
+var serverCustomCapabilities = []string{"io.arimms.snapshot.v1", "io.arimms.diagnostics.v1"}
 
 // ConnectionAuthenticator is the delivery-owned authentication dependency.
 // Implementations must honor cancellation and return safe application error classifications.
@@ -34,6 +44,7 @@ type CallbackAdapter struct {
 	authenticator ConnectionAuthenticator
 	authorizer    SupervisorSessionAuthorizer
 	logger        *slog.Logger
+	registry      *session.Registry
 }
 
 // NewCallbackAdapter constructs an OpAMP callback adapter.
@@ -60,6 +71,7 @@ func NewCallbackAdapter(
 		authenticator: authenticator,
 		authorizer:    authorizer,
 		logger:        logger,
+		registry:      session.NewRegistry(),
 	}, nil
 }
 
@@ -108,14 +120,30 @@ func (h *CallbackAdapter) onConnecting(r *http.Request) types.ConnectionResponse
 // connectionCallbacks creates handlers bound to one authenticated identity.
 //
 // The principal is captured directly rather than recovered from client-reported
-// metadata. Connection callbacks do not establish global session ownership yet.
+// metadata. A socket becomes the current owner only after UID authorization.
 func (h *CallbackAdapter) connectionCallbacks(
 	principal domain.Principal,
 ) types.ConnectionCallbacks {
-	logger := h.logger.With("installation_id", principal.InstallationID())
+	logger := h.logger.With("agent_id", principal.AgentID().String())
+	var lease *session.Lease
+	closeConn := func(conn types.Connection) {
+		h.registry.Close(lease, time.Now().UTC())
+		if err := conn.Disconnect(); err != nil {
+			logger.Debug("OpAMP connection close returned an error")
+		}
+	}
 
 	return types.ConnectionCallbacks{
-		OnConnected: func(ctx context.Context, _ types.Connection) {
+		OnConnected: func(ctx context.Context, conn types.Connection) {
+			lease = h.registry.Open(principal, func() {
+				if err := conn.Disconnect(); err != nil {
+					logger.Debug("OpAMP connection close returned an error")
+				}
+			})
+			if lease == nil {
+				closeConn(conn)
+				return
+			}
 			logger.InfoContext(ctx, "OpAMP connection established")
 		},
 
@@ -124,14 +152,16 @@ func (h *CallbackAdapter) connectionCallbacks(
 			conn types.Connection,
 			message *protobufs.AgentToServer,
 		) *protobufs.ServerToAgent {
+			if lease == nil || ctx.Err() != nil {
+				closeConn(conn)
+				return nil
+			}
 			// OpAMP instance identifiers contain exactly 16 bytes. An invalid
 			// identifier cannot be used to correlate a protocol response.
 			if message == nil || len(message.InstanceUid) != 16 {
 				logger.WarnContext(ctx, "OpAMP message rejected: invalid instance UID")
 
-				if err := conn.Disconnect(); err != nil {
-					logger.DebugContext(ctx, "OpAMP connection close returned an error")
-				}
+				closeConn(conn)
 
 				return nil
 			}
@@ -141,21 +171,88 @@ func (h *CallbackAdapter) connectionCallbacks(
 				} else {
 					logger.WarnContext(ctx, "OpAMP message rejected: identity store unavailable")
 				}
-				if disconnectErr := conn.Disconnect(); disconnectErr != nil {
-					logger.DebugContext(ctx, "OpAMP connection close returned an error")
-				}
+				closeConn(conn)
 				return nil
 			}
 
-			// This bootstrap response advertises no server capabilities.
-			// Status acceptance and remote configuration are introduced only
-			// when their application behavior and tests exist.
-			return &protobufs.ServerToAgent{
-				InstanceUid: append([]byte(nil), message.InstanceUid...),
+			uidCopy := append([]byte(nil), message.InstanceUid...)
+			h.registry.BindRemoteConfigSender(lease, func(sendCtx context.Context, cfgHash, rawYAML []byte) error {
+				return conn.Send(sendCtx, &protobufs.ServerToAgent{
+					InstanceUid:  uidCopy,
+					Capabilities: serverCapabilities,
+					RemoteConfig: &protobufs.AgentRemoteConfig{
+						Config: &protobufs.AgentConfigMap{
+							ConfigMap: map[string]*protobufs.AgentConfigObject{
+								"": {
+									Body:        append([]byte(nil), rawYAML...),
+									ContentType: "text/yaml",
+								},
+							},
+						},
+						ConfigHash: append([]byte(nil), cfgHash...),
+					},
+				})
+			})
+			h.registry.BindCustomMessageSender(lease, func(sendCtx context.Context, capability, msgType string, data []byte) error {
+				return conn.Send(sendCtx, &protobufs.ServerToAgent{
+					InstanceUid:  uidCopy,
+					Capabilities: serverCapabilities,
+					CustomMessage: &protobufs.CustomMessage{
+						Capability: capability,
+						Type:       msgType,
+						Data:       append([]byte(nil), data...),
+					},
+				})
+			})
+			h.registry.BindCommandSender(lease, func(sendCtx context.Context) error {
+				return conn.Send(sendCtx, &protobufs.ServerToAgent{
+					InstanceUid:  uidCopy,
+					Capabilities: serverCapabilities,
+					Command: &protobufs.ServerToAgentCommand{
+						Type: protobufs.CommandType_CommandType_Restart,
+					},
+				})
+			})
+			if ctx.Err() != nil || !h.registry.Accept(lease, time.Now().UTC()) {
+				closeConn(conn)
+				return nil
 			}
+			if message.CustomCapabilities != nil {
+				h.registry.UpdateCustomCapabilities(lease, message.CustomCapabilities.GetCapabilities())
+			}
+			if message.CustomMessage != nil {
+				h.registry.DeliverCustomMessage(
+					lease,
+					message.CustomMessage.GetCapability(),
+					message.CustomMessage.GetType(),
+					message.CustomMessage.GetData(),
+				)
+			}
+			result := h.registry.ObserveReportContext(ctx, lease, normalizeReport(message), time.Now().UTC())
+			if !result.Accepted {
+				closeConn(conn)
+				return nil
+			}
+			response := &protobufs.ServerToAgent{
+				InstanceUid:  append([]byte(nil), message.InstanceUid...),
+				Capabilities: serverCapabilities,
+			}
+			if result.RequestFullState || message.SequenceNum == 0 || message.CustomCapabilities != nil {
+				response.CustomCapabilities = &protobufs.CustomCapabilities{
+					Capabilities: append([]string(nil), serverCustomCapabilities...),
+				}
+			}
+			if result.RequestFullState {
+				response.Flags |= uint64(protobufs.ServerToAgentFlags_ServerToAgentFlags_ReportFullState)
+			}
+			if result.RequestAvailableComponents {
+				response.Flags |= uint64(protobufs.ServerToAgentFlags_ServerToAgentFlags_ReportAvailableComponents)
+			}
+			return response
 		},
 
 		OnConnectionClose: func(_ types.Connection) {
+			h.registry.Close(lease, time.Now().UTC())
 			logger.Info("OpAMP connection closed")
 		},
 
@@ -213,3 +310,6 @@ func unauthorized() types.ConnectionResponse {
 		},
 	}
 }
+
+// Sessions exposes process-local evidence and exact-enrollment invalidation.
+func (h *CallbackAdapter) Sessions() *session.Registry { return h.registry }

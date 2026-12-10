@@ -31,15 +31,17 @@ func validateOpAMPEndpoint(value string) error {
 
 // ExchangeInvitationUseCase coordinates invitation exchange.
 type ExchangeInvitationUseCase struct {
-	Store         port.EnrollmentStore
-	Lifetimes     EnrollmentLifetimes
-	Entropy       io.Reader
-	Now           func() time.Time
-	OpAMPEndpoint string
+	Store            port.EnrollmentStore
+	Lifetimes        EnrollmentLifetimes
+	Entropy          io.Reader
+	Now              func() time.Time
+	OpAMPEndpoint    string
+	EnrolledObserver port.AgentEnrolledObserver
 }
 
-// Execute validates an invitation and returns one generated credential. The
-// store atomically redeems the invitation and retains an encrypted replay result.
+// Execute validates an invitation and returns one generated credential pair. The
+// store atomically redeems the invitation, persists Agent/Enrollment/Credentials,
+// and retains an encrypted replay result.
 func (s ExchangeInvitationUseCase) Execute(
 	ctx context.Context,
 	command ExchangeInvitationCommand,
@@ -53,8 +55,9 @@ func (s ExchangeInvitationUseCase) Execute(
 	if err := validateEnrollmentInput(command.AttemptID, "attempt ID"); err != nil {
 		return domain.EnrollmentResult{}, err
 	}
-	if err := validateEnrollmentInput(command.AgentID, "Agent ID"); err != nil {
-		return domain.EnrollmentResult{}, err
+	agentID, err := domain.ParseAgentID(command.AgentID)
+	if err != nil {
+		return domain.EnrollmentResult{}, fmt.Errorf("enrollment Agent ID is invalid: %w", err)
 	}
 	if len(command.InvitationToken) < 32 || strings.TrimSpace(command.InvitationToken) != command.InvitationToken {
 		return domain.EnrollmentResult{}, fmt.Errorf("invitation secret is invalid")
@@ -66,6 +69,10 @@ func (s ExchangeInvitationUseCase) Execute(
 		return domain.EnrollmentResult{}, err
 	}
 
+	enrollmentID, err := newUUIDv4(entropy(s.Entropy))
+	if err != nil {
+		return domain.EnrollmentResult{}, fmt.Errorf("generate enrollment ID: %w", err)
+	}
 	credentialID, err := randomSecret(entropy(s.Entropy), 18)
 	if err != nil {
 		return domain.EnrollmentResult{}, fmt.Errorf("generate credential ID: %w", err)
@@ -85,19 +92,33 @@ func (s ExchangeInvitationUseCase) Execute(
 	otlpExpiry := now(s.Now).Add(90 * 24 * time.Hour)
 	attempt := domain.EnrollmentAttempt{
 		AttemptID:           command.AttemptID,
-		AgentID:             command.AgentID,
+		AgentID:             agentID.String(),
+		EnrollmentID:        enrollmentID,
 		InvitationTokenHash: digest(command.InvitationToken),
 		RecoveryProofHash:   digest(command.RecoveryProof),
 		RecoveryUntil:       now(s.Now).Add(s.Lifetimes.RecoveryTTL),
 		Result: domain.EnrollmentResult{
-			AgentID:        command.AgentID,
+			AgentID:        agentID.String(),
+			EnrollmentID:   enrollmentID,
 			CredentialID:   credentialID,
 			Credential:     credential,
 			OpAMPEndpoint:  s.OpAMPEndpoint,
 			OTLPCredential: &domain.OTLPCredential{ID: otlpCredentialID, Token: otlpCredential, Scope: "otlp.write", ExpiresAt: &otlpExpiry},
 		},
 	}
-	return s.Store.Enroll(ctx, attempt)
+	res, err := s.Store.Enroll(ctx, attempt)
+	if err != nil {
+		return domain.EnrollmentResult{}, err
+	}
+	if s.EnrolledObserver != nil {
+		s.EnrolledObserver.OnAgentEnrolled(ctx, port.AgentEnrolledEvent{
+			AgentID:      agentID,
+			EnrollmentID: res.EnrollmentID,
+			NodeID:       res.NodeID,
+			EnrolledAt:   now(s.Now),
+		})
+	}
+	return res, nil
 }
 
 // RecoverEnrollmentUseCase coordinates enrollment recovery.
@@ -106,11 +127,11 @@ type RecoverEnrollmentUseCase struct {
 	Lifetimes EnrollmentLifetimes
 }
 
-// Execute returns the same enrollment result only when the attempt, installation,
+// Execute returns the same enrollment result only when the attempt, Agent,
 // and high-entropy recovery proof all match the persisted exchange.
 func (s RecoverEnrollmentUseCase) Execute(
 	ctx context.Context,
-	attemptID, agentID, recoveryProof string,
+	attemptID, agentIDRaw, recoveryProof string,
 ) (domain.EnrollmentResult, error) {
 	if err := s.Lifetimes.validate(s.Store != nil); err != nil {
 		return domain.EnrollmentResult{}, err
@@ -121,11 +142,12 @@ func (s RecoverEnrollmentUseCase) Execute(
 	if err := validateEnrollmentInput(attemptID, "attempt ID"); err != nil {
 		return domain.EnrollmentResult{}, err
 	}
-	if err := validateEnrollmentInput(agentID, "Agent ID"); err != nil {
-		return domain.EnrollmentResult{}, err
+	agentID, err := domain.ParseAgentID(agentIDRaw)
+	if err != nil {
+		return domain.EnrollmentResult{}, fmt.Errorf("enrollment Agent ID is invalid: %w", err)
 	}
 	if len(recoveryProof) < 32 || strings.TrimSpace(recoveryProof) != recoveryProof {
 		return domain.EnrollmentResult{}, domain.ErrEnrollmentRecoveryRejected
 	}
-	return s.Store.Recover(ctx, attemptID, agentID, digest(recoveryProof))
+	return s.Store.Recover(ctx, attemptID, agentID.String(), digest(recoveryProof))
 }

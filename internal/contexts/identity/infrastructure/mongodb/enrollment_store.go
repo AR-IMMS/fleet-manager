@@ -17,10 +17,11 @@ import (
 var errEnrollmentStoreUnavailable = domain.ErrEnrollmentUnavailable
 
 // MongoEnrollmentStore persists recoverable enrollment results as authenticated
-// ciphertext. Enrollment and credential insertion share a Mongo transaction.
+// ciphertext. Agent, Enrollment, and Credential writes share a Mongo transaction.
 type MongoEnrollmentStore struct {
 	database    *mongo.Database
 	client      *mongo.Client
+	agents      *MongoAgentRepository
 	credentials *MongoCredentialStore
 	aead        cipher.AEAD
 	clock       func() time.Time
@@ -51,6 +52,10 @@ func NewMongoEnrollmentStore(database *mongo.Database, encryptionKey []byte) (*M
 	if err != nil {
 		return nil, fmt.Errorf("initialize enrollment encryption: %w", err)
 	}
+	agents, err := NewMongoAgentRepository(database)
+	if err != nil {
+		return nil, err
+	}
 	credentials, err := NewMongoCredentialStore(database)
 	if err != nil {
 		return nil, err
@@ -58,6 +63,7 @@ func NewMongoEnrollmentStore(database *mongo.Database, encryptionKey []byte) (*M
 	return &MongoEnrollmentStore{
 		database:    database,
 		client:      database.Client(),
+		agents:      agents,
 		credentials: credentials,
 		aead:        aead,
 		clock:       func() time.Time { return time.Now().UTC() },

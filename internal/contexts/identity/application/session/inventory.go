@@ -1,0 +1,107 @@
+package session
+
+import (
+	"context"
+	"time"
+
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port"
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
+)
+
+const (
+	// Pinned Supervisor uses the native 30-second heartbeat. Allow three intervals.
+	LivenessBudget  = 90 * time.Second
+	HandshakeBudget = 15 * time.Second
+	// OpAMP AgentCapabilities bits, as specified on the protocol wire.
+	AcceptsRemoteConfig        uint64 = 0x2
+	AcceptsRestartCommand      uint64 = 0x400
+	ReportsHealth              uint64 = 0x800
+	ReportsHeartbeat           uint64 = 0x2000
+	ReportsAvailableComponents uint64 = 0x4000
+)
+
+// SetObservationStore is composition-time only, before the server starts.
+func (r *Registry) SetObservationStore(store port.ObservationStore) { r.store = store }
+
+// Expire closes silent heartbeat-capable owners and incomplete admissions.
+// Non-heartbeating clients become UNKNOWN on read, not falsely disconnected.
+func (r *Registry) Expire(now time.Time) {
+	r.mu.Lock()
+	candidates := make([]*Lease, 0, len(r.pending))
+	for l := range r.pending {
+		candidates = append(candidates, l)
+	}
+	r.mu.Unlock()
+	var closes []func()
+	for _, l := range candidates {
+		lock := r.agentLock(l.principal.AgentID())
+		lock.Lock()
+		r.mu.Lock()
+		if _, ok := r.pending[l]; ok {
+			expired := l.snapshot.Status == Unknown && now.Sub(l.openedAt) >= HandshakeBudget
+			if l.snapshot.Status == Online && l.observation.AdvertisedCapabilities&ReportsHeartbeat != 0 {
+				expired = now.Sub(l.snapshot.LastSeenAt) >= LivenessBudget
+			}
+			if expired {
+				closes = append(closes, l.disconnect)
+				r.endLocked(l, now)
+			}
+		}
+		r.mu.Unlock()
+		lock.Unlock()
+	}
+	for _, closeConn := range closes {
+		closeConn()
+	}
+}
+
+// Evidence is a consistent process-local snapshot plus durable last-known facts.
+// Live is false for restored evidence, even if the stored timestamp is recent.
+type Evidence struct {
+	Connectivity Snapshot
+	Observation  Observation
+	Live         bool
+}
+
+func (r *Registry) ReadEvidence(ctx context.Context, id domain.AgentID, enrollment string, now time.Time) (Evidence, error) {
+	result, store := r.currentEvidence(id, enrollment, now)
+	if !result.Observation.ReceivedAt.IsZero() || store == nil || enrollment == "" {
+		return result, nil
+	}
+
+	old, _, found, err := store.LoadObservation(ctx, id, enrollment)
+	latest, _ := r.currentEvidence(id, enrollment, now)
+	if !latest.Observation.ReceivedAt.IsZero() {
+		return latest, nil
+	}
+	if err != nil {
+		return Evidence{}, err
+	}
+	if found {
+		latest.Observation = old
+		if latest.Connectivity.LastSeenAt.IsZero() {
+			latest.Connectivity.LastSeenAt = old.ReceivedAt
+		}
+	}
+	return latest, nil
+}
+
+func (r *Registry) currentEvidence(id domain.AgentID, enrollment string, now time.Time) (Evidence, port.ObservationStore) {
+	agentLock := r.agentLock(id)
+	agentLock.Lock()
+	r.mu.Lock()
+	result := Evidence{Connectivity: Snapshot{AgentID: id, EnrollmentID: enrollment, Status: Unknown}}
+	l := r.latest[id]
+	if l != nil && l.principal.EnrollmentID() == enrollment {
+		result.Connectivity = l.snapshot
+		if result.Connectivity.Status == Online && now.Sub(l.snapshot.LastSeenAt) >= LivenessBudget {
+			result.Connectivity.Status = Unknown
+		}
+		result.Observation = l.observation.Clone()
+		result.Live = result.Connectivity.Status == Online && !l.observation.ReceivedAt.IsZero() && now.Sub(l.observation.ReceivedAt) < LivenessBudget
+	}
+	store := r.store
+	r.mu.Unlock()
+	agentLock.Unlock()
+	return result, store
+}

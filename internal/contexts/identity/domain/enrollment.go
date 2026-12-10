@@ -24,6 +24,26 @@ const (
 	InvitationExpired   EnrollmentInvitationStatus = "EXPIRED"
 )
 
+// EnrollmentStatus represents the trust lifecycle of one enrollment generation.
+type EnrollmentStatus string
+
+const (
+	EnrollmentActive  EnrollmentStatus = "ACTIVE"
+	EnrollmentRevoked EnrollmentStatus = "REVOKED"
+)
+
+// Enrollment is an immutable trust generation for one Agent, optionally linked
+// to an external Core Node reference.
+type Enrollment struct {
+	ID           string
+	AgentID      AgentID
+	InvitationID string
+	NodeID       string
+	Status       EnrollmentStatus
+	EnrolledAt   time.Time
+	RevokedAt    *time.Time
+}
+
 // EnrollmentGateStatus is the Core-controlled state for one Node's enrollments.
 type EnrollmentGateStatus string
 
@@ -31,16 +51,6 @@ const (
 	EnrollmentGateOpen   EnrollmentGateStatus = "OPEN"
 	EnrollmentGateClosed EnrollmentGateStatus = "CLOSED"
 )
-
-// EnrollmentGate is the durable Core-controlled enrollment state for one Node.
-// EnrollmentGate reports the state and prior Agent binding observed by Core.
-type EnrollmentGate struct {
-	NodeID        string
-	Status        EnrollmentGateStatus
-	OperationID   string
-	Version       int64
-	BoundAgentIDs []string
-}
 
 // EnrollmentInvitation is the in-memory result of a preapproved installation.
 // Secret is returned only to the trusted Core caller and is encrypted by the
@@ -52,6 +62,7 @@ type EnrollmentInvitation struct {
 	Fingerprint     string
 	ActorID         string
 	NodeID          string
+	TargetAgentID   AgentID
 	InvitationID    string
 	Secret          string
 	Status          EnrollmentInvitationStatus
@@ -65,6 +76,7 @@ type EnrollmentInvitation struct {
 type EnrollmentAttempt struct {
 	AttemptID           string
 	AgentID             string
+	EnrollmentID        string
 	InvitationTokenHash string
 	RecoveryProofHash   string
 	RecoveryUntil       time.Time
@@ -83,6 +95,7 @@ type OTLPCredential struct {
 type EnrollmentResult struct {
 	AgentID             string
 	NodeID              string
+	EnrollmentID        string
 	CredentialID        string
 	Credential          string
 	OpAMPEndpoint       string
@@ -90,22 +103,20 @@ type EnrollmentResult struct {
 	OTLPCredential      *OTLPCredential
 }
 
-// EnrollmentStatus is a secret-free enrollment summary for Core reconciliation.
-type EnrollmentStatus struct {
+// EnrollmentStatusSummary is a secret-free enrollment summary for Core reconciliation.
+type EnrollmentStatusSummary struct {
 	OperationID  string
 	InvitationID string
 	NodeID       string
 	Status       string
 	AgentID      string
-	CredentialID string
+	EnrollmentID string
 }
 
-// EnrollmentInstallation is a secret-free view of one Fleet credential binding.
-// Status is ACTIVE or REVOKED; the Supervisor UID remains Fleet-owned and is
-// intentionally omitted from Core's Node projection. CredentialID is the
-// non-secret OpAMP generation of the selected record, not an authorization proof.
+// EnrollmentInstallation is a secret-free view of one Fleet Agent and its current
+// or latest enrollment generation.
 type EnrollmentInstallation struct {
-	CredentialID   string
+	EnrollmentID   string
 	InstallationID string
 	NodeID         string
 	Status         string
@@ -120,6 +131,9 @@ func (i EnrollmentInvitation) Validate() error {
 		if value == "" || strings.TrimSpace(value) != value {
 			return ErrEnrollmentConflict
 		}
+	}
+	if i.TargetAgentID != "" && !i.TargetAgentID.Valid() {
+		return ErrEnrollmentConflict
 	}
 	if i.Status != InvitationPending || i.ExpiresAt.IsZero() {
 		return ErrEnrollmentConflict

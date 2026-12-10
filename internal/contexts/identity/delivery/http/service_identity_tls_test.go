@@ -16,11 +16,11 @@ import (
 )
 
 // TestServiceIdentityOverTLS exercises the real TLS listener and mounted
-// introspection route. The Core probe exercises coreActor, not a business API.
+// OTLP introspection route.
 func TestServiceIdentityOverTLS(t *testing.T) {
 	f := pki.New(t)
 	service := enrollmentTestUseCases(&httpEnrollmentStore{})
-	handler, err := NewEnrollmentRoutes(&service, "fleet-core")
+	handler, err := NewEnrollmentRoutes(&service)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,14 +37,6 @@ func TestServiceIdentityOverTLS(t *testing.T) {
 	}
 	router := chi.NewRouter()
 	handler.Mount(router)
-	const probe = "/test-only/core-identity"
-	router.Get(probe, func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := handler.core.coreActor(r); !ok {
-			w.WriteHeader(http.StatusUnauthorized)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	})
 	const introspect = "/internal/v1/otlp/credentials/introspect"
 	server, err := httpserver.New(httpserver.Options{
 		ListenAddress: "127.0.0.1:0", TLSCertFile: f.Server.CertFile, TLSKeyFile: f.Server.KeyFile, ClientCAFile: f.ClientCAFile,
@@ -69,13 +61,9 @@ func TestServiceIdentityOverTLS(t *testing.T) {
 		status     int
 		verify     bool
 	}{
-		{"FM-AUTH-01/core_probe", probe, &f.Core, http.StatusNoContent, false},
 		{"FM-AUTH-02/ingress_introspection", introspect, &f.Ingress, http.StatusOK, true},
 		{"FM-AUTH-03/core_to_introspection", introspect, &f.Core, http.StatusUnauthorized, false},
-		{"FM-AUTH-04/ingress_to_core_probe", probe, &f.Ingress, http.StatusUnauthorized, false},
-		{"FM-AUTH-05/unknown_to_core_probe", probe, &f.Unknown, http.StatusUnauthorized, false},
 		{"FM-AUTH-05/unknown_to_introspection", introspect, &f.Unknown, http.StatusUnauthorized, false},
-		{"FM-AUTH-06/no_cert_core_probe", probe, nil, http.StatusUnauthorized, false},
 		{"FM-AUTH-06/no_cert_introspection", introspect, nil, http.StatusUnauthorized, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -17,7 +17,7 @@ import (
 
 func TestEnrollmentPublisherAcknowledgement(t *testing.T) {
 	key := strings.Repeat("ab", 32)
-	event := domain.EnrollmentCompleted{EventID: "enrollment:invitation-1", EventType: "fleet.enrollment.completed", SchemaVersion: 1}
+	event := domain.EnrollmentCompleted{EventID: "enrollment:invitation-1", EventType: "fleet.enrollment.completed", SchemaVersion: 2}
 	for _, test := range []struct {
 		name    string
 		status  int
@@ -69,7 +69,7 @@ func TestEnrollmentPublisherAcknowledgement(t *testing.T) {
 // A lost receipt must not change the immutable payload on redelivery.
 func TestEnrollmentPublisherLostReceiptRedelivery(t *testing.T) {
 	key := strings.Repeat("ab", 32)
-	event := domain.EnrollmentCompleted{EventID: "enrollment:invitation-1", EventType: "fleet.enrollment.completed", SchemaVersion: 1}
+	event := domain.EnrollmentCompleted{EventID: "enrollment:invitation-1", EventType: "fleet.enrollment.completed", SchemaVersion: 2}
 	var first map[string]string
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

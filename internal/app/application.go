@@ -108,6 +108,11 @@ func (a *Application) Run(ctx context.Context) (runErr error) {
 			return fmt.Errorf("restate host exited unexpectedly")
 		}
 		return fmt.Errorf("restate host failed: %w", err)
+	case err, ok := <-grpcErrors(runtime):
+		if !ok || err == nil {
+			return fmt.Errorf("gRPC server exited unexpectedly")
+		}
+		return fmt.Errorf("gRPC server failed: %w", err)
 	case err, ok := <-opampErrors(runtime):
 		if !ok || err == nil {
 			return fmt.Errorf("OpAMP server exited unexpectedly")
@@ -130,4 +135,11 @@ func restateErrors(runtime *runtimeState) <-chan error {
 		return nil
 	}
 	return runtime.restate.Errors()
+}
+
+func grpcErrors(runtime *runtimeState) <-chan error {
+	if runtime == nil || runtime.grpc == nil {
+		return nil
+	}
+	return runtime.grpc.Errors()
 }

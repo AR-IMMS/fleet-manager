@@ -4,6 +4,7 @@ package mongodb
 
 import (
 	"errors"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -11,15 +12,13 @@ import (
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/usecase"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
+	"github.com/google/uuid"
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 func TestEnrollmentGateCompensationIsVersionFenced(t *testing.T) {
 	ctx, database := newMigrationTestDatabase(t)
-	if err := Migrate(ctx, database); err != nil {
-		t.Fatal(err)
-	}
-	if err := EnsureIndexes(ctx, database); err != nil {
+	if err := InitializeSchema(ctx, database); err != nil {
 		t.Fatal(err)
 	}
 	store, err := NewMongoEnrollmentStore(database, []byte("0123456789abcdef0123456789abcdef"))
@@ -29,26 +28,38 @@ func TestEnrollmentGateCompensationIsVersionFenced(t *testing.T) {
 	if err := store.VerifyTransactionSupport(ctx); err != nil {
 		t.Fatal(err)
 	}
-
-	if err := store.credentials.storeCredentialForNode(ctx, "agent-compensate", "node-compensate", "credential-compensate", "token-compensate-012345678901234567890123456789"); err != nil {
+	useCases := newTestEnrollmentUseCases(store, store.credentials, usecase.EnrollmentLifetimes{DefaultInviteTTL: time.Minute, MaximumInviteTTL: time.Hour, RecoveryTTL: time.Hour}, "wss://fleet.example.test/v1/opamp")
+	invite, err := useCases.Create.Execute(ctx, usecase.CreateInvitationCommand{
+		OperationID: "op-compensate", CorePrincipalID: "core", IdempotencyKey: "key-compensate",
+		ActorID: "operator", NodeID: "node-compensate",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	agentID := uuid.NewString()
+	enrolled, err := useCases.Exchange.Execute(ctx, usecase.ExchangeInvitationCommand{
+		AttemptID: "attempt-compensate", AgentID: agentID, InvitationToken: invite.Secret,
+		RecoveryProof: "recovery-compensate-012345678901234567890123456789",
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
 	closed, err := store.CloseGate(ctx, "node-compensate", "lifecycle-op")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if closed.PreviousState != domain.EnrollmentGateOpen || closed.Version != 1 || closed.ActiveInstallationID != "agent-compensate" || closed.ActiveBindingID != "credential-compensate" {
+	if closed.PreviousState != domain.EnrollmentGateOpen || closed.Version != 1 || closed.ActiveInstallationID != agentID || closed.ActiveBindingID != enrolled.EnrollmentID {
 		t.Fatalf("close transition = %+v", closed)
 	}
 	replay, err := store.CloseGate(ctx, "node-compensate", "lifecycle-op")
 	if err != nil || replay.Version != closed.Version {
 		t.Fatalf("close replay=%+v err=%v", replay, err)
 	}
-	if _, err := store.ChangeGate(ctx, port.ChangeEnrollmentGateCommand{OperationID: "legacy-op", NodeID: "node-compensate", Status: domain.EnrollmentGateOpen}); !errors.Is(err, domain.ErrEnrollmentConflict) {
-		t.Fatalf("legacy gate mutation during pending transition error=%v", err)
+	if err := store.CompleteGate(ctx, "node-compensate", "other-op", closed.Version, domain.EnrollmentGateOpen); !errors.Is(err, domain.ErrEnrollmentNotFound) {
+		t.Fatalf("missing operation completion error=%v", err)
 	}
-	if err := store.CompleteGate(ctx, "node-compensate", "other-op", closed.Version, domain.EnrollmentGateOpen); !errors.Is(err, domain.ErrEnrollmentConflict) {
-		t.Fatalf("wrong operation completion error=%v", err)
+	if err := store.CompleteGate(ctx, "node-compensate", "lifecycle-op", closed.Version+1, domain.EnrollmentGateOpen); !errors.Is(err, domain.ErrEnrollmentConflict) {
+		t.Fatalf("wrong version completion error=%v", err)
 	}
 	if err := store.CompleteGate(ctx, "node-compensate", "lifecycle-op", closed.Version, domain.EnrollmentGateOpen); err != nil {
 		t.Fatal(err)
@@ -68,17 +79,14 @@ func TestEnrollmentGateCompensationIsVersionFenced(t *testing.T) {
 
 func TestInstallationLookupsAreSecretFreeAndReflectRevocation(t *testing.T) {
 	ctx, database := newMigrationTestDatabase(t)
-	if err := Migrate(ctx, database); err != nil {
-		t.Fatal("apply identity schema migration", err)
-	}
-	if err := EnsureIndexes(ctx, database); err != nil {
-		t.Fatal("reconcile identity indexes", err)
+	if err := InitializeSchema(ctx, database); err != nil {
+		t.Fatal("initialize identity schema", err)
 	}
 	store, err := NewMongoEnrollmentStore(database, []byte("0123456789abcdef0123456789abcdef"))
 	if err != nil {
 		t.Fatal("create enrollment store", err)
 	}
-	useCases := newTestEnrollmentUseCases(store, nil, usecase.EnrollmentLifetimes{DefaultInviteTTL: 10 * time.Minute, MaximumInviteTTL: time.Hour, RecoveryTTL: 24 * time.Hour}, "wss://fleet.example.test/v1/opamp")
+	useCases := newTestEnrollmentUseCases(store, store.credentials, usecase.EnrollmentLifetimes{DefaultInviteTTL: 10 * time.Minute, MaximumInviteTTL: time.Hour, RecoveryTTL: 24 * time.Hour}, "wss://fleet.example.test/v1/opamp")
 	invitation, err := useCases.Create.Execute(ctx, usecase.CreateInvitationCommand{
 		OperationID: "operation-installation-read", CorePrincipalID: "core-service", IdempotencyKey: "idempotency-installation-read",
 		ActorID: "core-service", NodeID: "node-installation-read",
@@ -87,7 +95,7 @@ func TestInstallationLookupsAreSecretFreeAndReflectRevocation(t *testing.T) {
 		t.Fatal("create invitation", err)
 	}
 	result, err := useCases.Exchange.Execute(ctx, usecase.ExchangeInvitationCommand{
-		AttemptID: "attempt-installation-read", AgentID: "agent-installation-read",
+		AttemptID: "attempt-installation-read", AgentID: uuid.NewString(),
 		InvitationToken: invitation.Secret, RecoveryProof: "recovery-proof-installation-read-012345678901234567890",
 	})
 	if err != nil {
@@ -101,7 +109,7 @@ func TestInstallationLookupsAreSecretFreeAndReflectRevocation(t *testing.T) {
 	if err != nil {
 		t.Fatal("get active installation by Node ID", err)
 	}
-	if byID.InstallationID != result.AgentID || byID.NodeID != result.NodeID || byID.Status != "ACTIVE" || byID.CredentialID != result.CredentialID || byNode != byID {
+	if byID.InstallationID != result.AgentID || byID.NodeID != result.NodeID || byID.Status != "ACTIVE" || byID.EnrollmentID != result.EnrollmentID || byNode != byID {
 		t.Fatalf("installation lookup returned inconsistent binding: byID=%+v byNode=%+v", byID, byNode)
 	}
 	encoded, err := bson.Marshal(byID)
@@ -111,11 +119,13 @@ func TestInstallationLookupsAreSecretFreeAndReflectRevocation(t *testing.T) {
 	if strings.Contains(string(encoded), result.Credential) || strings.Contains(string(encoded), invitation.Secret) {
 		t.Fatal("installation lookup value contains a credential or invitation secret")
 	}
-	if err := store.credentials.Revoke(ctx, result.CredentialID); err != nil {
+	if err := store.credentials.RevokeEnrollment(ctx, port.RevokeEnrollmentCommand{
+		NodeID: result.NodeID, AgentID: result.AgentID, ExpectedBindingID: result.EnrollmentID,
+	}); err != nil {
 		t.Fatal("revoke credential", err)
 	}
 	revoked, err := useCases.Queries.GetInstallationByAgentID(ctx, result.AgentID)
-	if err != nil || revoked.Status != "REVOKED" || revoked.CredentialID != result.CredentialID {
+	if err != nil || revoked.Status != "REVOKED" || revoked.EnrollmentID != result.EnrollmentID {
 		t.Fatalf("installation lookup should reflect revocation: installation=%+v err=%v", revoked, err)
 	}
 	if _, err := useCases.Queries.GetActiveInstallationByNode(ctx, result.NodeID); !errors.Is(err, domain.ErrEnrollmentNotFound) {
@@ -125,11 +135,8 @@ func TestInstallationLookupsAreSecretFreeAndReflectRevocation(t *testing.T) {
 
 func TestRevokedAgentCanReEnrollWithoutLosingCredentialHistory(t *testing.T) {
 	ctx, database := newMigrationTestDatabase(t)
-	if err := Migrate(ctx, database); err != nil {
-		t.Fatal("apply enrollment schema migration", err)
-	}
-	if err := EnsureIndexes(ctx, database); err != nil {
-		t.Fatal("reconcile enrollment indexes", err)
+	if err := InitializeSchema(ctx, database); err != nil {
+		t.Fatal("initialize enrollment schema", err)
 	}
 	store, err := NewMongoEnrollmentStore(database, []byte("0123456789abcdef0123456789abcdef"))
 	if err != nil {
@@ -155,7 +162,8 @@ func TestRevokedAgentCanReEnrollWithoutLosingCredentialHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal("first enrollment", err)
 	}
-	principal, err := domain.NewPrincipal(agentID, first.CredentialID)
+	firstEnrollmentID := lookupInvitationEnrollmentID(t, ctx, database, firstInvite.InvitationID)
+	principal, err := domain.NewPrincipal(agentID, firstEnrollmentID, first.CredentialID)
 	if err != nil {
 		t.Fatal("create first principal", err)
 	}
@@ -163,7 +171,9 @@ func TestRevokedAgentCanReEnrollWithoutLosingCredentialHistory(t *testing.T) {
 	if err := store.credentials.BindAndAuthorize(ctx, principal, uid); err != nil {
 		t.Fatal("bind first Supervisor UID", err)
 	}
-	if err := useCases.Revoke.Execute(ctx, agentID); err != nil {
+	if err := useCases.Revoke.Execute(ctx, port.RevokeEnrollmentCommand{
+		NodeID: nodeID, AgentID: agentID, ExpectedBindingID: firstEnrollmentID,
+	}); err != nil {
 		t.Fatal("revoke first credentials", err)
 	}
 	if _, err := store.credentials.Verify(ctx, first.Credential); !errors.Is(err, domain.ErrCredentialRejected) {
@@ -174,7 +184,7 @@ func TestRevokedAgentCanReEnrollWithoutLosingCredentialHistory(t *testing.T) {
 	}
 	secondInvite, err := useCases.Create.Execute(ctx, usecase.CreateInvitationCommand{
 		OperationID: "operation-reenroll-2", CorePrincipalID: "core", IdempotencyKey: "key-reenroll-2",
-		ActorID: "operator", NodeID: nodeID,
+		ActorID: "operator", NodeID: nodeID, TargetAgentID: agentID,
 	})
 	if err != nil {
 		t.Fatal("create replacement invitation", err)
@@ -201,7 +211,8 @@ func TestRevokedAgentCanReEnrollWithoutLosingCredentialHistory(t *testing.T) {
 	if _, err := store.credentials.VerifyOTLP(ctx, second.OTLPCredential.Token); err != nil {
 		t.Fatalf("replacement OTLP credential: %v", err)
 	}
-	secondPrincipal, err := domain.NewPrincipal(agentID, second.CredentialID)
+	secondEnrollmentID := lookupInvitationEnrollmentID(t, ctx, database, secondInvite.InvitationID)
+	secondPrincipal, err := domain.NewPrincipal(agentID, secondEnrollmentID, second.CredentialID)
 	if err != nil {
 		t.Fatal("create replacement principal", err)
 	}
@@ -211,8 +222,8 @@ func TestRevokedAgentCanReEnrollWithoutLosingCredentialHistory(t *testing.T) {
 	if count, err := database.Collection(attemptsCollectionName).CountDocuments(ctx, bson.M{"agent_id": agentID}); err != nil || count != 2 {
 		t.Fatalf("retained attempts count=%d err=%v", count, err)
 	}
-	var credentials []record
-	cursor, err := database.Collection(collectionName).Find(ctx, bson.M{"agent_id": agentID})
+	var credentials []credentialRecord
+	cursor, err := database.Collection(credentialsCollectionName).Find(ctx, bson.M{"agent_id": agentID})
 	if err != nil {
 		t.Fatal("query credential history", err)
 	}
@@ -226,9 +237,9 @@ func TestRevokedAgentCanReEnrollWithoutLosingCredentialHistory(t *testing.T) {
 	active, revoked := 0, 0
 	for _, credential := range credentials {
 		switch credential.Status {
-		case "ACTIVE":
+		case string(domain.CredentialActive):
 			active++
-		case "REVOKED":
+		case string(domain.CredentialRevoked):
 			revoked++
 		default:
 			t.Fatalf("unexpected credential status %q", credential.Status)
@@ -238,12 +249,10 @@ func TestRevokedAgentCanReEnrollWithoutLosingCredentialHistory(t *testing.T) {
 		t.Fatalf("active/revoked credential history=%d/%d want 2/2", active, revoked)
 	}
 }
+
 func TestEnrollmentCancellationAndAgentCredentialRevocation(t *testing.T) {
 	ctx, database := newMigrationTestDatabase(t)
-	if err := Migrate(ctx, database); err != nil {
-		t.Fatal(err)
-	}
-	if err := EnsureIndexes(ctx, database); err != nil {
+	if err := InitializeSchema(ctx, database); err != nil {
 		t.Fatal(err)
 	}
 	store, err := NewMongoEnrollmentStore(database, []byte("0123456789abcdef0123456789abcdef"))
@@ -269,30 +278,139 @@ func TestEnrollmentCancellationAndAgentCredentialRevocation(t *testing.T) {
 	if err != nil || status.Status != string(domain.InvitationCancelled) {
 		t.Fatalf("cancelled status=%+v err=%v", status, err)
 	}
-	if _, err := useCases.Exchange.Execute(ctx, usecase.ExchangeInvitationCommand{AttemptID: "cancel-attempt", AgentID: "agent-cancel", InvitationToken: invitation.Secret, RecoveryProof: "recovery-cancel-012345678901234567890123456789"}); !errors.Is(err, domain.ErrInvitationRejected) {
+	if _, err := useCases.Exchange.Execute(ctx, usecase.ExchangeInvitationCommand{
+		AttemptID: "cancel-attempt", AgentID: uuid.NewString(), InvitationToken: invitation.Secret,
+		RecoveryProof: "recovery-cancel-012345678901234567890123456789",
+	}); !errors.Is(err, domain.ErrInvitationRejected) {
 		t.Fatalf("cancelled exchange error=%v", err)
 	}
 
-	if err := store.credentials.StoreActiveCredential(ctx, "agent-revoke", "credential-revoke", "token-revoke-012345678901234567890123456789"); err != nil {
+	revokeInvite, err := useCases.Create.Execute(ctx, usecase.CreateInvitationCommand{
+		OperationID: "revoke-op", CorePrincipalID: "core", IdempotencyKey: "revoke-key", ActorID: "operator", NodeID: "node-revoke",
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
-	otlpToken := "otlp-revoke-012345678901234567890123456789" // gitleaks:allow - synthetic test fixture
-	if err := store.credentials.storeScopedCredentialForNode(ctx, "agent-revoke", "", "otlp-credential-revoke", otlpToken, "otlp.write"); err != nil {
+	revokeAgentID := uuid.NewString()
+	enrolled, err := useCases.Exchange.Execute(ctx, usecase.ExchangeInvitationCommand{
+		AttemptID: "revoke-attempt", AgentID: revokeAgentID, InvitationToken: revokeInvite.Secret,
+		RecoveryProof: "recovery-revoke-012345678901234567890123456789",
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.credentials.VerifyOTLP(ctx, otlpToken); err != nil {
+	if _, err := store.credentials.VerifyOTLP(ctx, enrolled.OTLPCredential.Token); err != nil {
 		t.Fatalf("OTLP token before revocation: %v", err)
 	}
-	if err := useCases.Revoke.Execute(ctx, "agent-revoke"); err != nil {
+	revokeCmd := port.RevokeEnrollmentCommand{NodeID: "node-revoke", AgentID: revokeAgentID, ExpectedBindingID: enrolled.EnrollmentID}
+	if err := useCases.Revoke.Execute(ctx, revokeCmd); err != nil {
 		t.Fatal(err)
 	}
-	if err := useCases.Revoke.Execute(ctx, "agent-revoke"); err != nil {
+	if err := useCases.Revoke.Execute(ctx, revokeCmd); err != nil {
 		t.Fatalf("revoke replay: %v", err)
 	}
-	if _, err := store.credentials.Verify(ctx, "token-revoke-012345678901234567890123456789"); !errors.Is(err, domain.ErrCredentialRejected) {
+	if _, err := store.credentials.Verify(ctx, enrolled.Credential); !errors.Is(err, domain.ErrCredentialRejected) {
 		t.Fatalf("revoked token verify error=%v", err)
 	}
-	if _, err := store.credentials.VerifyOTLP(ctx, otlpToken); !errors.Is(err, domain.ErrCredentialRejected) {
+	if _, err := store.credentials.VerifyOTLP(ctx, enrolled.OTLPCredential.Token); !errors.Is(err, domain.ErrCredentialRejected) {
 		t.Fatalf("revoked OTLP token verify error=%v", err)
+	}
+}
+
+func TestRegistryReadsRepresentNodeLessAndRevokedOnlyAgents(t *testing.T) {
+	ctx, database := newMigrationTestDatabase(t)
+	if err := InitializeSchema(ctx, database); err != nil {
+		t.Fatal("initialize schema", err)
+	}
+	store, err := NewMongoEnrollmentStore(database, []byte("0123456789abcdef0123456789abcdef"))
+	if err != nil {
+		t.Fatal("create enrollment store", err)
+	}
+	agentRepo, err := NewMongoAgentRepository(database)
+	if err != nil {
+		t.Fatal("create agent repo", err)
+	}
+	useCases := newTestEnrollmentUseCases(store, store.credentials, usecase.EnrollmentLifetimes{
+		DefaultInviteTTL: 10 * time.Minute, MaximumInviteTTL: time.Hour, RecoveryTTL: 24 * time.Hour,
+	}, "wss://fleet.example.test/v1/opamp")
+
+	// Deterministic ascending UUIDs for cursor pagination verification.
+	activeAgentID := "10000000-0000-4000-8000-000000000001"
+	revokedAgentID := "20000000-0000-4000-8000-000000000002"
+	nodeLessAgentID := "30000000-0000-4000-8000-000000000003"
+
+	enrollAgent := func(suffix, nodeID, agentID string) domain.EnrollmentResult {
+		t.Helper()
+		inv, err := useCases.Create.Execute(ctx, usecase.CreateInvitationCommand{
+			OperationID: "op-reg-" + suffix, CorePrincipalID: "core", IdempotencyKey: "key-reg-" + suffix,
+			ActorID: "operator", NodeID: nodeID,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := useCases.Exchange.Execute(ctx, usecase.ExchangeInvitationCommand{
+			AttemptID: "att-reg-" + suffix, AgentID: agentID, InvitationToken: inv.Secret,
+			RecoveryProof: "recovery-reg-" + suffix + "-012345678901234567890123",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+
+	activeRes := enrollAgent("active", "node-reg-active", activeAgentID)
+	revokedRes := enrollAgent("revoked", "node-reg-revoked", revokedAgentID)
+	if err := useCases.Revoke.Execute(ctx, port.RevokeEnrollmentCommand{
+		NodeID: "node-reg-revoked", AgentID: revokedAgentID, ExpectedBindingID: revokedRes.EnrollmentID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Create a valid Node-less active enrollment directly in the new collections.
+	nodeLessRes := enrollAgent("nodeless", "node-reg-temp", nodeLessAgentID)
+	if _, err := database.Collection(enrollmentsCollectionName).UpdateOne(ctx, bson.M{"agent_id": nodeLessAgentID}, bson.M{"$unset": bson.M{"node_id": ""}}); err != nil {
+		t.Fatal("clear node_id for node-less registry fixture", err)
+	}
+
+	parsedRevoked, _ := domain.ParseAgentID(revokedAgentID)
+	agentDoc, err := agentRepo.GetByID(ctx, parsedRevoked)
+	if err != nil || agentDoc.ID != parsedRevoked || agentDoc.RegisteredAt.IsZero() {
+		t.Fatalf("AgentRepository.GetByID failed for retained revoked agent: agent=%+v err=%v", agentDoc, err)
+	}
+
+	for _, tc := range []struct {
+		agentID      string
+		nodeID       string
+		status       string
+		enrollmentID string
+	}{
+		{activeAgentID, "node-reg-active", string(domain.EnrollmentActive), activeRes.EnrollmentID},
+		{revokedAgentID, "node-reg-revoked", string(domain.EnrollmentRevoked), revokedRes.EnrollmentID},
+		{nodeLessAgentID, "", string(domain.EnrollmentActive), nodeLessRes.EnrollmentID},
+	} {
+		got, lookupErr := store.GetInstallationByAgentID(ctx, tc.agentID)
+		if lookupErr != nil {
+			t.Fatalf("GetInstallationByAgentID(%s) err=%v", tc.agentID, lookupErr)
+		}
+		if got.InstallationID != tc.agentID || got.NodeID != tc.nodeID || got.Status != tc.status || got.EnrollmentID != tc.enrollmentID {
+			t.Fatalf("GetInstallationByAgentID(%s) = %+v, want node=%q status=%q enrollment=%q", tc.agentID, got, tc.nodeID, tc.status, tc.enrollmentID)
+		}
+	}
+
+	// Verify cursor pagination returns ascending canonical agent_id order.
+	page1, err := store.ListInstallations(ctx, port.InstallationListQuery{Limit: 2})
+	if err != nil || len(page1.Items) != 2 || page1.NextCursor != revokedAgentID {
+		t.Fatalf("page1 = %+v, err=%v", page1, err)
+	}
+	page2, err := store.ListInstallations(ctx, port.InstallationListQuery{Limit: 2, After: page1.NextCursor})
+	if err != nil || len(page2.Items) != 1 || page2.NextCursor != "" {
+		t.Fatalf("page2 = %+v, err=%v", page2, err)
+	}
+	allIDs := []string{page1.Items[0].InstallationID, page1.Items[1].InstallationID, page2.Items[0].InstallationID}
+	if !sort.StringsAreSorted(allIDs) {
+		t.Fatalf("expected ascending agent_id cursor order, got %v", allIDs)
+	}
+	if page2.Items[0].NodeID != "" || page2.Items[0].Status != string(domain.EnrollmentActive) {
+		t.Fatalf("expected Node-less active agent on page2, got %+v", page2.Items[0])
 	}
 }

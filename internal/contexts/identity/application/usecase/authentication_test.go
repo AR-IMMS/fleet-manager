@@ -27,7 +27,7 @@ func (f verifierFunc) Verify(
 func TestAuthenticateOutcomes(t *testing.T) {
 	t.Parallel()
 
-	principal, err := domain.NewPrincipal("installation-001", "credential-001")
+	principal, err := domain.NewPrincipal("bfbfe8c8-2bf5-4b77-86b0-29071c9ca1e5", "enrollment-001", "credential-001")
 	if err != nil {
 		t.Fatalf("create principal: %v", err)
 	}
@@ -99,8 +99,8 @@ func TestAuthenticateOutcomes(t *testing.T) {
 				return
 			}
 
-			if got.InstallationID() != principal.InstallationID() {
-				t.Errorf("unexpected authenticated identity: %q", got.InstallationID())
+			if got.AgentID() != principal.AgentID() {
+				t.Errorf("unexpected authenticated identity: %q", got.AgentID())
 			}
 		})
 	}
@@ -134,7 +134,7 @@ func TestAuthenticateMissingCredential(t *testing.T) {
 func TestAuthenticateDiscardsLateSuccess(t *testing.T) {
 	t.Parallel()
 
-	principal, err := domain.NewPrincipal("installation-001", "credential-001")
+	principal, err := domain.NewPrincipal("bfbfe8c8-2bf5-4b77-86b0-29071c9ca1e5", "enrollment-001", "credential-001")
 	if err != nil {
 		t.Fatal(err)
 	}

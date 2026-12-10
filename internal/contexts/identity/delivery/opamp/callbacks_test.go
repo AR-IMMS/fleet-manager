@@ -34,12 +34,12 @@ func (f sessionAuthorizerFunc) Execute(ctx context.Context, principal domain.Pri
 
 func TestMessageBindsUIDAndDisconnectsRevokedSession(t *testing.T) {
 	t.Parallel()
-	principal, _ := domain.NewPrincipal("agent-1", "credential-1")
+	principal, _ := domain.NewPrincipal("bfbfe8c8-2bf5-4b77-86b0-29071c9ca1e5", "enrollment-1", "credential-1")
 	uid := []byte("0123456789abcdef")
 	checks := 0
 	authorizer := sessionAuthorizerFunc(func(_ context.Context, got domain.Principal, received []byte) error {
 		checks++
-		if got.InstallationID() != principal.InstallationID() || string(received) != string(uid) {
+		if got.AgentID() != principal.AgentID() || string(received) != string(uid) {
 			t.Error("callback did not authorize the authenticated agent and reported UID")
 		}
 		if checks == 1 {
@@ -76,6 +76,7 @@ func TestMessageBindsUIDAndDisconnectsRevokedSession(t *testing.T) {
 			t.Errorf("close client: %v", err)
 		}
 	}()
+	response.ConnectionCallbacks.OnConnected(context.Background(), conn)
 	message := &protobufs.AgentToServer{InstanceUid: uid}
 	got := response.ConnectionCallbacks.OnMessage(context.Background(), conn, message)
 	if got == nil || string(got.InstanceUid) != string(uid) {
@@ -105,7 +106,7 @@ func (f verifierFunc) Verify(
 func TestConnectingAuthentication(t *testing.T) {
 	t.Parallel()
 
-	principal, err := domain.NewPrincipal("installation-001", "credential-001")
+	principal, err := domain.NewPrincipal("bfbfe8c8-2bf5-4b77-86b0-29071c9ca1e5", "enrollment-001", "credential-001")
 	if err != nil {
 		t.Fatal(err)
 	}
