@@ -1,5 +1,5 @@
 // Package agent implements the simulated OpAMP WebSocket client state machine
-// for fleet-sim, handling RemoteConfig convergence and Restart commands.
+// for fleet-sim, handling RemoteConfig convergence, Restart commands, and chaos.
 package agent
 
 import (
@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/AR-IMMS/fleet-manager/cmd/fleet-sim/internal/bootstrap"
+	"github.com/AR-IMMS/fleet-manager/cmd/fleet-sim/internal/chaos"
 	"github.com/AR-IMMS/fleet-manager/cmd/fleet-sim/internal/profile"
 	"github.com/google/uuid"
 	"github.com/open-telemetry/opamp-go/client"
@@ -30,6 +31,8 @@ type Config struct {
 	ApplyDelayMin         time.Duration
 	ApplyDelayMax         time.Duration
 	HeartbeatInterval     time.Duration
+	Chaos                 chaos.Config
+	OfflineEligible       bool
 	OnRemoteConfigApplied func(rawYAML []byte)
 	Logger                *slog.Logger
 	RNG                   *rand.Rand
@@ -38,17 +41,21 @@ type Config struct {
 // SimulatedAgent manages a single OpAMP WebSocket session for one simulated node.
 type SimulatedAgent struct {
 	cfg         Config
+	chaosCfg    chaos.Config
 	instanceUID types.InstanceUid
-	opampClient client.OpAMPClient
 	logger      *slog.Logger
 
 	mu              sync.Mutex
+	opampClient     client.OpAMPClient
 	effectiveConfig *protobufs.AgentConfigMap
 	startNano       uint64
 	rng             *rand.Rand
+	runCancel       context.CancelFunc
 
+	wg        sync.WaitGroup
 	connected atomic.Bool
 	applied   atomic.Uint64
+	failed    atomic.Uint64
 	restarted atomic.Uint64
 }
 
@@ -75,6 +82,7 @@ func New(cfg Config) (*SimulatedAgent, error) {
 
 	return &SimulatedAgent{
 		cfg:         cfg,
+		chaosCfg:    cfg.Chaos.Normalized(),
 		instanceUID: types.InstanceUid(uuid.New()),
 		logger:      logger.With("agent_id", cfg.Node.AgentID, "host", cfg.Node.Profile.Hostname),
 		startNano:   uint64(time.Now().UTC().UnixNano()), //nolint:gosec // Current UTC timestamp is always non-negative.
@@ -84,28 +92,89 @@ func New(cfg Config) (*SimulatedAgent, error) {
 
 // Start connects the OpAMP client and maintains its WebSocket session until Stop.
 func (a *SimulatedAgent) Start(ctx context.Context) error {
+	runCtx, runCancel := context.WithCancel(ctx) //nolint:gosec // Cancelled deterministically in Stop().
+	a.mu.Lock()
+	a.runCancel = runCancel
+	a.mu.Unlock()
+
+	if err := a.startClient(runCtx); err != nil {
+		runCancel()
+		return err
+	}
+
+	if a.chaosCfg.DriftInterval > 0 {
+		a.wg.Add(1)
+		go func() {
+			defer a.wg.Done()
+			a.runDriftLoop(runCtx)
+		}()
+	}
+	if a.cfg.OfflineEligible && a.chaosCfg.OfflineRate > 0 {
+		a.wg.Add(1)
+		go func() {
+			defer a.wg.Done()
+			a.runOfflineLoop(runCtx)
+		}()
+	}
+	return nil
+}
+
+// Stop gracefully shuts down the OpAMP WebSocket session and chaos loops.
+func (a *SimulatedAgent) Stop(ctx context.Context) error {
+	a.connected.Store(false)
+	a.mu.Lock()
+	cancel := a.runCancel
+	a.runCancel = nil
+	a.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	a.wg.Wait()
+
+	return a.stopClient(ctx)
+}
+
+// IsConnected reports whether the OpAMP WebSocket session is currently connected.
+func (a *SimulatedAgent) IsConnected() bool {
+	return a.connected.Load()
+}
+
+// AppliedCount returns how many remote configurations have converged to APPLIED.
+func (a *SimulatedAgent) AppliedCount() uint64 {
+	return a.applied.Load()
+}
+
+// FailedCount returns how many remote configurations were rejected by chaos fail-rate.
+func (a *SimulatedAgent) FailedCount() uint64 {
+	return a.failed.Load()
+}
+
+// RestartCount returns how many Restart commands have been executed.
+func (a *SimulatedAgent) RestartCount() uint64 {
+	return a.restarted.Load()
+}
+
+func (a *SimulatedAgent) startClient(ctx context.Context) error {
 	endpoint := a.cfg.OpAMPURLOverride
 	if endpoint == "" {
 		endpoint = a.cfg.Node.OpAMPEndpoint
 	}
 
-	opampLogger := slogOpAMPLogger{logger: a.logger}
-	c := client.NewWebSocket(opampLogger)
-	a.opampClient = c
-
+	c := client.NewWebSocket(slogOpAMPLogger{logger: a.logger})
 	if err := c.SetAgentDescription(profile.BuildAgentDescription(a.cfg.Node.Profile)); err != nil {
 		return fmt.Errorf("set agent description: %w", err)
 	}
 	if err := c.SetAvailableComponents(profile.BuildAvailableComponents()); err != nil {
 		return fmt.Errorf("set available components: %w", err)
 	}
+
 	a.mu.Lock()
-	initialHealth := &protobufs.ComponentHealth{
-		Healthy:           true,
-		StartTimeUnixNano: a.startNano,
-	}
+	startNano := a.startNano
 	a.mu.Unlock()
-	if err := c.SetHealth(initialHealth); err != nil {
+	if err := c.SetHealth(&protobufs.ComponentHealth{
+		Healthy:           true,
+		StartTimeUnixNano: startNano,
+	}); err != nil {
 		return fmt.Errorf("set initial health: %w", err)
 	}
 
@@ -146,42 +215,45 @@ func (a *SimulatedAgent) Start(ctx context.Context) error {
 		},
 	}
 
+	a.mu.Lock()
+	a.opampClient = c
+	a.mu.Unlock()
+
 	if err := c.Start(ctx, settings); err != nil {
 		return fmt.Errorf("start OpAMP WebSocket client: %w", err)
 	}
 	return nil
 }
 
-// Stop gracefully shuts down the OpAMP WebSocket session.
-func (a *SimulatedAgent) Stop(ctx context.Context) error {
+func (a *SimulatedAgent) stopClient(ctx context.Context) error {
 	a.connected.Store(false)
-	if a.opampClient == nil {
+	a.mu.Lock()
+	c := a.opampClient
+	a.opampClient = nil
+	a.mu.Unlock()
+	if c == nil {
 		return nil
 	}
-	return a.opampClient.Stop(ctx)
+	return c.Stop(ctx)
 }
 
-// IsConnected reports whether the OpAMP WebSocket session is currently connected.
-func (a *SimulatedAgent) IsConnected() bool {
-	return a.connected.Load()
-}
-
-// AppliedCount returns how many remote configurations have converged to APPLIED.
-func (a *SimulatedAgent) AppliedCount() uint64 {
-	return a.applied.Load()
-}
-
-// RestartCount returns how many Restart commands have been executed.
-func (a *SimulatedAgent) RestartCount() uint64 {
-	return a.restarted.Load()
+func (a *SimulatedAgent) currentClient() client.OpAMPClient {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.opampClient
 }
 
 func (a *SimulatedAgent) handleMessage(ctx context.Context, msg *types.MessageData) {
 	if msg == nil || msg.RemoteConfig == nil {
 		return
 	}
+	c := a.currentClient()
+	if c == nil {
+		return
+	}
+
 	hash := append([]byte(nil), msg.RemoteConfig.GetConfigHash()...)
-	if err := a.opampClient.SetRemoteConfigStatus(&protobufs.RemoteConfigStatus{
+	if err := c.SetRemoteConfigStatus(&protobufs.RemoteConfigStatus{
 		LastRemoteConfigHash: hash,
 		Status:               protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLYING,
 	}); err != nil {
@@ -198,22 +270,34 @@ func (a *SimulatedAgent) handleMessage(ctx context.Context, msg *types.MessageDa
 		}
 	}
 
+	if a.shouldFailApply() {
+		if err := c.SetRemoteConfigStatus(&protobufs.RemoteConfigStatus{
+			LastRemoteConfigHash: hash,
+			Status:               protobufs.RemoteConfigStatuses_RemoteConfigStatuses_FAILED,
+			ErrorMessage:         "simulated chaos apply failure",
+		}); err != nil {
+			a.logger.Warn("report FAILED status failed", "error", err)
+		}
+		a.failed.Add(1)
+		return
+	}
+
 	cloned := cloneConfigMap(msg.RemoteConfig.GetConfig())
 	a.mu.Lock()
 	a.effectiveConfig = cloned
 	startNano := a.startNano
 	a.mu.Unlock()
 
-	if err := a.opampClient.UpdateEffectiveConfig(ctx); err != nil {
+	if err := c.UpdateEffectiveConfig(ctx); err != nil {
 		a.logger.Warn("update effective config failed", "error", err)
 	}
-	if err := a.opampClient.SetRemoteConfigStatus(&protobufs.RemoteConfigStatus{
+	if err := c.SetRemoteConfigStatus(&protobufs.RemoteConfigStatus{
 		LastRemoteConfigHash: hash,
 		Status:               protobufs.RemoteConfigStatuses_RemoteConfigStatuses_APPLIED,
 	}); err != nil {
 		a.logger.Warn("report APPLIED status failed", "error", err)
 	}
-	if err := a.opampClient.SetHealth(&protobufs.ComponentHealth{
+	if err := c.SetHealth(&protobufs.ComponentHealth{
 		Healthy:           true,
 		StartTimeUnixNano: startNano,
 	}); err != nil {
@@ -230,6 +314,10 @@ func (a *SimulatedAgent) handleCommand(_ context.Context, cmd *protobufs.ServerT
 	if cmd == nil || cmd.GetType() != protobufs.CommandType_CommandType_Restart {
 		return nil
 	}
+	c := a.currentClient()
+	if c == nil {
+		return nil
+	}
 	a.mu.Lock()
 	next := uint64(time.Now().UTC().UnixNano()) //nolint:gosec // Current UTC timestamp is always non-negative.
 	if next <= a.startNano {
@@ -238,7 +326,7 @@ func (a *SimulatedAgent) handleCommand(_ context.Context, cmd *protobufs.ServerT
 	a.startNano = next
 	a.mu.Unlock()
 
-	if err := a.opampClient.SetHealth(&protobufs.ComponentHealth{
+	if err := c.SetHealth(&protobufs.ComponentHealth{
 		Healthy:           true,
 		StartTimeUnixNano: next,
 	}); err != nil {
@@ -254,6 +342,83 @@ func (a *SimulatedAgent) getEffectiveConfig(_ context.Context) (*protobufs.Effec
 	return &protobufs.EffectiveConfig{
 		ConfigMap: cloneConfigMap(a.effectiveConfig),
 	}, nil
+}
+
+func (a *SimulatedAgent) runDriftLoop(ctx context.Context) {
+	ticker := time.NewTicker(a.chaosCfg.DriftInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-ticker.C:
+			c := a.currentClient()
+			if c == nil {
+				continue
+			}
+			a.mu.Lock()
+			if a.effectiveConfig == nil || len(a.effectiveConfig.GetConfigMap()) == 0 {
+				a.mu.Unlock()
+				continue
+			}
+			drifted := cloneConfigMap(a.effectiveConfig)
+			injectConfigDrift(drifted, now)
+			a.effectiveConfig = drifted
+			a.mu.Unlock()
+
+			if err := c.UpdateEffectiveConfig(ctx); err != nil {
+				a.logger.Debug("chaos drift UpdateEffectiveConfig failed", "error", err)
+			}
+		}
+	}
+}
+
+func (a *SimulatedAgent) runOfflineLoop(ctx context.Context) {
+	ticker := time.NewTicker(a.chaosCfg.OfflineInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			stopCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			_ = a.stopClient(stopCtx)
+			cancel()
+
+			timer := time.NewTimer(a.chaosCfg.OfflineDuration)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
+			if err := a.startClient(ctx); err != nil && ctx.Err() == nil {
+				a.logger.Warn("reconnect after offline churn failed", "error", err)
+			}
+		}
+	}
+}
+
+func injectConfigDrift(cfgMap *protobufs.AgentConfigMap, now time.Time) {
+	if cfgMap == nil {
+		return
+	}
+	marker := fmt.Appendf(nil, "\n# chaos-drift-%d\n", now.UnixNano())
+	for k, obj := range cfgMap.GetConfigMap() {
+		if obj == nil {
+			continue
+		}
+		if k == "" || len(cfgMap.GetConfigMap()) == 1 {
+			obj.Body = append(append([]byte(nil), obj.GetBody()...), marker...)
+			return
+		}
+	}
+}
+
+func (a *SimulatedAgent) shouldFailApply() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.chaosCfg.ShouldFailApply(a.rng)
 }
 
 func (a *SimulatedAgent) nextApplyDelay() time.Duration {

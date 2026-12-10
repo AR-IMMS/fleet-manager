@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/AR-IMMS/fleet-manager/cmd/fleet-sim/internal/bootstrap"
+	"github.com/AR-IMMS/fleet-manager/cmd/fleet-sim/internal/chaos"
 	"github.com/AR-IMMS/fleet-manager/cmd/fleet-sim/internal/profile"
 	"github.com/open-telemetry/opamp-go/protobufs"
 	"github.com/open-telemetry/opamp-go/server"
@@ -171,3 +172,197 @@ type noopServerLogger struct{}
 
 func (noopServerLogger) Debugf(context.Context, string, ...any) {}
 func (noopServerLogger) Errorf(context.Context, string, ...any) {}
+
+func TestSimulatedAgentChaosFailRateAndDrift(t *testing.T) {
+	t.Run("fail-rate 1.0 reports FAILED without applying", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+
+		failedCh := make(chan string, 1)
+		cfgYAML := []byte("receivers:\n  nop:\n")
+		cfgSum := sha256.Sum256(cfgYAML)
+
+		srv := server.New(noopServerLogger{})
+		attach, connCtx, err := srv.Attach(server.Settings{
+			Callbacks: servertypes.Callbacks{
+				OnConnecting: func(_ *http.Request) servertypes.ConnectionResponse {
+					var sent bool
+					return servertypes.ConnectionResponse{
+						Accept: true,
+						ConnectionCallbacks: servertypes.ConnectionCallbacks{
+							OnMessage: func(_ context.Context, c servertypes.Connection, msg *protobufs.AgentToServer) *protobufs.ServerToAgent {
+								if !sent && msg.GetHealth() != nil {
+									sent = true
+									_ = c.Send(ctx, &protobufs.ServerToAgent{
+										InstanceUid: msg.GetInstanceUid(),
+										RemoteConfig: &protobufs.AgentRemoteConfig{
+											ConfigHash: cfgSum[:],
+											Config: &protobufs.AgentConfigMap{
+												ConfigMap: map[string]*protobufs.AgentConfigObject{
+													"": {Body: cfgYAML, ContentType: "text/yaml"},
+												},
+											},
+										},
+									})
+								}
+								if st := msg.GetRemoteConfigStatus(); st != nil && st.GetStatus() == protobufs.RemoteConfigStatuses_RemoteConfigStatuses_FAILED {
+									select {
+									case failedCh <- st.GetErrorMessage():
+									default:
+									}
+								}
+								return &protobufs.ServerToAgent{
+									InstanceUid: msg.GetInstanceUid(),
+									Capabilities: uint64(
+										protobufs.ServerCapabilities_ServerCapabilities_AcceptsStatus |
+											protobufs.ServerCapabilities_ServerCapabilities_OffersRemoteConfig,
+									),
+								}
+							},
+						},
+					}
+				},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		httpSrv := httptest.NewUnstartedServer(http.HandlerFunc(attach))
+		httpSrv.Config.ConnContext = connCtx
+		httpSrv.Start()
+		defer httpSrv.Close()
+
+		var hookCalled bool
+		ag, err := New(Config{
+			Node: bootstrap.EnrolledNode{
+				AgentID:       "11111111-1111-4111-8111-111111111112",
+				NodeID:        "node-fail",
+				OpAMPToken:    "bearer-opamp-fail",
+				OpAMPEndpoint: "ws" + strings.TrimPrefix(httpSrv.URL, "http"),
+				Profile:       profile.Generate(0, profile.PresetLinuxOnly, nil),
+			},
+			Chaos: chaos.Config{FailRate: 1.0},
+			OnRemoteConfigApplied: func([]byte) {
+				hookCalled = true
+			},
+			Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := ag.Start(ctx); err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			stopCtx, stopCancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer stopCancel()
+			_ = ag.Stop(stopCtx)
+		}()
+
+		select {
+		case msg := <-failedCh:
+			if msg == "" {
+				t.Fatal("expected non-empty chaos failure message")
+			}
+		case <-ctx.Done():
+			t.Fatal("timed out waiting for FAILED status")
+		}
+		if hookCalled || ag.AppliedCount() != 0 || ag.FailedCount() != 1 {
+			t.Fatalf("hookCalled=%v applied=%d failed=%d", hookCalled, ag.AppliedCount(), ag.FailedCount())
+		}
+	})
+
+	t.Run("drift-interval mutates effective config", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+
+		driftCh := make(chan string, 1)
+		cfgYAML := []byte("receivers:\n  nop:\n")
+		cfgSum := sha256.Sum256(cfgYAML)
+
+		srv := server.New(noopServerLogger{})
+		attach, connCtx, err := srv.Attach(server.Settings{
+			Callbacks: servertypes.Callbacks{
+				OnConnecting: func(_ *http.Request) servertypes.ConnectionResponse {
+					var sent bool
+					return servertypes.ConnectionResponse{
+						Accept: true,
+						ConnectionCallbacks: servertypes.ConnectionCallbacks{
+							OnMessage: func(_ context.Context, c servertypes.Connection, msg *protobufs.AgentToServer) *protobufs.ServerToAgent {
+								if !sent && msg.GetHealth() != nil {
+									sent = true
+									_ = c.Send(ctx, &protobufs.ServerToAgent{
+										InstanceUid: msg.GetInstanceUid(),
+										RemoteConfig: &protobufs.AgentRemoteConfig{
+											ConfigHash: cfgSum[:],
+											Config: &protobufs.AgentConfigMap{
+												ConfigMap: map[string]*protobufs.AgentConfigObject{
+													"": {Body: cfgYAML, ContentType: "text/yaml"},
+												},
+											},
+										},
+									})
+								}
+								if eff := msg.GetEffectiveConfig(); eff != nil {
+									if body := string(eff.GetConfigMap().GetConfigMap()[""].GetBody()); strings.Contains(body, "# chaos-drift-") {
+										select {
+										case driftCh <- body:
+										default:
+										}
+									}
+								}
+								return &protobufs.ServerToAgent{
+									InstanceUid: msg.GetInstanceUid(),
+									Capabilities: uint64(
+										protobufs.ServerCapabilities_ServerCapabilities_AcceptsStatus |
+											protobufs.ServerCapabilities_ServerCapabilities_OffersRemoteConfig |
+											protobufs.ServerCapabilities_ServerCapabilities_AcceptsEffectiveConfig,
+									),
+								}
+							},
+						},
+					}
+				},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		httpSrv := httptest.NewUnstartedServer(http.HandlerFunc(attach))
+		httpSrv.Config.ConnContext = connCtx
+		httpSrv.Start()
+		defer httpSrv.Close()
+
+		ag, err := New(Config{
+			Node: bootstrap.EnrolledNode{
+				AgentID:       "11111111-1111-4111-8111-111111111113",
+				NodeID:        "node-drift",
+				OpAMPToken:    "bearer-opamp-drift",
+				OpAMPEndpoint: "ws" + strings.TrimPrefix(httpSrv.URL, "http"),
+				Profile:       profile.Generate(0, profile.PresetLinuxOnly, nil),
+			},
+			Chaos:  chaos.Config{DriftInterval: 25 * time.Millisecond},
+			Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := ag.Start(ctx); err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			stopCtx, stopCancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer stopCancel()
+			_ = ag.Stop(stopCtx)
+		}()
+
+		select {
+		case body := <-driftCh:
+			if !strings.Contains(body, "# chaos-drift-") {
+				t.Fatalf("unexpected drifted body %q", body)
+			}
+		case <-ctx.Done():
+			t.Fatal("timed out waiting for chaos drift update")
+		}
+	})
+}

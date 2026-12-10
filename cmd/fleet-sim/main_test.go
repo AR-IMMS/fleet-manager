@@ -18,12 +18,16 @@ func TestParseFlagsAndHelpers(t *testing.T) {
 		"--bootstrap-mode", "fleet-grpc",
 		"--node-ids", "n1,n2,n3",
 		"--apply-delay", "50ms..150ms",
+		"--fail-rate", "0.2",
+		"--offline-rate", "0.1",
+		"--drift-interval", "30s",
+		"--spike-node", "sim-node-001",
 		"--cleanup-on-exit",
 	}, func(string) string { return "" })
 	if err != nil {
 		t.Fatalf("parseFlags() error = %v", err)
 	}
-	if opts.count != 10 || opts.bootstrapMode != "fleet-grpc" || !opts.cleanupOnExit {
+	if opts.count != 10 || opts.bootstrapMode != "fleet-grpc" || !opts.cleanupOnExit || opts.failRate != 0.2 || opts.spikeNode != "sim-node-001" {
 		t.Fatalf("unexpected parsed opts: %+v", opts)
 	}
 
@@ -42,6 +46,9 @@ func TestParseFlagsAndHelpers(t *testing.T) {
 	}
 	if _, err := parseFlags([]string{"--bootstrap-mode", "invalid"}, func(string) string { return "" }); err == nil {
 		t.Fatal("expected error for invalid bootstrap-mode")
+	}
+	if _, err := parseFlags([]string{"--fail-rate", "1.5"}, func(string) string { return "" }); err == nil {
+		t.Fatal("expected error for invalid fail-rate")
 	}
 }
 
@@ -83,7 +90,7 @@ func TestRunSimulationStopsAndCleansUpOnCancel(t *testing.T) {
 		cleanupOnExit: true,
 		seed:          7,
 	}
-	err := runSimulation(ctx, opts, 0, 0, make([]string, 3), bs, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	err := runSimulation(ctx, opts, 0, 0, make([]string, 3), bs, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatalf("runSimulation() error = %v", err)
 	}

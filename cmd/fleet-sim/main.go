@@ -21,6 +21,8 @@ import (
 
 	"github.com/AR-IMMS/fleet-manager/cmd/fleet-sim/internal/agent"
 	"github.com/AR-IMMS/fleet-manager/cmd/fleet-sim/internal/bootstrap"
+	"github.com/AR-IMMS/fleet-manager/cmd/fleet-sim/internal/chaos"
+	"github.com/AR-IMMS/fleet-manager/cmd/fleet-sim/internal/metrics"
 	"github.com/AR-IMMS/fleet-manager/cmd/fleet-sim/internal/profile"
 )
 
@@ -32,6 +34,7 @@ type options struct {
 	coreToken        string
 	fleetHTTPURL     string
 	opampURLOverride string
+	otlpEndpoint     string
 	fleetGRPCAddr    string
 	fleetGRPCCert    string
 	fleetGRPCKey     string
@@ -39,6 +42,10 @@ type options struct {
 	insecureTLS      bool
 	profilePreset    string
 	applyDelayRaw    string
+	failRate         float64
+	offlineRate      float64
+	driftInterval    time.Duration
+	spikeNode        string
 	cleanupOnExit    bool
 	seed             int64
 }
@@ -75,6 +82,7 @@ func parseFlags(args []string, getenv func(string) string) (options, error) {
 	fs.StringVar(&opts.coreToken, "core-token", getenv("FLEET_SIM_CORE_TOKEN"), "Core Bearer token (or FLEET_SIM_CORE_TOKEN)")
 	fs.StringVar(&opts.fleetHTTPURL, "fleet-http-url", "https://127.0.0.1:28082", "Fleet Manager public HTTP endpoint")
 	fs.StringVar(&opts.opampURLOverride, "opamp-url-override", "", "Optional WSS URL override for OpAMP connections")
+	fs.StringVar(&opts.otlpEndpoint, "otlp-endpoint", "http://127.0.0.1:4318/v1/metrics", "OTLP/HTTP Gateway endpoint (empty disables Data Plane emission)")
 	fs.StringVar(&opts.fleetGRPCAddr, "fleet-grpc-addr", "127.0.0.1:9090", "Fleet Manager mTLS gRPC endpoint (for fleet-grpc mode)")
 	fs.StringVar(&opts.fleetGRPCCert, "fleet-grpc-cert", "", "Client certificate path for Fleet gRPC mTLS")
 	fs.StringVar(&opts.fleetGRPCKey, "fleet-grpc-key", "", "Client key path for Fleet gRPC mTLS")
@@ -82,6 +90,10 @@ func parseFlags(args []string, getenv func(string) string) (options, error) {
 	fs.BoolVar(&opts.insecureTLS, "insecure-tls", false, "Skip TLS certificate verification for dev environments")
 	fs.StringVar(&opts.profilePreset, "profile-preset", profile.PresetMixed, "Profile preset: mixed, linux-only, policy-conflict")
 	fs.StringVar(&opts.applyDelayRaw, "apply-delay", "100ms..500ms", "Simulated config apply delay or range (e.g. 100ms..500ms)")
+	fs.Float64Var(&opts.failRate, "fail-rate", 0.0, "Probability (0.0-1.0) of reporting RemoteConfigStatus_FAILED")
+	fs.Float64Var(&opts.offlineRate, "offline-rate", 0.0, "Fraction (0.0-1.0) of nodes periodically dropping and reconnecting WSS")
+	fs.DurationVar(&opts.driftInterval, "drift-interval", 0, "Interval at which nodes inject config hash drift (0 disables)")
+	fs.StringVar(&opts.spikeNode, "spike-node", "", "Target node hostname or 1-based index to emit CPU spike 0.96")
 	fs.BoolVar(&opts.cleanupOnExit, "cleanup-on-exit", false, "Unlink simulated Agents on exit")
 	fs.Int64Var(&opts.seed, "seed", 0, "Optional deterministic RNG seed")
 
@@ -93,6 +105,14 @@ func parseFlags(args []string, getenv func(string) string) (options, error) {
 	}
 	if opts.bootstrapMode != "core" && opts.bootstrapMode != "fleet-grpc" {
 		return options{}, fmt.Errorf("--bootstrap-mode must be core or fleet-grpc")
+	}
+	if err := (chaos.Config{
+		FailRate:      opts.failRate,
+		OfflineRate:   opts.offlineRate,
+		DriftInterval: opts.driftInterval,
+		SpikeNode:     opts.spikeNode,
+	}).Validate(); err != nil {
+		return options{}, err
 	}
 	return opts, nil
 }
@@ -154,14 +174,9 @@ func run(ctx context.Context, opts options, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	fleetHTTPClient := &http.Client{
-		Timeout:   15 * time.Second,
-		Transport: &http.Transport{TLSClientConfig: tlsCfg},
-	}
-	coreHTTPClient := &http.Client{
-		Timeout:   15 * time.Second,
-		Transport: &http.Transport{TLSClientConfig: tlsCfg},
-	}
+	httpTransport := &http.Transport{TLSClientConfig: tlsCfg}
+	fleetHTTPClient := &http.Client{Timeout: 15 * time.Second, Transport: httpTransport}
+	coreHTTPClient := &http.Client{Timeout: 15 * time.Second, Transport: httpTransport}
 
 	var bs bootstrap.Bootstrapper
 	switch opts.bootstrapMode {
@@ -179,7 +194,7 @@ func run(ctx context.Context, opts options, logger *slog.Logger) error {
 		bs = grpcBS
 	}
 
-	return runSimulation(ctx, opts, minDelay, maxDelay, explicitNodeIDs, bs, tlsCfg, logger)
+	return runSimulation(ctx, opts, minDelay, maxDelay, explicitNodeIDs, bs, fleetHTTPClient, tlsCfg, logger)
 }
 
 func runSimulation(
@@ -189,6 +204,7 @@ func runSimulation(
 	maxDelay time.Duration,
 	explicitNodeIDs []string,
 	bs bootstrap.Bootstrapper,
+	otlpClient *http.Client,
 	tlsCfg *tls.Config,
 	logger *slog.Logger,
 ) error {
@@ -197,11 +213,20 @@ func runSimulation(
 		baseSeed = time.Now().UnixNano()
 	}
 
+	chaosCfg := chaos.Config{
+		FailRate:      opts.failRate,
+		OfflineRate:   opts.offlineRate,
+		DriftInterval: opts.driftInterval,
+		SpikeNode:     opts.spikeNode,
+	}
+	metricSource := metrics.NewSyntheticSource(baseSeed, opts.spikeNode)
+
 	logger.Info("bootstrapping simulated agents", "count", opts.count, "mode", opts.bootstrapMode, "preset", opts.profilePreset)
 	sem := make(chan struct{}, 10)
 	var mu sync.Mutex
 	enrolledNodes := make([]bootstrap.EnrolledNode, 0, opts.count)
 	agents := make([]*agent.SimulatedAgent, 0, opts.count)
+	emitters := make([]*metrics.OTLPEmitter, 0, opts.count)
 	var firstErr error
 
 	var bootWG sync.WaitGroup
@@ -228,16 +253,36 @@ func runSimulation(
 				return
 			}
 
+			var emitter *metrics.OTLPEmitter
+			var onConfig func([]byte)
+			if strings.TrimSpace(opts.otlpEndpoint) != "" && node.OTLPToken != "" {
+				emitter = metrics.NewOTLPEmitter(metrics.EmitterConfig{
+					Endpoint:   opts.otlpEndpoint,
+					Token:      node.OTLPToken,
+					Profile:    node.Profile,
+					Source:     metricSource,
+					HTTPClient: otlpClient,
+					Logger:     logger,
+				})
+				onConfig = emitter.ApplyRemoteConfig
+			}
+
 			simAgent, aErr := agent.New(agent.Config{
-				Node:             node,
-				OpAMPURLOverride: opts.opampURLOverride,
-				TLSConfig:        tlsCfg,
-				ApplyDelayMin:    minDelay,
-				ApplyDelayMax:    maxDelay,
-				Logger:           logger,
-				RNG:              rng,
+				Node:                  node,
+				OpAMPURLOverride:      opts.opampURLOverride,
+				TLSConfig:             tlsCfg,
+				ApplyDelayMin:         minDelay,
+				ApplyDelayMax:         maxDelay,
+				Chaos:                 chaosCfg,
+				OfflineEligible:       chaosCfg.IsOfflineEligible(idx, opts.count),
+				OnRemoteConfigApplied: onConfig,
+				Logger:                logger,
+				RNG:                   rng,
 			})
 			if aErr != nil {
+				if emitter != nil {
+					emitter.Stop()
+				}
 				mu.Lock()
 				if firstErr == nil {
 					firstErr = aErr
@@ -246,6 +291,9 @@ func runSimulation(
 				return
 			}
 			if sErr := simAgent.Start(ctx); sErr != nil {
+				if emitter != nil {
+					emitter.Stop()
+				}
 				mu.Lock()
 				if firstErr == nil {
 					firstErr = sErr
@@ -257,30 +305,38 @@ func runSimulation(
 			mu.Lock()
 			enrolledNodes = append(enrolledNodes, node)
 			agents = append(agents, simAgent)
+			if emitter != nil {
+				emitters = append(emitters, emitter)
+			}
 			mu.Unlock()
 		}(i)
 	}
 	bootWG.Wait()
 
 	if firstErr != nil {
-		cleanupAgents(agents, enrolledNodes, bs, opts.cleanupOnExit, logger)
+		cleanupAgents(agents, emitters, enrolledNodes, bs, opts.cleanupOnExit, logger)
 		return firstErr
 	}
 
-	logger.Info("all simulated agents started", "started", len(agents))
+	logger.Info("all simulated agents started", "started", len(agents), "otlp_emitters", len(emitters))
 	<-ctx.Done()
 	logger.Info("shutting down simulated agents", "count", len(agents))
-	cleanupAgents(agents, enrolledNodes, bs, opts.cleanupOnExit, logger)
+	cleanupAgents(agents, emitters, enrolledNodes, bs, opts.cleanupOnExit, logger)
 	return nil
 }
 
 func cleanupAgents(
 	agents []*agent.SimulatedAgent,
+	emitters []*metrics.OTLPEmitter,
 	nodes []bootstrap.EnrolledNode,
 	bs bootstrap.Bootstrapper,
 	unlink bool,
 	logger *slog.Logger,
 ) {
+	for _, em := range emitters {
+		em.Stop()
+	}
+
 	stopCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
