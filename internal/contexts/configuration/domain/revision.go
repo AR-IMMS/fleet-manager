@@ -50,6 +50,7 @@ const (
 var (
 	ErrRevisionNotFound         = errors.New("configuration revision not found")
 	ErrInvalidConfig            = errors.New("configuration YAML failed validation")
+	ErrUnsafePathDetected       = fmt.Errorf("%w: unsafe host filesystem path is forbidden", ErrInvalidConfig)
 	ErrInvalidRequest           = errors.New("configuration request is invalid")
 	ErrUnsupportedConfmapScheme = errors.New("unsupported OpenTelemetry confmap scheme")
 	ErrValidatorUnavailable     = errors.New("configuration validator is unavailable")

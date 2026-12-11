@@ -13,6 +13,12 @@ type SecretGuard interface {
 	Check(normalizedYAML string) (envVarNames []string, err error)
 }
 
+// PathGuard validates that filelog receivers and file_storage extensions do not
+// reference sensitive host paths, path traversal, or directories outside allowed roots.
+type PathGuard interface {
+	Check(normalizedYAML string) error
+}
+
 // ComponentExtractor parses normalized OTel YAML pipelines/extensions into
 // canonical required ComponentRef items.
 type ComponentExtractor interface {

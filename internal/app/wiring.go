@@ -166,6 +166,7 @@ func wireRuntime(
 			return runtime, fmt.Errorf("initialize configuration store: %w", configStoreErr)
 		}
 		configGuard := configyaml.NewSecretGuard()
+		configPathGuard := configyaml.NewPathGuard()
 		configExtractor := configyaml.NewExtractor()
 		configValidator := configvalidator.NewOtelcolValidator(configvalidator.Options{
 			BinaryPath:     cfg.Validator.BinaryPath,
@@ -183,6 +184,7 @@ func wireRuntime(
 		configGRPCHandler, configGRPCErr := configgrpc.NewHandler(configgrpc.Dependencies{
 			Create: configusecase.CreateRevisionUseCase{
 				Guard:        configGuard,
+				PathGuard:    configPathGuard,
 				Extractor:    configExtractor,
 				Validator:    configValidator,
 				Store:        configStore,
@@ -190,6 +192,7 @@ func wireRuntime(
 			},
 			Validate: configusecase.ValidateConfigUseCase{
 				Guard:        configGuard,
+				PathGuard:    configPathGuard,
 				Extractor:    configExtractor,
 				Validator:    configValidator,
 				MaxYAMLBytes: cfg.Validator.MaxYAMLBytes,
@@ -200,11 +203,13 @@ func wireRuntime(
 				Templates: configCatalog,
 				Compiler:  configCompiler,
 				Guard:     configGuard,
+				PathGuard: configPathGuard,
 				Extractor: configExtractor,
 			},
 			Compose: configusecase.ComposeRevisionUseCase{
 				Compiler:     configCompiler,
 				Guard:        configGuard,
+				PathGuard:    configPathGuard,
 				Extractor:    configExtractor,
 				Validator:    configValidator,
 				Store:        configStore,

@@ -18,6 +18,7 @@ type ValidateConfigReport struct {
 // ValidateConfigUseCase performs Secret Guard + Component Extraction + Native OTel validation.
 type ValidateConfigUseCase struct {
 	Guard        port.SecretGuard
+	PathGuard    port.PathGuard
 	Extractor    port.ComponentExtractor
 	Validator    port.ConfigValidator
 	MaxYAMLBytes int
@@ -35,7 +36,7 @@ func (uc ValidateConfigUseCase) Execute(ctx context.Context, rawYAML string) (Va
 		return ValidateConfigReport{}, err
 	}
 
-	normalized, envVars, components, err := runInspectionPipeline(uc.Guard, uc.Extractor, rawYAML)
+	normalized, envVars, components, err := runInspectionPipeline(uc.Guard, uc.PathGuard, uc.Extractor, rawYAML)
 	if err != nil {
 		return ValidateConfigReport{}, err
 	}

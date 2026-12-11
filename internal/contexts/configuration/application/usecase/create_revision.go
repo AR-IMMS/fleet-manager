@@ -47,6 +47,7 @@ type CreateRevisionResult struct {
 // validation -> SHA-256 idempotent persistence.
 type CreateRevisionUseCase struct {
 	Guard        port.SecretGuard
+	PathGuard    port.PathGuard
 	Extractor    port.ComponentExtractor
 	Validator    port.ConfigValidator
 	Store        port.RevisionStore
@@ -73,7 +74,7 @@ func (uc CreateRevisionUseCase) Execute(ctx context.Context, req CreateRevisionR
 		return CreateRevisionResult{}, fmt.Errorf("%w: description exceeds %d characters or is invalid UTF-8", domain.ErrInvalidRequest, domain.MaxDescriptionRunes)
 	}
 
-	normalized, envVars, components, err := runInspectionPipeline(uc.Guard, uc.Extractor, req.RawYAML)
+	normalized, envVars, components, err := runInspectionPipeline(uc.Guard, uc.PathGuard, uc.Extractor, req.RawYAML)
 	if err != nil {
 		return CreateRevisionResult{}, err
 	}
@@ -114,6 +115,7 @@ func (uc CreateRevisionUseCase) Execute(ctx context.Context, req CreateRevisionR
 
 func runInspectionPipeline(
 	guard port.SecretGuard,
+	pathGuard port.PathGuard,
 	extractor port.ComponentExtractor,
 	rawYAML string,
 ) (normalized string, envVars []string, components []domain.ComponentRef, err error) {
@@ -121,6 +123,11 @@ func runInspectionPipeline(
 	envVars, err = guard.Check(normalized)
 	if err != nil {
 		return "", nil, nil, err
+	}
+	if pathGuard != nil {
+		if err = pathGuard.Check(normalized); err != nil {
+			return "", nil, nil, err
+		}
 	}
 	components, err = extractor.Extract(normalized)
 	if err != nil {

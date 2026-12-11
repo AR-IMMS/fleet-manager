@@ -52,6 +52,7 @@ type TemplateUseCase struct {
 	Templates port.TemplateRepository
 	Compiler  port.ComposerCompiler
 	Guard     port.SecretGuard
+	PathGuard port.PathGuard
 	Extractor port.ComponentExtractor
 }
 
@@ -96,7 +97,7 @@ func (uc TemplateUseCase) Instantiate(ctx context.Context, req InstantiateTempla
 	if err != nil {
 		return InstantiateTemplateResult{}, err
 	}
-	normalizedYAML, _, components, err := runInspectionPipeline(uc.Guard, uc.Extractor, compiledYAML)
+	normalizedYAML, _, components, err := runInspectionPipeline(uc.Guard, uc.PathGuard, uc.Extractor, compiledYAML)
 	if err != nil {
 		return InstantiateTemplateResult{}, err
 	}
