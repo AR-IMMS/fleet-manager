@@ -16,10 +16,16 @@ import (
 )
 
 //go:embed assets/catalog.v0.1.0.json
-var embeddedCatalogJSON []byte
+var embeddedCatalogV010JSON []byte
 
 //go:embed assets/templates.v0.1.0.json
-var embeddedTemplatesJSON []byte
+var embeddedTemplatesV010JSON []byte
+
+//go:embed assets/catalog.v0.2.0.json
+var embeddedCatalogV020JSON []byte
+
+//go:embed assets/templates.v0.2.0.json
+var embeddedTemplatesV020JSON []byte
 
 type rawCatalogFile struct {
 	CatalogVersion string            `json:"catalog_version"`
@@ -72,10 +78,26 @@ type EmbeddedRepository struct {
 	templateByID map[string]templateItem
 }
 
-// NewEmbeddedRepository parses, validates, and indexes embedded catalog and template assets.
+// NewEmbeddedRepository parses, validates, and indexes the default v0.2.0 embedded catalog and template assets.
 func NewEmbeddedRepository() (*EmbeddedRepository, error) {
+	return NewEmbeddedRepositoryForVersion("v0.2.0")
+}
+
+// NewEmbeddedRepositoryForVersion loads a specific embedded catalog version ("v0.1.0" or "v0.2.0").
+func NewEmbeddedRepositoryForVersion(version string) (*EmbeddedRepository, error) {
+	switch strings.TrimSpace(version) {
+	case "v0.1.0":
+		return newEmbeddedRepositoryFromAssets(embeddedCatalogV010JSON, embeddedTemplatesV010JSON)
+	case "v0.2.0":
+		return newEmbeddedRepositoryFromAssets(embeddedCatalogV020JSON, embeddedTemplatesV020JSON)
+	default:
+		return nil, fmt.Errorf("unsupported embedded catalog version %q", version)
+	}
+}
+
+func newEmbeddedRepositoryFromAssets(catalogJSON, templatesJSON []byte) (*EmbeddedRepository, error) {
 	var catFile rawCatalogFile
-	if err := json.Unmarshal(embeddedCatalogJSON, &catFile); err != nil {
+	if err := json.Unmarshal(catalogJSON, &catFile); err != nil {
 		return nil, fmt.Errorf("decode embedded catalog: %w", err)
 	}
 	if strings.TrimSpace(catFile.CatalogVersion) == "" {
@@ -120,7 +142,7 @@ func NewEmbeddedRepository() (*EmbeddedRepository, error) {
 	})
 
 	var tmplFile rawTemplatesFile
-	if err := json.Unmarshal(embeddedTemplatesJSON, &tmplFile); err != nil {
+	if err := json.Unmarshal(templatesJSON, &tmplFile); err != nil {
 		return nil, fmt.Errorf("decode embedded templates: %w", err)
 	}
 

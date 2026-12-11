@@ -22,16 +22,26 @@ func TestEmbeddedRepositoryParityAndCopyOnCreate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewEmbeddedRepository failed: %v", err)
 	}
-	if repo.Version() != "v0.1.0" {
-		t.Fatalf("expected catalog version v0.1.0, got %q", repo.Version())
+	if repo.Version() != "v0.2.0" {
+		t.Fatalf("expected catalog version v0.2.0, got %q", repo.Version())
 	}
 
 	components, err := repo.ListComponents(context.Background(), "")
 	if err != nil {
 		t.Fatalf("ListComponents failed: %v", err)
 	}
-	if len(components) != 17 {
-		t.Fatalf("expected 17 curated components, got %d", len(components))
+	if len(components) != 25 {
+		t.Fatalf("expected 25 curated components, got %d", len(components))
+	}
+
+	// Verify v0.1.0 backward compatibility remains intact alongside v0.2.0.
+	repoV1, err := NewEmbeddedRepositoryForVersion("v0.1.0")
+	if err != nil || repoV1.Version() != "v0.1.0" {
+		t.Fatalf("NewEmbeddedRepositoryForVersion(v0.1.0) failed: repo=%+v err=%v", repoV1, err)
+	}
+	v1Components, err := repoV1.ListComponents(context.Background(), "")
+	if err != nil || len(v1Components) != 17 {
+		t.Fatalf("expected 17 v0.1.0 components, got %d err=%v", len(v1Components), err)
 	}
 
 	// Verify Copy-on-Create isolation on ListComponents slices.
@@ -49,13 +59,13 @@ func TestEmbeddedRepositoryParityAndCopyOnCreate(t *testing.T) {
 		t.Logf("skipping sibling builder-config.yaml parity check (%v)", readErr)
 	}
 
-	// Verify all 5 templates paginate cleanly and instantiate independent drafts.
-	page1, err := repo.ListTemplates(context.Background(), port.TemplateListQuery{Limit: 3})
-	if err != nil || len(page1.Items) != 3 || page1.NextCursor == "" {
+	// Verify all 8 templates paginate cleanly and instantiate independent drafts.
+	page1, err := repo.ListTemplates(context.Background(), port.TemplateListQuery{Limit: 5})
+	if err != nil || len(page1.Items) != 5 || page1.NextCursor == "" {
 		t.Fatalf("unexpected page1: %+v err=%v", page1, err)
 	}
-	page2, err := repo.ListTemplates(context.Background(), port.TemplateListQuery{Cursor: page1.NextCursor, Limit: 3})
-	if err != nil || len(page2.Items) != 2 || page2.NextCursor != "" {
+	page2, err := repo.ListTemplates(context.Background(), port.TemplateListQuery{Cursor: page1.NextCursor, Limit: 5})
+	if err != nil || len(page2.Items) != 3 || page2.NextCursor != "" {
 		t.Fatalf("unexpected page2: %+v err=%v", page2, err)
 	}
 
@@ -92,23 +102,31 @@ func assertBuilderParity(t *testing.T, rawBuilder []byte, repo *EmbeddedReposito
 		t.Fatalf("parse builder-config.yaml failed: %v", err)
 	}
 	modToCanonical := map[string]string{
-		"nopreceiver":              "nop",
-		"otlpreceiver":             "otlp",
-		"hostmetricsreceiver":      "host_metrics",
-		"dockerstatsreceiver":      "docker_stats",
-		"redisreceiver":            "redis",
-		"prometheusreceiver":       "prometheus",
-		"postgresqlreceiver":       "postgresql",
-		"batchprocessor":           "batch",
-		"memorylimiterprocessor":   "memory_limiter",
-		"resourceprocessor":        "resource",
-		"nopexporter":              "nop",
-		"otlpexporter":             "otlp_grpc",
-		"otlphttpexporter":         "otlp_http",
-		"debugexporter":            "debug",
-		"opampextension":           "opamp",
-		"healthcheckextension":     "health_check",
-		"bearertokenauthextension": "bearertokenauth",
+		"nopreceiver":                "nop",
+		"otlpreceiver":               "otlp",
+		"hostmetricsreceiver":        "host_metrics",
+		"dockerstatsreceiver":        "docker_stats",
+		"redisreceiver":              "redis",
+		"prometheusreceiver":         "prometheus",
+		"postgresqlreceiver":         "postgresql",
+		"filelogreceiver":            "filelog",
+		"journaldreceiver":           "journald",
+		"windowseventlogreceiver":    "windowseventlog",
+		"attributesprocessor":        "attributes",
+		"batchprocessor":             "batch",
+		"filterprocessor":            "filter",
+		"memorylimiterprocessor":     "memory_limiter",
+		"resourceprocessor":          "resource",
+		"resourcedetectionprocessor": "resourcedetection",
+		"transformprocessor":         "transform",
+		"nopexporter":                "nop",
+		"otlpexporter":               "otlp_grpc",
+		"otlphttpexporter":           "otlp_http",
+		"debugexporter":              "debug",
+		"opampextension":             "opamp",
+		"healthcheckextension":       "health_check",
+		"bearertokenauthextension":   "bearertokenauth",
+		"filestorage":                "file_storage",
 	}
 	checkGroup := func(kind string, entries []struct {
 		GoMod string `yaml:"gomod"`
@@ -117,10 +135,8 @@ func assertBuilderParity(t *testing.T, rawBuilder []byte, repo *EmbeddedReposito
 		for _, entry := range entries {
 			modPath := strings.Fields(entry.GoMod)[0]
 			pkg := modPath[strings.LastIndex(modPath, "/")+1:]
-			// Batch 5 internal arimms_* components and sandbox-only preview processors
-			// (attributes/transform) live in builder-config.yaml without expanding the curated v0.1.0 catalog.
-			if strings.HasPrefix(modPath, "github.com/ar-imms/telemetry-agent/collector/components") ||
-				pkg == "attributesprocessor" || pkg == "transformprocessor" {
+			// Internal arimms_* components live in builder-config.yaml without expanding the curated catalog.
+			if strings.HasPrefix(modPath, "github.com/ar-imms/telemetry-agent/collector/components") {
 				continue
 			}
 			canonical, ok := modToCanonical[pkg]
@@ -258,6 +274,7 @@ func TestAllStarterTemplatesValidateWithRealOtelcol(t *testing.T) {
 		t.Fatalf("NewCompiler failed: %v", err)
 	}
 	guard := yamlparse.NewSecretGuard()
+	pathGuard := yamlparse.NewPathGuard()
 	extractor := yamlparse.NewExtractor()
 	val := validator.NewOtelcolValidator(validator.Options{BinaryPath: binPath})
 
@@ -265,8 +282,8 @@ func TestAllStarterTemplatesValidateWithRealOtelcol(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListTemplates failed: %v", err)
 	}
-	if len(page.Items) != 5 {
-		t.Fatalf("expected 5 starter templates, got %d", len(page.Items))
+	if len(page.Items) != 8 {
+		t.Fatalf("expected 8 starter templates, got %d", len(page.Items))
 	}
 
 	for _, tmpl := range page.Items {
@@ -282,6 +299,9 @@ func TestAllStarterTemplatesValidateWithRealOtelcol(t *testing.T) {
 			envVars, err := guard.Check(compiledYAML)
 			if err != nil {
 				t.Fatalf("SecretGuard failed: %v", err)
+			}
+			if err := pathGuard.Check(compiledYAML); err != nil {
+				t.Fatalf("PathGuard failed: %v", err)
 			}
 			refs, err := extractor.Extract(compiledYAML)
 			if err != nil {

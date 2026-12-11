@@ -310,7 +310,7 @@ func TestConfigurationServiceCatalogTemplatesAndComposerE2E(t *testing.T) {
 
 	// 1. ListCatalogComponents (read-only, no actor required)
 	catAll, err := client.ListCatalogComponents(context.Background(), &fleetconfigv1.ListCatalogComponentsRequest{})
-	if err != nil || catAll.GetCatalogVersion() != "v0.1.0" || len(catAll.GetItems()) != 17 {
+	if err != nil || catAll.GetCatalogVersion() != "v0.2.0" || len(catAll.GetItems()) != 25 {
 		t.Fatalf("unexpected ListCatalogComponents response: %+v err=%v", catAll, err)
 	}
 	var sawDockerStats, sawHostMetrics, sawOpAMPManaged bool
@@ -328,13 +328,13 @@ func TestConfigurationServiceCatalogTemplatesAndComposerE2E(t *testing.T) {
 		t.Fatalf("missing expected catalog flags docker_stats=%v host_metrics=%v opamp=%v", sawDockerStats, sawHostMetrics, sawOpAMPManaged)
 	}
 
-	// 2. ListTemplates pagination (5 starter templates)
-	p1, err := client.ListTemplates(context.Background(), &fleetconfigv1.ListTemplatesRequest{Limit: 3})
-	if err != nil || len(p1.GetItems()) != 3 || p1.GetNextCursor() == "" {
+	// 2. ListTemplates pagination (8 starter templates)
+	p1, err := client.ListTemplates(context.Background(), &fleetconfigv1.ListTemplatesRequest{Limit: 5})
+	if err != nil || len(p1.GetItems()) != 5 || p1.GetNextCursor() == "" {
 		t.Fatalf("unexpected templates page1: %+v err=%v", p1, err)
 	}
-	p2, err := client.ListTemplates(context.Background(), &fleetconfigv1.ListTemplatesRequest{Cursor: p1.GetNextCursor(), Limit: 3})
-	if err != nil || len(p2.GetItems()) != 2 || p2.GetNextCursor() != "" {
+	p2, err := client.ListTemplates(context.Background(), &fleetconfigv1.ListTemplatesRequest{Cursor: p1.GetNextCursor(), Limit: 5})
+	if err != nil || len(p2.GetItems()) != 3 || p2.GetNextCursor() != "" {
 		t.Fatalf("unexpected templates page2: %+v err=%v", p2, err)
 	}
 
@@ -389,7 +389,8 @@ func TestConfigurationServiceCatalogTemplatesAndComposerE2E(t *testing.T) {
 
 	shuffledJSON := `{
 		"pipelines": [{"exporters": ["otlp_http"], "processors": ["memory_limiter", "batch"], "receivers": ["host_metrics"], "signal": "metrics"}],
-		"exporters": [{"config": {"headers": {"Authorization": "Bearer ${env:OTLP_TOKEN}"}, "endpoint": "${env:OTLP_HTTP_ENDPOINT}"}, "type": "otlp_http"}],
+		"exporters": [{"config": {"auth": {"authenticator": "bearertokenauth/otlp"}, "compression": "gzip", "encoding": "proto", "endpoint": "https://${env:OTEL_GATEWAY_ENDPOINT}", "tls": {"ca_file": "${env:AR_IMMS_OTLP_CA_FILE}", "insecure": false}}, "type": "otlp_http"}],
+		"extensions": [{"config": {"filename": "${env:AR_IMMS_OTLP_TOKEN_FILE}"}, "name": "otlp", "type": "bearertokenauth"}],
 		"processors": [{"config": {"spike_limit_mib": 64, "limit_mib": 256, "check_interval": "5s"}, "type": "memory_limiter"}, {"config": {"timeout": "5s", "send_batch_size": 512}, "type": "batch"}],
 		"receivers": [{"config": {"scrapers": {"network": {}, "memory": {}, "load": {}, "filesystem": {}, "disk": {}, "cpu": {}}, "collection_interval": "15s"}, "type": "host_metrics"}],
 		"schema_version": "v1"

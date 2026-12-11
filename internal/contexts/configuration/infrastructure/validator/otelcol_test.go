@@ -217,3 +217,33 @@ service:
 		}
 	})
 }
+
+func TestSyntheticPlaceholdersAndCrossOSSubstitution(t *testing.T) {
+	if got := syntheticPlaceholder("OTEL_GATEWAY_ENDPOINT"); got != "placeholder.invalid:4317" {
+		t.Fatalf("OTEL_GATEWAY_ENDPOINT placeholder = %q, want placeholder.invalid:4317", got)
+	}
+	if got := syntheticPlaceholder("AR_IMMS_COLLECTOR_STORAGE_DIR"); got != os.TempDir() {
+		t.Fatalf("AR_IMMS_COLLECTOR_STORAGE_DIR placeholder = %q, want %q", got, os.TempDir())
+	}
+
+	rawYAML := `receivers:
+  journald:
+    directory: /var/log/journal
+  filelog:
+    include: [/var/log/app.log]
+exporters:
+  nop: {}
+service:
+  pipelines:
+    logs:
+      receivers: [journald, filelog]
+      exporters: [nop]
+`
+	sub, ok := substituteForeignOSReceiver(rawYAML, "journald")
+	if !ok {
+		t.Fatal("expected substituteForeignOSReceiver to match journald")
+	}
+	if strings.Contains(sub, "\n  journald:") || !strings.Contains(sub, "nop/cross_os_journald:") || !strings.Contains(sub, "filelog") {
+		t.Fatalf("unexpected substituted YAML:\n%s", sub)
+	}
+}

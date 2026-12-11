@@ -14,6 +14,7 @@ import (
 
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/application/port"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/domain"
+	"gopkg.in/yaml.v3"
 )
 
 const (
@@ -59,6 +60,9 @@ func NewOtelcolValidator(opts Options) *OtelcolValidator {
 }
 
 // Validate writes normalized YAML to a temporary 0600 file and runs native `validate`.
+// If validation fails solely due to an OS-specific receiver stub (e.g. windowseventlog
+// on Linux or journald on Windows), it substitutes that receiver with nop and re-runs
+// native validation so the remaining pipelines and components are still verified.
 func (v *OtelcolValidator) Validate(ctx context.Context, normalizedYAML string, envVarNames []string) (port.ValidationResult, error) {
 	if ctx == nil {
 		return port.ValidationResult{}, fmt.Errorf("%w: validation context is required", domain.ErrValidatorUnavailable)
@@ -74,6 +78,31 @@ func (v *OtelcolValidator) Validate(ctx context.Context, normalizedYAML string, 
 		return port.ValidationResult{}, fmt.Errorf("%w: %v", domain.ErrValidatorUnavailable, ctx.Err())
 	}
 
+	res, err := v.runValidate(ctx, normalizedYAML, envVarNames)
+	if err != nil || res.Valid {
+		return res, err
+	}
+	if foreignType := detectSingleForeignOSReceiverError(res.Diagnostics); foreignType != "" {
+		if subYAML, ok := substituteForeignOSReceiver(normalizedYAML, foreignType); ok {
+			subRes, subErr := v.runValidate(ctx, subYAML, envVarNames)
+			if subErr != nil {
+				return port.ValidationResult{}, subErr
+			}
+			if subRes.Valid {
+				return port.ValidationResult{
+					Valid: true,
+					Diagnostics: []string{
+						fmt.Sprintf("cross-OS receiver %q skipped on %s; full runtime validation executes on target OS", foreignType, runtime.GOOS),
+					},
+				}, nil
+			}
+			return subRes, nil
+		}
+	}
+	return res, nil
+}
+
+func (v *OtelcolValidator) runValidate(ctx context.Context, normalizedYAML string, envVarNames []string) (port.ValidationResult, error) {
 	tmpFile, err := os.CreateTemp("", "fleet-otelcol-validate-*.yaml")
 	if err != nil {
 		return port.ValidationResult{}, fmt.Errorf("%w: create temp config: %v", domain.ErrValidatorUnavailable, err)
@@ -127,6 +156,83 @@ func (v *OtelcolValidator) Validate(ctx context.Context, normalizedYAML string, 
 	return port.ValidationResult{}, fmt.Errorf("%w: failed to execute validator binary: %v", domain.ErrValidatorUnavailable, runErr)
 }
 
+func detectSingleForeignOSReceiverError(diagnostics []string) string {
+	joined := strings.Join(diagnostics, "\n")
+	switch {
+	case runtime.GOOS != "windows" && strings.Contains(joined, "windows eventlog receiver is only supported on Windows"):
+		return "windowseventlog"
+	case runtime.GOOS != "linux" && strings.Contains(joined, "journald is only supported on linux"):
+		return "journald"
+	default:
+		return ""
+	}
+}
+
+func substituteForeignOSReceiver(normalizedYAML, foreignType string) (string, bool) {
+	var doc yaml.Node
+	if err := yaml.Unmarshal([]byte(normalizedYAML), &doc); err != nil || len(doc.Content) == 0 {
+		return "", false
+	}
+	root := doc.Content[0]
+	if root.Kind != yaml.MappingNode {
+		return "", false
+	}
+	receivers := findYAMLMapping(root, "receivers")
+	if receivers == nil || receivers.Kind != yaml.MappingNode {
+		return "", false
+	}
+	replacements := make(map[string]string)
+	for i := 0; i+1 < len(receivers.Content); i += 2 {
+		id := strings.TrimSpace(receivers.Content[i].Value)
+		typ, _, _ := strings.Cut(id, "/")
+		if strings.TrimSpace(typ) != foreignType {
+			continue
+		}
+		replacementID := "nop/cross_os_" + strings.ReplaceAll(id, "/", "_")
+		receivers.Content[i].Value = replacementID
+		receivers.Content[i+1] = &yaml.Node{Kind: yaml.MappingNode}
+		replacements[id] = replacementID
+	}
+	if len(replacements) == 0 {
+		return "", false
+	}
+	if service := findYAMLMapping(root, "service"); service != nil && service.Kind == yaml.MappingNode {
+		if pipelines := findYAMLMapping(service, "pipelines"); pipelines != nil && pipelines.Kind == yaml.MappingNode {
+			for i := 0; i+1 < len(pipelines.Content); i += 2 {
+				pNode := pipelines.Content[i+1]
+				if pNode.Kind != yaml.MappingNode {
+					continue
+				}
+				if pReceivers := findYAMLMapping(pNode, "receivers"); pReceivers != nil && pReceivers.Kind == yaml.SequenceNode {
+					for _, item := range pReceivers.Content {
+						id := strings.TrimSpace(item.Value)
+						if rep, ok := replacements[id]; ok {
+							item.Value = rep
+						}
+					}
+				}
+			}
+		}
+	}
+	var out bytes.Buffer
+	enc := yaml.NewEncoder(&out)
+	enc.SetIndent(2)
+	if err := enc.Encode(&doc); err != nil {
+		return "", false
+	}
+	_ = enc.Close()
+	return out.String(), true
+}
+
+func findYAMLMapping(mapping *yaml.Node, key string) *yaml.Node {
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		if strings.TrimSpace(mapping.Content[i].Value) == key {
+			return mapping.Content[i+1]
+		}
+	}
+	return nil
+}
+
 func buildIsolatedEnv(envVarNames []string) []string {
 	env := make([]string, 0, len(envVarNames)+4)
 	if runtime.GOOS == "windows" {
@@ -150,8 +256,12 @@ func buildIsolatedEnv(envVarNames []string) []string {
 func syntheticPlaceholder(name string) string {
 	upper := strings.ToUpper(name)
 	switch {
+	case upper == "OTEL_GATEWAY_ENDPOINT":
+		return "placeholder.invalid:4317"
 	case strings.HasSuffix(upper, "_PORT"):
 		return "4317"
+	case strings.HasSuffix(upper, "_DIR"):
+		return os.TempDir()
 	case strings.HasSuffix(upper, "_ENDPOINT"),
 		strings.HasSuffix(upper, "_URL"),
 		strings.HasSuffix(upper, "_URI"),
