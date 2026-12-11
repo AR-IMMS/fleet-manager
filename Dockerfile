@@ -6,7 +6,7 @@ RUN apk add --no-cache ca-certificates wget \
     && echo "5600caa81c3a2192c1946a2eae5180769499b1bc790750ec59e3beee31dc2395  /tmp/collector.tar.gz" | sha256sum -c - \
     && tar -xzf /tmp/collector.tar.gz -C /tmp ar-imms-otelcol
 
-FROM golang:1.26.12-alpine3.23 AS build
+FROM golang:1.26.12-alpine3.24 AS build
 
 WORKDIR /src
 
