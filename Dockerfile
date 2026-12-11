@@ -2,8 +2,8 @@
 
 FROM alpine:3.22 AS otelcol
 RUN apk add --no-cache ca-certificates wget \
-    && wget -O /tmp/collector.tar.gz https://github.com/AR-IMMS/telemetry-agent/releases/download/collector-v0.1.0/ar-imms-otelcol_0.1.0_linux_amd64.tar.gz \
-    && echo "a45c3d9049ee1d6a922d24a0edd8f3cf58e92ccb74f52cdede3224e7ff009b3a  /tmp/collector.tar.gz" | sha256sum -c - \
+    && wget -O /tmp/collector.tar.gz https://github.com/AR-IMMS/telemetry-agent/releases/download/collector-v0.2.0/ar-imms-otelcol_0.2.0_linux_amd64.tar.gz \
+    && echo "5600caa81c3a2192c1946a2eae5180769499b1bc790750ec59e3beee31dc2395  /tmp/collector.tar.gz" | sha256sum -c - \
     && tar -xzf /tmp/collector.tar.gz -C /tmp ar-imms-otelcol
 
 FROM golang:1.26.11-alpine3.23 AS build

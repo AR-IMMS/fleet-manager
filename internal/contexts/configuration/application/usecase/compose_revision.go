@@ -34,6 +34,7 @@ type ComposeRevisionResult struct {
 type ComposeRevisionUseCase struct {
 	Compiler     port.ComposerCompiler
 	Guard        port.SecretGuard
+	PathGuard    port.PathGuard
 	Extractor    port.ComponentExtractor
 	Validator    port.ConfigValidator
 	Store        port.RevisionStore
@@ -86,7 +87,7 @@ func (uc ComposeRevisionUseCase) Execute(ctx context.Context, req ComposeRevisio
 		return ComposeRevisionResult{}, err
 	}
 
-	normalized, envVars, components, err := runInspectionPipeline(uc.Guard, uc.Extractor, rawYAML)
+	normalized, envVars, components, err := runInspectionPipeline(uc.Guard, uc.PathGuard, uc.Extractor, rawYAML)
 	if err != nil {
 		return ComposeRevisionResult{}, err
 	}
