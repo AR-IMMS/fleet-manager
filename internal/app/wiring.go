@@ -111,7 +111,8 @@ func wireRuntime(
 		}
 		registry = callbacks.Sessions()
 	}
-	registry.SetObservationStore(identitymongo.NewMongoObservationStore(db.Handle()))
+	observationStore := identitymongo.NewMongoObservationStore(db.Handle())
+	registry.SetObservationStore(observationStore)
 	if cfg.Enabled {
 		if err := registry.StartObservationPersistence(4, logger); err != nil {
 			return runtime, fmt.Errorf("start observation persistence: %w", err)
@@ -160,7 +161,7 @@ func wireRuntime(
 		if grpcGRPCErr := grpcErr; grpcGRPCErr != nil {
 			return runtime, fmt.Errorf("initialize enrollment gRPC adapter: %w", grpcGRPCErr)
 		}
-		runtimeGRPCHandler := identitygrpc.NewRuntimeHandler(registry)
+		runtimeGRPCHandler := identitygrpc.NewRuntimeHandlerWithReader(registry, observationStore)
 		configStore, configStoreErr := configmongo.NewMongoRevisionStore(db.Handle())
 		if configStoreErr != nil {
 			return runtime, fmt.Errorf("initialize configuration store: %w", configStoreErr)

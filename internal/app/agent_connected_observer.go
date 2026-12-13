@@ -15,8 +15,10 @@ type queuedAgentConnectedObserver struct {
 	dispatcher rolloutport.ReconcilerDispatcher
 	drift      rolloutusecase.DriftReconcilerUseCase
 	logger     *slog.Logger
-	queue      chan identityport.AgentConnectedEvent
-	stopCh     chan struct{}
+	mu         sync.Mutex
+	pending    []identityport.AgentConnectedEvent
+	notify     chan struct{}
+	stopped    bool
 	runCtx     context.Context
 	runCancel  context.CancelFunc
 	stopOnce   sync.Once
@@ -33,8 +35,7 @@ func newQueuedAgentConnectedObserver(
 		dispatcher: dispatcher,
 		drift:      drift,
 		logger:     logger,
-		queue:      make(chan identityport.AgentConnectedEvent, 256),
-		stopCh:     make(chan struct{}),
+		notify:     make(chan struct{}, 1),
 		runCtx:     runCtx,
 		runCancel:  runCancel,
 		done:       make(chan struct{}),
@@ -44,29 +45,44 @@ func newQueuedAgentConnectedObserver(
 }
 
 func (o *queuedAgentConnectedObserver) OnAgentConnected(_ context.Context, ev identityport.AgentConnectedEvent) {
-	select {
-	case <-o.stopCh:
+	o.mu.Lock()
+	if o.stopped {
+		o.mu.Unlock()
 		return
+	}
+	o.pending = append(o.pending, ev)
+	o.mu.Unlock()
+	select {
+	case o.notify <- struct{}{}:
 	default:
 	}
-	select {
-	case <-o.stopCh:
-		return
-	case o.queue <- ev:
-	default:
-		if o.logger != nil {
-			o.logger.Warn("agent connected observer queue full; dropping intermediate event", "agent_id", ev.AgentID.String())
-		}
+}
+
+func (o *queuedAgentConnectedObserver) popNext() (identityport.AgentConnectedEvent, bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if len(o.pending) == 0 {
+		return identityport.AgentConnectedEvent{}, false
 	}
+	next := o.pending[0]
+	o.pending = o.pending[1:]
+	if len(o.pending) == 0 {
+		o.pending = nil
+	}
+	return next, true
 }
 
 func (o *queuedAgentConnectedObserver) run() {
 	defer close(o.done)
 	for {
-		select {
-		case <-o.stopCh:
-			return
-		case ev := <-o.queue:
+		for {
+			if o.runCtx.Err() != nil {
+				return
+			}
+			ev, ok := o.popNext()
+			if !ok {
+				break
+			}
 			ctx, cancel := context.WithTimeout(o.runCtx, 10*time.Second)
 			err := o.dispatcher.NotifyAgentConnected(ctx, rolloutport.AgentConnectedNotification{
 				AgentID:            ev.AgentID.String(),
@@ -83,12 +99,20 @@ func (o *queuedAgentConnectedObserver) run() {
 			}
 			cancel()
 		}
+		select {
+		case <-o.runCtx.Done():
+			return
+		case <-o.notify:
+		}
 	}
 }
 
 func (o *queuedAgentConnectedObserver) Stop(ctx context.Context) error {
 	o.stopOnce.Do(func() {
-		close(o.stopCh)
+		o.mu.Lock()
+		o.stopped = true
+		o.pending = nil
+		o.mu.Unlock()
 		o.runCancel()
 	})
 	select {
