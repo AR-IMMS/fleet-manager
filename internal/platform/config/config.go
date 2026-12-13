@@ -15,7 +15,7 @@ import (
 // Duration values use Go's time.Duration representation. Human-readable strings
 // such as "5s" require explicit parsing, as performed by LoadConfig.
 type Config struct {
-	NATS            NATSConfig       `json:"-" yaml:"-"`
+	NATS            NATSConfig `json:"-" yaml:"-"`
 	OpAMPConfig     `yaml:",inline"`
 	ShutdownTimeout time.Duration    `json:"shutdown_timeout" yaml:"shutdown_timeout"`
 	Mongo           MongoConfig      `json:"-" yaml:"-"`

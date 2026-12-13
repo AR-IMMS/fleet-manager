@@ -39,11 +39,11 @@ type connCommandRequest struct {
 }
 
 type connCommandResponse struct {
-	OK            bool                      `json:"ok"`
-	ErrCode       string                    `json:"err_code,omitempty"`
-	ErrMsg        string                    `json:"err_msg,omitempty"`
+	OK            bool                        `json:"ok"`
+	ErrCode       string                      `json:"err_code,omitempty"`
+	ErrMsg        string                      `json:"err_msg,omitempty"`
 	CustomResp    *port.CustomMessageResponse `json:"custom_resp,omitempty"`
-	PrevStartNano uint64                    `json:"prev_start_nano,omitempty"`
+	PrevStartNano uint64                      `json:"prev_start_nano,omitempty"`
 }
 
 // LiveConnRouter wraps a local LiveCommandRouter with NATS Core request-reply
