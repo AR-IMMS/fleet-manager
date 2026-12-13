@@ -130,15 +130,12 @@ func wireRuntime(
 			return runtime, fmt.Errorf("verify Mongo transaction support for enrollment: %w", transactionErr)
 		}
 		lifetimes := usecase.EnrollmentLifetimes{DefaultInviteTTL: cfg.Enrollment.DefaultInviteTTL, MaximumInviteTTL: cfg.Enrollment.MaximumInviteTTL, RecoveryTTL: cfg.Enrollment.RecoveryTTL}
+		router := session.LocalCommandRouter{Hub: registry}
 		createUseCase := usecase.CreateInvitationUseCase{Store: enrollmentStore, Lifetimes: lifetimes}
 		cancelUseCase := usecase.CancelInvitationUseCase{Store: enrollmentStore, Lifetimes: lifetimes}
-		gateUseCase := usecase.ManageEnrollmentGateUseCase{Store: enrollmentStore, Lifetimes: lifetimes}
+		revokeUseCase := usecase.RevokeAgentUseCase{Store: enrollmentStore, Router: router}
 		queriesUseCase := usecase.QueryEnrollmentUseCase{Reader: enrollmentStore, Lifetimes: lifetimes}
 		summaryUseCase := usecase.GetInventorySummaryUseCase{Reader: enrollmentStore, Sessions: registry}
-		unlinkUseCase := usecase.UnlinkInstallationUseCase{Store: enrollmentStore}
-		if callbacks != nil {
-			unlinkUseCase.Sessions = callbacks.Sessions()
-		}
 		routes, handlerErr := identityhttp.NewEnrollmentRoutes(&identityhttp.EnrollmentUseCases{
 			Exchange: usecase.ExchangeInvitationUseCase{
 				Store:            enrollmentStore,
@@ -154,7 +151,7 @@ func wireRuntime(
 		grpcHandler, grpcErr := identitygrpc.NewHandler(identitygrpc.Dependencies{
 			Create:  createUseCase,
 			Cancel:  cancelUseCase,
-			Gate:    gateUseCase,
+			Revoke:  revokeUseCase,
 			Queries: queriesUseCase,
 			Summary: summaryUseCase,
 		})
@@ -229,7 +226,6 @@ func wireRuntime(
 		if opsStoreErr != nil {
 			return runtime, fmt.Errorf("initialize operations store: %w", opsStoreErr)
 		}
-		router := session.LocalCommandRouter{Hub: registry}
 		opsControl := opsadapters.IdentityControlClient{
 			Registry: registry,
 			Router:   router,
@@ -312,10 +308,6 @@ func wireRuntime(
 			})
 		}
 		if cfg.Restate.Enabled {
-			handler, err := identityrestate.NewIdentityLifecycleHandler(gateUseCase, unlinkUseCase)
-			if err != nil {
-				return runtime, err
-			}
 			reconcilerObject, err := rolloutrestate.NewAgentReconcilerObject(rolloutDeps.reconcilerUC)
 			if err != nil {
 				return runtime, err
@@ -324,7 +316,7 @@ func wireRuntime(
 			if err != nil {
 				return runtime, err
 			}
-			runtime.restate, err = orchestration.NewHost(cfg.Restate, logger, handler.Definition(), reconcilerObject.Definition(), deploymentWorkflow.Definition())
+			runtime.restate, err = orchestration.NewHost(cfg.Restate, logger, reconcilerObject.Definition(), deploymentWorkflow.Definition())
 			if err != nil {
 				return runtime, err
 			}

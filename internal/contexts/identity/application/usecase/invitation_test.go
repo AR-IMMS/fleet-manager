@@ -18,7 +18,6 @@ func TestCreateInvitationReplaysSecretForIdenticalOperation(t *testing.T) {
 		Entropy:   bytes.NewReader(bytes.Repeat([]byte{0x5a}, 256)), Now: func() time.Time { return time.Date(2026, 11, 22, 0, 0, 0, 0, time.UTC) },
 	}
 	command := CreateInvitationCommand{
-		OperationID:     "operation-1",
 		CorePrincipalID: "fleet-core-service",
 		IdempotencyKey:  "idempotency-1", // gitleaks:allow - synthetic test fixture
 		ActorID:         "core-user-1",
@@ -56,7 +55,7 @@ func TestCreateInvitationRejectsChangedRequestForSameOperation(t *testing.T) {
 		Entropy:   bytes.NewReader(bytes.Repeat([]byte{0x33}, 256)), Now: time.Now,
 	}
 	command := CreateInvitationCommand{
-		OperationID: "operation-2", CorePrincipalID: "fleet-core-service", IdempotencyKey: "idempotency-2", // gitleaks:allow - synthetic test fixture
+		CorePrincipalID: "fleet-core-service", IdempotencyKey: "idempotency-2", // gitleaks:allow - synthetic test fixture
 		ActorID: "core-user-1", NodeID: "node-1", RequestedTTL: 5 * time.Minute,
 	}
 	if _, err := createUseCase.Execute(context.Background(), command); err != nil {
@@ -75,7 +74,7 @@ func TestCreateInvitationRejectsLifetimeBelowContractMinimum(t *testing.T) {
 		Lifetimes: EnrollmentLifetimes{DefaultInviteTTL: 10 * time.Minute, MaximumInviteTTL: time.Hour, RecoveryTTL: 24 * time.Hour},
 	}
 	if _, err := createUseCase.Execute(context.Background(), CreateInvitationCommand{
-		OperationID: "operation-short-ttl", CorePrincipalID: "fleet-core-service", IdempotencyKey: "idempotency-short-ttl",
+		CorePrincipalID: "fleet-core-service", IdempotencyKey: "idempotency-short-ttl",
 		ActorID: "core-user", NodeID: "node-short-ttl", RequestedTTL: time.Second * 59,
 	}); err == nil {
 		t.Fatal("invitation lifetime below the 60-second contract minimum should fail")
@@ -91,13 +90,13 @@ func TestCreateInvitationSupportsTargetedAgentAndBindsFingerprint(t *testing.T) 
 	}
 	target := "bfbfe8c8-2bf5-4b77-86b0-29071c9ca1e5"
 	if _, err := createUseCase.Execute(context.Background(), CreateInvitationCommand{
-		OperationID: "op-bad-target", CorePrincipalID: "fleet-core-service", IdempotencyKey: "idem-bad-target",
+		CorePrincipalID: "fleet-core-service", IdempotencyKey: "idem-bad-target",
 		ActorID: "core-user", NodeID: "node-1", TargetAgentID: "not-a-uuid",
 	}); !errors.Is(err, domain.ErrInvalidAgentID) {
 		t.Fatalf("invalid target_agent_id must be rejected with ErrInvalidAgentID, got %v", err)
 	}
 	cmd := CreateInvitationCommand{
-		OperationID: "op-target", CorePrincipalID: "fleet-core-service", IdempotencyKey: "idem-target",
+		CorePrincipalID: "fleet-core-service", IdempotencyKey: "idem-target",
 		ActorID: "core-user", NodeID: "node-1", TargetAgentID: target, RequestedTTL: 5 * time.Minute,
 	}
 	if _, err := createUseCase.Execute(context.Background(), cmd); err != nil {

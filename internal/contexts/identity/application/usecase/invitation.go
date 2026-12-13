@@ -11,11 +11,10 @@ import (
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 )
 
-// CreateInvitationCommand contains Core's stable operation and idempotency inputs.
+// CreateInvitationCommand contains Core's stable idempotency and target inputs.
 // TargetAgentID is optional: when empty, the invitation authorizes only a new Agent ID;
 // when set, it authorizes re-enrollment of that exact existing Agent on its previous Node.
 type CreateInvitationCommand struct {
-	OperationID     string
 	CorePrincipalID string
 	IdempotencyKey  string
 	ActorID         string
@@ -26,7 +25,6 @@ type CreateInvitationCommand struct {
 
 // InvitationResult is the canonical response for a pending invitation operation.
 type InvitationResult struct {
-	OperationID  string
 	InvitationID string
 	NodeID       string
 	Secret       string
@@ -67,7 +65,6 @@ func (s CreateInvitationUseCase) Execute(
 	}
 	for name, value := range map[string]string{
 		"Core principal ID": command.CorePrincipalID,
-		"operation ID":      command.OperationID,
 		"idempotency key":   command.IdempotencyKey,
 		"actor ID":          command.ActorID,
 		"Node ID":           command.NodeID,
@@ -102,7 +99,6 @@ func (s CreateInvitationUseCase) Execute(
 		return InvitationResult{}, fmt.Errorf("generate enrollment invitation secret: %w", err)
 	}
 	invitation := domain.EnrollmentInvitation{
-		OperationID:     command.OperationID,
 		CorePrincipalID: command.CorePrincipalID,
 		IdempotencyHash: digest(command.CorePrincipalID + "\x00" + command.IdempotencyKey),
 		Fingerprint:     fingerprint(command, ttl),
@@ -119,7 +115,6 @@ func (s CreateInvitationUseCase) Execute(
 		return InvitationResult{}, err
 	}
 	return InvitationResult{
-		OperationID:  canonical.OperationID,
 		InvitationID: canonical.InvitationID,
 		NodeID:       canonical.NodeID,
 		Secret:       canonical.Secret,
@@ -137,12 +132,12 @@ type CancelInvitationUseCase struct {
 
 // Execute invalidates a pending invitation. Redeemed invitations are
 // not credentials and must be revoked through the credential lifecycle.
-func (s CancelInvitationUseCase) Execute(ctx context.Context, invitationID, operationID string) error {
+func (s CancelInvitationUseCase) Execute(ctx context.Context, invitationID string) error {
 	if err := s.Lifetimes.validate(s.Store != nil); err != nil {
 		return err
 	}
-	if ctx == nil || validateEnrollmentInput(invitationID, "invitation ID") != nil || validateEnrollmentInput(operationID, "operation ID") != nil {
+	if ctx == nil || validateEnrollmentInput(invitationID, "invitation ID") != nil {
 		return fmt.Errorf("enrollment invitation ID is invalid")
 	}
-	return s.Store.CancelInvitation(ctx, invitationID, operationID)
+	return s.Store.CancelInvitation(ctx, invitationID)
 }

@@ -44,19 +44,10 @@ type Enrollment struct {
 	RevokedAt    *time.Time
 }
 
-// EnrollmentGateStatus is the Core-controlled state for one Node's enrollments.
-type EnrollmentGateStatus string
-
-const (
-	EnrollmentGateOpen   EnrollmentGateStatus = "OPEN"
-	EnrollmentGateClosed EnrollmentGateStatus = "CLOSED"
-)
-
 // EnrollmentInvitation is the in-memory result of a preapproved installation.
 // Secret is returned only to the trusted Core caller and is encrypted by the
 // persistence adapter while a pending replay remains allowed.
 type EnrollmentInvitation struct {
-	OperationID     string
 	CorePrincipalID string
 	IdempotencyHash string
 	Fingerprint     string
@@ -103,16 +94,6 @@ type EnrollmentResult struct {
 	OTLPCredential      *OTLPCredential
 }
 
-// EnrollmentStatusSummary is a secret-free enrollment summary for Core reconciliation.
-type EnrollmentStatusSummary struct {
-	OperationID  string
-	InvitationID string
-	NodeID       string
-	Status       string
-	AgentID      string
-	EnrollmentID string
-}
-
 // EnrollmentInstallation is a secret-free view of one Fleet Agent and its current
 // or latest enrollment generation.
 type EnrollmentInstallation struct {
@@ -125,7 +106,7 @@ type EnrollmentInstallation struct {
 // Validate checks the non-secret fields required to persist an invitation.
 func (i EnrollmentInvitation) Validate() error {
 	for _, value := range []string{
-		i.OperationID, i.CorePrincipalID, i.IdempotencyHash, i.Fingerprint, i.ActorID,
+		i.CorePrincipalID, i.IdempotencyHash, i.Fingerprint, i.ActorID,
 		i.NodeID, i.InvitationID, i.Secret,
 	} {
 		if value == "" || strings.TrimSpace(value) != value {

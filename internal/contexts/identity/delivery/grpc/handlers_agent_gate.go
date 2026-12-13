@@ -2,6 +2,7 @@ package grpc
 
 import (
 	"context"
+	"strings"
 
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
@@ -127,79 +128,59 @@ func (h *Handler) GetActiveAgentByNode(ctx context.Context, req *fleetv1.GetActi
 	return &fleetv1.GetActiveAgentByNodeResponse{Agent: view}, nil
 }
 
-// CloseEnrollmentGate fences invitations/exchanges and returns the original gate snapshot.
-func (h *Handler) CloseEnrollmentGate(ctx context.Context, req *fleetv1.CloseEnrollmentGateRequest) (*fleetv1.CloseEnrollmentGateResponse, error) {
+// RevokeAgent idempotently revokes an enrolled Agent's active enrollment +
+// credentials and/or cancels any pending invitations for the Node.
+func (h *Handler) RevokeAgent(ctx context.Context, req *fleetv1.RevokeAgentRequest) (*fleetv1.RevokeAgentResponse, error) {
 	if req == nil {
 		return nil, invalidArgument("request is required")
 	}
 	if _, ok := grpcapi.CorePrincipalFromContext(ctx); !ok {
 		return nil, status.Error(codes.Unauthenticated, "core service identity is required")
 	}
-	if err := validateBoundedID(req.GetNodeId(), "node_id"); err != nil {
-		return nil, invalidArgument(err.Error())
-	}
-	if err := validateBoundedID(req.GetOperationId(), "operation_id"); err != nil {
-		return nil, invalidArgument(err.Error())
-	}
-	transition, err := h.gate.Close(ctx, req.GetNodeId(), req.GetOperationId())
-	if err != nil {
-		return nil, mapError(err)
-	}
-	if err := validateGateVersion(transition.Version); err != nil {
-		return nil, status.Error(codes.FailedPrecondition, "gate version exceeds safe range")
-	}
-	prevState, err := mapGateState(transition.PreviousState)
-	if err != nil {
-		return nil, mapError(err)
-	}
-	if (transition.ActiveInstallationID == "") != (transition.ActiveBindingID == "") {
-		return nil, status.Error(codes.FailedPrecondition, "inconsistent active enrollment snapshot")
-	}
-	resp := &fleetv1.CloseEnrollmentGateResponse{
-		NodeId:        transition.NodeID,
-		OperationId:   transition.OperationID,
-		GateVersion:   transition.Version,
-		PreviousState: prevState,
-	}
-	if transition.ActiveBindingID != "" {
-		resp.ActiveEnrollment = &fleetv1.ActiveEnrollment{
-			AgentId:      transition.ActiveInstallationID,
-			EnrollmentId: transition.ActiveBindingID,
-		}
-	}
-	return resp, nil
-}
 
-// CompleteEnrollmentGate releases matching gate ownership to the caller-requested state.
-func (h *Handler) CompleteEnrollmentGate(ctx context.Context, req *fleetv1.CompleteEnrollmentGateRequest) (*fleetv1.CompleteEnrollmentGateResponse, error) {
-	if req == nil {
-		return nil, invalidArgument("request is required")
+	agentIDRaw := req.GetAgentId()
+	enrollmentID := req.GetEnrollmentId()
+	nodeID := req.GetNodeId()
+	reason := req.GetReason()
+
+	if (agentIDRaw == "") != (enrollmentID == "") {
+		return nil, invalidArgument("agent_id and enrollment_id must both be provided or both be empty")
 	}
-	if _, ok := grpcapi.CorePrincipalFromContext(ctx); !ok {
-		return nil, status.Error(codes.Unauthenticated, "core service identity is required")
+
+	var agentID string
+	if agentIDRaw == "" {
+		if err := validateBoundedID(nodeID, "node_id"); err != nil {
+			return nil, invalidArgument(err.Error())
+		}
+	} else {
+		parsedAgent, err := validateAgentID(agentIDRaw)
+		if err != nil {
+			return nil, invalidArgument(err.Error())
+		}
+		if !domain.IsValidUUIDv4(enrollmentID) {
+			return nil, invalidArgument("enrollment_id is invalid")
+		}
+		if nodeID != "" {
+			if err := validateBoundedID(nodeID, "node_id"); err != nil {
+				return nil, invalidArgument(err.Error())
+			}
+		}
+		agentID = parsedAgent.String()
 	}
-	if err := validateBoundedID(req.GetNodeId(), "node_id"); err != nil {
-		return nil, invalidArgument(err.Error())
+
+	if reason != "" && (len(reason) > 128 || strings.TrimSpace(reason) != reason) {
+		return nil, invalidArgument("reason is invalid")
 	}
-	if err := validateBoundedID(req.GetOperationId(), "operation_id"); err != nil {
-		return nil, invalidArgument(err.Error())
-	}
-	if err := validateGateVersion(req.GetGateVersion()); err != nil {
-		return nil, invalidArgument(err.Error())
-	}
-	var targetState domain.EnrollmentGateStatus
-	switch req.GetState() {
-	case fleetv1.GateState_GATE_STATE_OPEN:
-		targetState = domain.EnrollmentGateOpen
-	case fleetv1.GateState_GATE_STATE_CLOSED:
-		targetState = domain.EnrollmentGateClosed
-	default:
-		return nil, invalidArgument("state must be OPEN or CLOSED")
-	}
-	if err := h.gate.Complete(ctx, req.GetNodeId(), req.GetOperationId(), req.GetGateVersion(), targetState); err != nil {
+
+	if err := h.revoke.Execute(ctx, port.RevokeAgentCommand{
+		AgentID:      agentID,
+		EnrollmentID: enrollmentID,
+		NodeID:       nodeID,
+		Reason:       reason,
+	}); err != nil {
 		return nil, mapError(err)
 	}
-	return &fleetv1.CompleteEnrollmentGateResponse{}, nil
+	return &fleetv1.RevokeAgentResponse{}, nil
 }
 
 // GetInventorySummary returns aggregated Fleet-managed Agent inventory metrics.

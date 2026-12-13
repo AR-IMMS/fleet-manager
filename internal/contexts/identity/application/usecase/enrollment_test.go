@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 )
 
@@ -120,20 +119,21 @@ type memoryEnrollmentStore struct {
 	attempts    map[string]domain.EnrollmentAttempt
 }
 
-func (s *memoryEnrollmentStore) CancelInvitation(context.Context, string, string) error { return nil }
+func (s *memoryEnrollmentStore) CancelInvitation(context.Context, string) error { return nil }
 
 func (s *memoryEnrollmentStore) CreateInvitation(
 	_ context.Context,
 	invitation domain.EnrollmentInvitation,
 ) (domain.EnrollmentInvitation, error) {
-	if current, exists := s.invitations[invitation.OperationID]; exists {
-		if current.Fingerprint != invitation.Fingerprint || current.IdempotencyHash != invitation.IdempotencyHash {
+	key := invitation.CorePrincipalID + "\x00" + invitation.IdempotencyHash
+	if current, exists := s.invitations[key]; exists {
+		if current.Fingerprint != invitation.Fingerprint {
 			return domain.EnrollmentInvitation{}, domain.ErrEnrollmentConflict
 		}
 		current.Replayed = true
 		return current, nil
 	}
-	s.invitations[invitation.OperationID] = invitation
+	s.invitations[key] = invitation
 	return invitation, nil
 }
 
@@ -162,17 +162,6 @@ func (s *memoryEnrollmentStore) Recover(
 		return domain.EnrollmentResult{}, domain.ErrEnrollmentRecoveryRejected
 	}
 	return attempt.Result, nil
-}
-
-func (s *memoryEnrollmentStore) CloseGate(_ context.Context, nodeID, operationID string) (port.EnrollmentGateTransition, error) {
-	return port.EnrollmentGateTransition{NodeID: nodeID, OperationID: operationID, Version: 1, PreviousState: domain.EnrollmentGateOpen}, nil
-}
-func (s *memoryEnrollmentStore) CompleteGate(context.Context, string, string, int64, domain.EnrollmentGateStatus) error {
-	return nil
-}
-
-func (*memoryEnrollmentStore) GetStatus(_ context.Context, operationID string) (domain.EnrollmentStatusSummary, error) {
-	return domain.EnrollmentStatusSummary{OperationID: operationID, Status: string(domain.InvitationPending)}, nil
 }
 
 func (*memoryEnrollmentStore) GetInstallationByAgentID(_ context.Context, agentID string) (domain.EnrollmentInstallation, error) {

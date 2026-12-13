@@ -76,7 +76,7 @@ type enrollmentStoreBridge struct {
 func (b *enrollmentStoreBridge) CreateInvitation(context.Context, domain.EnrollmentInvitation) (domain.EnrollmentInvitation, error) {
 	return domain.EnrollmentInvitation{}, nil
 }
-func (b *enrollmentStoreBridge) CancelInvitation(context.Context, string, string) error {
+func (b *enrollmentStoreBridge) CancelInvitation(context.Context, string) error {
 	return nil
 }
 func (b *enrollmentStoreBridge) Enroll(ctx context.Context, attempt domain.EnrollmentAttempt) (domain.EnrollmentResult, error) {
