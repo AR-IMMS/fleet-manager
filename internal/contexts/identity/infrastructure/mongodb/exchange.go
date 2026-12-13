@@ -58,9 +58,6 @@ func (s *MongoEnrollmentStore) Enroll(ctx context.Context, attempt domain.Enroll
 		if err := s.authorizeAndEnsureAgent(txCtx, invite, agentID); err != nil {
 			return nil, err
 		}
-		if err := s.touchOpenGate(txCtx, invite.NodeID, attempt.AgentID); err != nil {
-			return nil, err
-		}
 		if err := s.redeemInvitation(txCtx, invite, attempt.AgentID, attempt.EnrollmentID, result.CredentialID); err != nil {
 			return nil, err
 		}

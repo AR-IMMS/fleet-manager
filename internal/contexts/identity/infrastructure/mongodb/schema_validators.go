@@ -21,8 +21,6 @@ func supportCollectionNames() []string {
 		invitationsCollectionName,
 		invitationEscrowName,
 		attemptsCollectionName,
-		gatesCollectionName,
-		gateOperationsName,
 		enrollmentOutboxName,
 	}
 }
