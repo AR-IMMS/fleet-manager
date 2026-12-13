@@ -19,15 +19,13 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	FleetService_CreateInvitation_FullMethodName       = "/arimms.fleet.v1.FleetService/CreateInvitation"
-	FleetService_CancelInvitation_FullMethodName       = "/arimms.fleet.v1.FleetService/CancelInvitation"
-	FleetService_GetEnrollmentOperation_FullMethodName = "/arimms.fleet.v1.FleetService/GetEnrollmentOperation"
-	FleetService_GetAgent_FullMethodName               = "/arimms.fleet.v1.FleetService/GetAgent"
-	FleetService_ListAgents_FullMethodName             = "/arimms.fleet.v1.FleetService/ListAgents"
-	FleetService_GetActiveAgentByNode_FullMethodName   = "/arimms.fleet.v1.FleetService/GetActiveAgentByNode"
-	FleetService_CloseEnrollmentGate_FullMethodName    = "/arimms.fleet.v1.FleetService/CloseEnrollmentGate"
-	FleetService_CompleteEnrollmentGate_FullMethodName = "/arimms.fleet.v1.FleetService/CompleteEnrollmentGate"
-	FleetService_GetInventorySummary_FullMethodName    = "/arimms.fleet.v1.FleetService/GetInventorySummary"
+	FleetService_CreateInvitation_FullMethodName     = "/arimms.fleet.v1.FleetService/CreateInvitation"
+	FleetService_CancelInvitation_FullMethodName     = "/arimms.fleet.v1.FleetService/CancelInvitation"
+	FleetService_GetAgent_FullMethodName             = "/arimms.fleet.v1.FleetService/GetAgent"
+	FleetService_ListAgents_FullMethodName           = "/arimms.fleet.v1.FleetService/ListAgents"
+	FleetService_GetActiveAgentByNode_FullMethodName = "/arimms.fleet.v1.FleetService/GetActiveAgentByNode"
+	FleetService_RevokeAgent_FullMethodName          = "/arimms.fleet.v1.FleetService/RevokeAgent"
+	FleetService_GetInventorySummary_FullMethodName  = "/arimms.fleet.v1.FleetService/GetInventorySummary"
 )
 
 // FleetServiceClient is the client API for FleetService service.
@@ -36,7 +34,6 @@ const (
 //
 // Internal unary API for Core Backend over mTLS. The authenticated Core
 // service identity is derived from TLS, never from a request field.
-// Restate lifecycle handlers remain a separate durable transport.
 // Unless explicitly optional, application-level validation requires meaningful
 // field values; proto3 itself does not enforce these requirements.
 type FleetServiceClient interface {
@@ -44,8 +41,6 @@ type FleetServiceClient interface {
 	CreateInvitation(ctx context.Context, in *CreateInvitationRequest, opts ...grpc.CallOption) (*CreateInvitationResponse, error)
 	// Cancels an unconsumed invitation without revoking an enrollment.
 	CancelInvitation(ctx context.Context, in *CancelInvitationRequest, opts ...grpc.CallOption) (*CancelInvitationResponse, error)
-	// Returns the secret-free historical result of an enrollment operation.
-	GetEnrollmentOperation(ctx context.Context, in *GetEnrollmentOperationRequest, opts ...grpc.CallOption) (*GetEnrollmentOperationResponse, error)
 	// Returns the registered Agent and its representative enrollment.
 	GetAgent(ctx context.Context, in *GetAgentRequest, opts ...grpc.CallOption) (*GetAgentResponse, error)
 	// Returns one representative per registered Agent, not credential rows.
@@ -53,14 +48,11 @@ type FleetServiceClient interface {
 	// Resolves the sole active enrollment on a Node. No match is NOT_FOUND;
 	// multiple matches are a data-integrity violation, never an arbitrary pick.
 	GetActiveAgentByNode(ctx context.Context, in *GetActiveAgentByNodeRequest, opts ...grpc.CallOption) (*GetActiveAgentByNodeResponse, error)
-	// Fences new invitations and exchanges, acquires operation ownership,
-	// and captures the original gate state and active enrollment snapshot.
-	// Identical replay returns the original snapshot without reacquiring ownership.
-	CloseEnrollmentGate(ctx context.Context, in *CloseEnrollmentGateRequest, opts ...grpc.CallOption) (*CloseEnrollmentGateResponse, error)
-	// Commits or compensates the acquired gate transition, verifies ownership
-	// and version, and releases ownership. The target state is OPEN or CLOSED;
-	// COMPLETED is an operation outcome, not a gate state.
-	CompleteEnrollmentGate(ctx context.Context, in *CompleteEnrollmentGateRequest, opts ...grpc.CallOption) (*CompleteEnrollmentGateResponse, error)
+	// Idempotently revokes an enrolled Agent's active enrollment + credentials
+	// and/or cancels any pending invitations for a Node.
+	// Accepts empty agent_id and enrollment_id when node_id only has PENDING
+	// invitations (cancels pending invitations and returns OK).
+	RevokeAgent(ctx context.Context, in *RevokeAgentRequest, opts ...grpc.CallOption) (*RevokeAgentResponse, error)
 	// Returns an aggregated inventory summary across registered Fleet-managed Agents.
 	GetInventorySummary(ctx context.Context, in *GetInventorySummaryRequest, opts ...grpc.CallOption) (*GetInventorySummaryResponse, error)
 }
@@ -87,16 +79,6 @@ func (c *fleetServiceClient) CancelInvitation(ctx context.Context, in *CancelInv
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(CancelInvitationResponse)
 	err := c.cc.Invoke(ctx, FleetService_CancelInvitation_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *fleetServiceClient) GetEnrollmentOperation(ctx context.Context, in *GetEnrollmentOperationRequest, opts ...grpc.CallOption) (*GetEnrollmentOperationResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(GetEnrollmentOperationResponse)
-	err := c.cc.Invoke(ctx, FleetService_GetEnrollmentOperation_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -133,20 +115,10 @@ func (c *fleetServiceClient) GetActiveAgentByNode(ctx context.Context, in *GetAc
 	return out, nil
 }
 
-func (c *fleetServiceClient) CloseEnrollmentGate(ctx context.Context, in *CloseEnrollmentGateRequest, opts ...grpc.CallOption) (*CloseEnrollmentGateResponse, error) {
+func (c *fleetServiceClient) RevokeAgent(ctx context.Context, in *RevokeAgentRequest, opts ...grpc.CallOption) (*RevokeAgentResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(CloseEnrollmentGateResponse)
-	err := c.cc.Invoke(ctx, FleetService_CloseEnrollmentGate_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *fleetServiceClient) CompleteEnrollmentGate(ctx context.Context, in *CompleteEnrollmentGateRequest, opts ...grpc.CallOption) (*CompleteEnrollmentGateResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(CompleteEnrollmentGateResponse)
-	err := c.cc.Invoke(ctx, FleetService_CompleteEnrollmentGate_FullMethodName, in, out, cOpts...)
+	out := new(RevokeAgentResponse)
+	err := c.cc.Invoke(ctx, FleetService_RevokeAgent_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -169,7 +141,6 @@ func (c *fleetServiceClient) GetInventorySummary(ctx context.Context, in *GetInv
 //
 // Internal unary API for Core Backend over mTLS. The authenticated Core
 // service identity is derived from TLS, never from a request field.
-// Restate lifecycle handlers remain a separate durable transport.
 // Unless explicitly optional, application-level validation requires meaningful
 // field values; proto3 itself does not enforce these requirements.
 type FleetServiceServer interface {
@@ -177,8 +148,6 @@ type FleetServiceServer interface {
 	CreateInvitation(context.Context, *CreateInvitationRequest) (*CreateInvitationResponse, error)
 	// Cancels an unconsumed invitation without revoking an enrollment.
 	CancelInvitation(context.Context, *CancelInvitationRequest) (*CancelInvitationResponse, error)
-	// Returns the secret-free historical result of an enrollment operation.
-	GetEnrollmentOperation(context.Context, *GetEnrollmentOperationRequest) (*GetEnrollmentOperationResponse, error)
 	// Returns the registered Agent and its representative enrollment.
 	GetAgent(context.Context, *GetAgentRequest) (*GetAgentResponse, error)
 	// Returns one representative per registered Agent, not credential rows.
@@ -186,14 +155,11 @@ type FleetServiceServer interface {
 	// Resolves the sole active enrollment on a Node. No match is NOT_FOUND;
 	// multiple matches are a data-integrity violation, never an arbitrary pick.
 	GetActiveAgentByNode(context.Context, *GetActiveAgentByNodeRequest) (*GetActiveAgentByNodeResponse, error)
-	// Fences new invitations and exchanges, acquires operation ownership,
-	// and captures the original gate state and active enrollment snapshot.
-	// Identical replay returns the original snapshot without reacquiring ownership.
-	CloseEnrollmentGate(context.Context, *CloseEnrollmentGateRequest) (*CloseEnrollmentGateResponse, error)
-	// Commits or compensates the acquired gate transition, verifies ownership
-	// and version, and releases ownership. The target state is OPEN or CLOSED;
-	// COMPLETED is an operation outcome, not a gate state.
-	CompleteEnrollmentGate(context.Context, *CompleteEnrollmentGateRequest) (*CompleteEnrollmentGateResponse, error)
+	// Idempotently revokes an enrolled Agent's active enrollment + credentials
+	// and/or cancels any pending invitations for a Node.
+	// Accepts empty agent_id and enrollment_id when node_id only has PENDING
+	// invitations (cancels pending invitations and returns OK).
+	RevokeAgent(context.Context, *RevokeAgentRequest) (*RevokeAgentResponse, error)
 	// Returns an aggregated inventory summary across registered Fleet-managed Agents.
 	GetInventorySummary(context.Context, *GetInventorySummaryRequest) (*GetInventorySummaryResponse, error)
 	mustEmbedUnimplementedFleetServiceServer()
@@ -212,9 +178,6 @@ func (UnimplementedFleetServiceServer) CreateInvitation(context.Context, *Create
 func (UnimplementedFleetServiceServer) CancelInvitation(context.Context, *CancelInvitationRequest) (*CancelInvitationResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method CancelInvitation not implemented")
 }
-func (UnimplementedFleetServiceServer) GetEnrollmentOperation(context.Context, *GetEnrollmentOperationRequest) (*GetEnrollmentOperationResponse, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method GetEnrollmentOperation not implemented")
-}
 func (UnimplementedFleetServiceServer) GetAgent(context.Context, *GetAgentRequest) (*GetAgentResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetAgent not implemented")
 }
@@ -224,11 +187,8 @@ func (UnimplementedFleetServiceServer) ListAgents(context.Context, *ListAgentsRe
 func (UnimplementedFleetServiceServer) GetActiveAgentByNode(context.Context, *GetActiveAgentByNodeRequest) (*GetActiveAgentByNodeResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetActiveAgentByNode not implemented")
 }
-func (UnimplementedFleetServiceServer) CloseEnrollmentGate(context.Context, *CloseEnrollmentGateRequest) (*CloseEnrollmentGateResponse, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method CloseEnrollmentGate not implemented")
-}
-func (UnimplementedFleetServiceServer) CompleteEnrollmentGate(context.Context, *CompleteEnrollmentGateRequest) (*CompleteEnrollmentGateResponse, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method CompleteEnrollmentGate not implemented")
+func (UnimplementedFleetServiceServer) RevokeAgent(context.Context, *RevokeAgentRequest) (*RevokeAgentResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method RevokeAgent not implemented")
 }
 func (UnimplementedFleetServiceServer) GetInventorySummary(context.Context, *GetInventorySummaryRequest) (*GetInventorySummaryResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetInventorySummary not implemented")
@@ -290,24 +250,6 @@ func _FleetService_CancelInvitation_Handler(srv interface{}, ctx context.Context
 	return interceptor(ctx, in, info, handler)
 }
 
-func _FleetService_GetEnrollmentOperation_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(GetEnrollmentOperationRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(FleetServiceServer).GetEnrollmentOperation(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: FleetService_GetEnrollmentOperation_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(FleetServiceServer).GetEnrollmentOperation(ctx, req.(*GetEnrollmentOperationRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
 func _FleetService_GetAgent_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(GetAgentRequest)
 	if err := dec(in); err != nil {
@@ -362,38 +304,20 @@ func _FleetService_GetActiveAgentByNode_Handler(srv interface{}, ctx context.Con
 	return interceptor(ctx, in, info, handler)
 }
 
-func _FleetService_CloseEnrollmentGate_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(CloseEnrollmentGateRequest)
+func _FleetService_RevokeAgent_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RevokeAgentRequest)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(FleetServiceServer).CloseEnrollmentGate(ctx, in)
+		return srv.(FleetServiceServer).RevokeAgent(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: FleetService_CloseEnrollmentGate_FullMethodName,
+		FullMethod: FleetService_RevokeAgent_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(FleetServiceServer).CloseEnrollmentGate(ctx, req.(*CloseEnrollmentGateRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _FleetService_CompleteEnrollmentGate_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(CompleteEnrollmentGateRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(FleetServiceServer).CompleteEnrollmentGate(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: FleetService_CompleteEnrollmentGate_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(FleetServiceServer).CompleteEnrollmentGate(ctx, req.(*CompleteEnrollmentGateRequest))
+		return srv.(FleetServiceServer).RevokeAgent(ctx, req.(*RevokeAgentRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -432,10 +356,6 @@ var FleetService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _FleetService_CancelInvitation_Handler,
 		},
 		{
-			MethodName: "GetEnrollmentOperation",
-			Handler:    _FleetService_GetEnrollmentOperation_Handler,
-		},
-		{
 			MethodName: "GetAgent",
 			Handler:    _FleetService_GetAgent_Handler,
 		},
@@ -448,12 +368,8 @@ var FleetService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _FleetService_GetActiveAgentByNode_Handler,
 		},
 		{
-			MethodName: "CloseEnrollmentGate",
-			Handler:    _FleetService_CloseEnrollmentGate_Handler,
-		},
-		{
-			MethodName: "CompleteEnrollmentGate",
-			Handler:    _FleetService_CompleteEnrollmentGate_Handler,
+			MethodName: "RevokeAgent",
+			Handler:    _FleetService_RevokeAgent_Handler,
 		},
 		{
 			MethodName: "GetInventorySummary",

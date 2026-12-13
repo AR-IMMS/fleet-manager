@@ -132,59 +132,8 @@ func (TrustStatus) EnumDescriptor() ([]byte, []int) {
 	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{1}
 }
 
-type GateState int32
-
-const (
-	GateState_GATE_STATE_UNSPECIFIED GateState = 0
-	GateState_GATE_STATE_OPEN        GateState = 1
-	GateState_GATE_STATE_CLOSED      GateState = 2
-)
-
-// Enum value maps for GateState.
-var (
-	GateState_name = map[int32]string{
-		0: "GATE_STATE_UNSPECIFIED",
-		1: "GATE_STATE_OPEN",
-		2: "GATE_STATE_CLOSED",
-	}
-	GateState_value = map[string]int32{
-		"GATE_STATE_UNSPECIFIED": 0,
-		"GATE_STATE_OPEN":        1,
-		"GATE_STATE_CLOSED":      2,
-	}
-)
-
-func (x GateState) Enum() *GateState {
-	p := new(GateState)
-	*p = x
-	return p
-}
-
-func (x GateState) String() string {
-	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
-}
-
-func (GateState) Descriptor() protoreflect.EnumDescriptor {
-	return file_arimms_fleet_v1_fleet_proto_enumTypes[2].Descriptor()
-}
-
-func (GateState) Type() protoreflect.EnumType {
-	return &file_arimms_fleet_v1_fleet_proto_enumTypes[2]
-}
-
-func (x GateState) Number() protoreflect.EnumNumber {
-	return protoreflect.EnumNumber(x)
-}
-
-// Deprecated: Use GateState.Descriptor instead.
-func (GateState) EnumDescriptor() ([]byte, []int) {
-	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{2}
-}
-
 type CreateInvitationRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Stable Core business operation ID; nonempty, at most 128 characters.
-	OperationId string `protobuf:"bytes,1,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
 	// Core-owned Node reference; nonempty and without surrounding whitespace.
 	NodeId string `protobuf:"bytes,2,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
 	// Core-authenticated human/service actor; 1..128 characters, not TLS identity.
@@ -231,13 +180,6 @@ func (*CreateInvitationRequest) Descriptor() ([]byte, []int) {
 	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{0}
 }
 
-func (x *CreateInvitationRequest) GetOperationId() string {
-	if x != nil {
-		return x.OperationId
-	}
-	return ""
-}
-
 func (x *CreateInvitationRequest) GetNodeId() string {
 	if x != nil {
 		return x.NodeId
@@ -275,7 +217,6 @@ func (x *CreateInvitationRequest) GetTargetAgentId() string {
 
 type CreateInvitationResponse struct {
 	state        protoimpl.MessageState `protogen:"open.v1"`
-	OperationId  string                 `protobuf:"bytes,1,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
 	InvitationId string                 `protobuf:"bytes,2,opt,name=invitation_id,json=invitationId,proto3" json:"invitation_id,omitempty"`
 	NodeId       string                 `protobuf:"bytes,3,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
 	// PENDING on success, including eligible idempotent replay.
@@ -318,13 +259,6 @@ func (*CreateInvitationResponse) Descriptor() ([]byte, []int) {
 	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{1}
 }
 
-func (x *CreateInvitationResponse) GetOperationId() string {
-	if x != nil {
-		return x.OperationId
-	}
-	return ""
-}
-
 func (x *CreateInvitationResponse) GetInvitationId() string {
 	if x != nil {
 		return x.InvitationId
@@ -363,7 +297,6 @@ func (x *CreateInvitationResponse) GetExpiresAt() *timestamppb.Timestamp {
 type CancelInvitationRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	InvitationId  string                 `protobuf:"bytes,1,opt,name=invitation_id,json=invitationId,proto3" json:"invitation_id,omitempty"`
-	OperationId   string                 `protobuf:"bytes,2,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -401,13 +334,6 @@ func (*CancelInvitationRequest) Descriptor() ([]byte, []int) {
 func (x *CancelInvitationRequest) GetInvitationId() string {
 	if x != nil {
 		return x.InvitationId
-	}
-	return ""
-}
-
-func (x *CancelInvitationRequest) GetOperationId() string {
-	if x != nil {
-		return x.OperationId
 	}
 	return ""
 }
@@ -450,180 +376,6 @@ func (*CancelInvitationResponse) Descriptor() ([]byte, []int) {
 	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{3}
 }
 
-type GetEnrollmentOperationRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	OperationId   string                 `protobuf:"bytes,1,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *GetEnrollmentOperationRequest) Reset() {
-	*x = GetEnrollmentOperationRequest{}
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[4]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *GetEnrollmentOperationRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*GetEnrollmentOperationRequest) ProtoMessage() {}
-
-func (x *GetEnrollmentOperationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[4]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use GetEnrollmentOperationRequest.ProtoReflect.Descriptor instead.
-func (*GetEnrollmentOperationRequest) Descriptor() ([]byte, []int) {
-	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{4}
-}
-
-func (x *GetEnrollmentOperationRequest) GetOperationId() string {
-	if x != nil {
-		return x.OperationId
-	}
-	return ""
-}
-
-type GetEnrollmentOperationResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Operation     *EnrollmentOperation   `protobuf:"bytes,1,opt,name=operation,proto3" json:"operation,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *GetEnrollmentOperationResponse) Reset() {
-	*x = GetEnrollmentOperationResponse{}
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[5]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *GetEnrollmentOperationResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*GetEnrollmentOperationResponse) ProtoMessage() {}
-
-func (x *GetEnrollmentOperationResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[5]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use GetEnrollmentOperationResponse.ProtoReflect.Descriptor instead.
-func (*GetEnrollmentOperationResponse) Descriptor() ([]byte, []int) {
-	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{5}
-}
-
-func (x *GetEnrollmentOperationResponse) GetOperation() *EnrollmentOperation {
-	if x != nil {
-		return x.Operation
-	}
-	return nil
-}
-
-type EnrollmentOperation struct {
-	state        protoimpl.MessageState    `protogen:"open.v1"`
-	OperationId  string                    `protobuf:"bytes,1,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
-	InvitationId string                    `protobuf:"bytes,2,opt,name=invitation_id,json=invitationId,proto3" json:"invitation_id,omitempty"`
-	NodeId       string                    `protobuf:"bytes,3,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
-	Status       EnrollmentOperationStatus `protobuf:"varint,4,opt,name=status,proto3,enum=arimms.fleet.v1.EnrollmentOperationStatus" json:"status,omitempty"`
-	// Both fields present exactly when status is EXCHANGED. They identify
-	// the historical exchange, even if the Agent later re-enrolls or is revoked.
-	AgentId       *string `protobuf:"bytes,5,opt,name=agent_id,json=agentId,proto3,oneof" json:"agent_id,omitempty"`
-	EnrollmentId  *string `protobuf:"bytes,6,opt,name=enrollment_id,json=enrollmentId,proto3,oneof" json:"enrollment_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *EnrollmentOperation) Reset() {
-	*x = EnrollmentOperation{}
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[6]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *EnrollmentOperation) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*EnrollmentOperation) ProtoMessage() {}
-
-func (x *EnrollmentOperation) ProtoReflect() protoreflect.Message {
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[6]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use EnrollmentOperation.ProtoReflect.Descriptor instead.
-func (*EnrollmentOperation) Descriptor() ([]byte, []int) {
-	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{6}
-}
-
-func (x *EnrollmentOperation) GetOperationId() string {
-	if x != nil {
-		return x.OperationId
-	}
-	return ""
-}
-
-func (x *EnrollmentOperation) GetInvitationId() string {
-	if x != nil {
-		return x.InvitationId
-	}
-	return ""
-}
-
-func (x *EnrollmentOperation) GetNodeId() string {
-	if x != nil {
-		return x.NodeId
-	}
-	return ""
-}
-
-func (x *EnrollmentOperation) GetStatus() EnrollmentOperationStatus {
-	if x != nil {
-		return x.Status
-	}
-	return EnrollmentOperationStatus_ENROLLMENT_OPERATION_STATUS_UNSPECIFIED
-}
-
-func (x *EnrollmentOperation) GetAgentId() string {
-	if x != nil && x.AgentId != nil {
-		return *x.AgentId
-	}
-	return ""
-}
-
-func (x *EnrollmentOperation) GetEnrollmentId() string {
-	if x != nil && x.EnrollmentId != nil {
-		return *x.EnrollmentId
-	}
-	return ""
-}
-
 type GetAgentRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Canonical lowercase UUID, stable across authorized re-enrollment.
@@ -634,7 +386,7 @@ type GetAgentRequest struct {
 
 func (x *GetAgentRequest) Reset() {
 	*x = GetAgentRequest{}
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[7]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -646,7 +398,7 @@ func (x *GetAgentRequest) String() string {
 func (*GetAgentRequest) ProtoMessage() {}
 
 func (x *GetAgentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[7]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -659,7 +411,7 @@ func (x *GetAgentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetAgentRequest.ProtoReflect.Descriptor instead.
 func (*GetAgentRequest) Descriptor() ([]byte, []int) {
-	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{7}
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *GetAgentRequest) GetAgentId() string {
@@ -678,7 +430,7 @@ type GetAgentResponse struct {
 
 func (x *GetAgentResponse) Reset() {
 	*x = GetAgentResponse{}
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[8]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -690,7 +442,7 @@ func (x *GetAgentResponse) String() string {
 func (*GetAgentResponse) ProtoMessage() {}
 
 func (x *GetAgentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[8]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -703,7 +455,7 @@ func (x *GetAgentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetAgentResponse.ProtoReflect.Descriptor instead.
 func (*GetAgentResponse) Descriptor() ([]byte, []int) {
-	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{8}
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *GetAgentResponse) GetAgent() *AgentView {
@@ -728,7 +480,7 @@ type AgentView struct {
 
 func (x *AgentView) Reset() {
 	*x = AgentView{}
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[9]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -740,7 +492,7 @@ func (x *AgentView) String() string {
 func (*AgentView) ProtoMessage() {}
 
 func (x *AgentView) ProtoReflect() protoreflect.Message {
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[9]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -753,7 +505,7 @@ func (x *AgentView) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentView.ProtoReflect.Descriptor instead.
 func (*AgentView) Descriptor() ([]byte, []int) {
-	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{9}
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *AgentView) GetAgentId() string {
@@ -800,7 +552,7 @@ type ListAgentsRequest struct {
 
 func (x *ListAgentsRequest) Reset() {
 	*x = ListAgentsRequest{}
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[10]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -812,7 +564,7 @@ func (x *ListAgentsRequest) String() string {
 func (*ListAgentsRequest) ProtoMessage() {}
 
 func (x *ListAgentsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[10]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -825,7 +577,7 @@ func (x *ListAgentsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAgentsRequest.ProtoReflect.Descriptor instead.
 func (*ListAgentsRequest) Descriptor() ([]byte, []int) {
-	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{10}
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *ListAgentsRequest) GetCursor() string {
@@ -868,7 +620,7 @@ type ListAgentsResponse struct {
 
 func (x *ListAgentsResponse) Reset() {
 	*x = ListAgentsResponse{}
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[11]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -880,7 +632,7 @@ func (x *ListAgentsResponse) String() string {
 func (*ListAgentsResponse) ProtoMessage() {}
 
 func (x *ListAgentsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[11]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -893,7 +645,7 @@ func (x *ListAgentsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAgentsResponse.ProtoReflect.Descriptor instead.
 func (*ListAgentsResponse) Descriptor() ([]byte, []int) {
-	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{11}
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ListAgentsResponse) GetItems() []*AgentView {
@@ -919,7 +671,7 @@ type GetActiveAgentByNodeRequest struct {
 
 func (x *GetActiveAgentByNodeRequest) Reset() {
 	*x = GetActiveAgentByNodeRequest{}
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[12]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -931,7 +683,7 @@ func (x *GetActiveAgentByNodeRequest) String() string {
 func (*GetActiveAgentByNodeRequest) ProtoMessage() {}
 
 func (x *GetActiveAgentByNodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[12]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -944,7 +696,7 @@ func (x *GetActiveAgentByNodeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetActiveAgentByNodeRequest.ProtoReflect.Descriptor instead.
 func (*GetActiveAgentByNodeRequest) Descriptor() ([]byte, []int) {
-	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{12}
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *GetActiveAgentByNodeRequest) GetNodeId() string {
@@ -964,7 +716,7 @@ type GetActiveAgentByNodeResponse struct {
 
 func (x *GetActiveAgentByNodeResponse) Reset() {
 	*x = GetActiveAgentByNodeResponse{}
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[13]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -976,7 +728,7 @@ func (x *GetActiveAgentByNodeResponse) String() string {
 func (*GetActiveAgentByNodeResponse) ProtoMessage() {}
 
 func (x *GetActiveAgentByNodeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[13]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -989,7 +741,7 @@ func (x *GetActiveAgentByNodeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetActiveAgentByNodeResponse.ProtoReflect.Descriptor instead.
 func (*GetActiveAgentByNodeResponse) Descriptor() ([]byte, []int) {
-	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{13}
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *GetActiveAgentByNodeResponse) GetAgent() *AgentView {
@@ -999,29 +751,35 @@ func (x *GetActiveAgentByNodeResponse) GetAgent() *AgentView {
 	return nil
 }
 
-type CloseEnrollmentGateRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	NodeId        string                 `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
-	OperationId   string                 `protobuf:"bytes,2,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
+type RevokeAgentRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Optional when node_id only has PENDING invitations and no enrolled agent yet.
+	// When provided, enrollment_id must also be provided (and vice versa).
+	AgentId      string `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	EnrollmentId string `protobuf:"bytes,2,opt,name=enrollment_id,json=enrollmentId,proto3" json:"enrollment_id,omitempty"`
+	// Optional when agent_id and enrollment_id are provided; required when they are empty.
+	NodeId string `protobuf:"bytes,3,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	// Optional audit/diagnostic reason (e.g. MANUAL_UNLINK, ASSET_UNMAPPED, ASSET_RETIRED, ASSET_PURGED).
+	Reason        string `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *CloseEnrollmentGateRequest) Reset() {
-	*x = CloseEnrollmentGateRequest{}
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[14]
+func (x *RevokeAgentRequest) Reset() {
+	*x = RevokeAgentRequest{}
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *CloseEnrollmentGateRequest) String() string {
+func (x *RevokeAgentRequest) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*CloseEnrollmentGateRequest) ProtoMessage() {}
+func (*RevokeAgentRequest) ProtoMessage() {}
 
-func (x *CloseEnrollmentGateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[14]
+func (x *RevokeAgentRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1032,248 +790,60 @@ func (x *CloseEnrollmentGateRequest) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use CloseEnrollmentGateRequest.ProtoReflect.Descriptor instead.
-func (*CloseEnrollmentGateRequest) Descriptor() ([]byte, []int) {
-	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{14}
+// Deprecated: Use RevokeAgentRequest.ProtoReflect.Descriptor instead.
+func (*RevokeAgentRequest) Descriptor() ([]byte, []int) {
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{11}
 }
 
-func (x *CloseEnrollmentGateRequest) GetNodeId() string {
-	if x != nil {
-		return x.NodeId
-	}
-	return ""
-}
-
-func (x *CloseEnrollmentGateRequest) GetOperationId() string {
-	if x != nil {
-		return x.OperationId
-	}
-	return ""
-}
-
-// Immutable snapshot captured when a gate operation acquires ownership.
-type ActiveEnrollment struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	AgentId       string                 `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
-	EnrollmentId  string                 `protobuf:"bytes,2,opt,name=enrollment_id,json=enrollmentId,proto3" json:"enrollment_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ActiveEnrollment) Reset() {
-	*x = ActiveEnrollment{}
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[15]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ActiveEnrollment) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ActiveEnrollment) ProtoMessage() {}
-
-func (x *ActiveEnrollment) ProtoReflect() protoreflect.Message {
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[15]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ActiveEnrollment.ProtoReflect.Descriptor instead.
-func (*ActiveEnrollment) Descriptor() ([]byte, []int) {
-	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{15}
-}
-
-func (x *ActiveEnrollment) GetAgentId() string {
+func (x *RevokeAgentRequest) GetAgentId() string {
 	if x != nil {
 		return x.AgentId
 	}
 	return ""
 }
 
-func (x *ActiveEnrollment) GetEnrollmentId() string {
+func (x *RevokeAgentRequest) GetEnrollmentId() string {
 	if x != nil {
 		return x.EnrollmentId
 	}
 	return ""
 }
 
-type CloseEnrollmentGateResponse struct {
-	state       protoimpl.MessageState `protogen:"open.v1"`
-	NodeId      string                 `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
-	OperationId string                 `protobuf:"bytes,2,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
-	// Positive fencing version, <= 9007199254740991 for existing JS workflows.
-	GateVersion   int64     `protobuf:"varint,3,opt,name=gate_version,json=gateVersion,proto3" json:"gate_version,omitempty"`
-	PreviousState GateState `protobuf:"varint,4,opt,name=previous_state,json=previousState,proto3,enum=arimms.fleet.v1.GateState" json:"previous_state,omitempty"`
-	// Absent if no active enrollment existed at acquisition time.
-	ActiveEnrollment *ActiveEnrollment `protobuf:"bytes,5,opt,name=active_enrollment,json=activeEnrollment,proto3" json:"active_enrollment,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
-}
-
-func (x *CloseEnrollmentGateResponse) Reset() {
-	*x = CloseEnrollmentGateResponse{}
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[16]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *CloseEnrollmentGateResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*CloseEnrollmentGateResponse) ProtoMessage() {}
-
-func (x *CloseEnrollmentGateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[16]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use CloseEnrollmentGateResponse.ProtoReflect.Descriptor instead.
-func (*CloseEnrollmentGateResponse) Descriptor() ([]byte, []int) {
-	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{16}
-}
-
-func (x *CloseEnrollmentGateResponse) GetNodeId() string {
+func (x *RevokeAgentRequest) GetNodeId() string {
 	if x != nil {
 		return x.NodeId
 	}
 	return ""
 }
 
-func (x *CloseEnrollmentGateResponse) GetOperationId() string {
+func (x *RevokeAgentRequest) GetReason() string {
 	if x != nil {
-		return x.OperationId
+		return x.Reason
 	}
 	return ""
 }
 
-func (x *CloseEnrollmentGateResponse) GetGateVersion() int64 {
-	if x != nil {
-		return x.GateVersion
-	}
-	return 0
-}
-
-func (x *CloseEnrollmentGateResponse) GetPreviousState() GateState {
-	if x != nil {
-		return x.PreviousState
-	}
-	return GateState_GATE_STATE_UNSPECIFIED
-}
-
-func (x *CloseEnrollmentGateResponse) GetActiveEnrollment() *ActiveEnrollment {
-	if x != nil {
-		return x.ActiveEnrollment
-	}
-	return nil
-}
-
-type CompleteEnrollmentGateRequest struct {
-	state       protoimpl.MessageState `protogen:"open.v1"`
-	NodeId      string                 `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
-	OperationId string                 `protobuf:"bytes,2,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
-	// Exact version returned by CloseEnrollmentGate.
-	GateVersion int64 `protobuf:"varint,3,opt,name=gate_version,json=gateVersion,proto3" json:"gate_version,omitempty"`
-	// Desired final gate state. UNSPECIFIED is invalid.
-	State         GateState `protobuf:"varint,4,opt,name=state,proto3,enum=arimms.fleet.v1.GateState" json:"state,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *CompleteEnrollmentGateRequest) Reset() {
-	*x = CompleteEnrollmentGateRequest{}
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[17]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *CompleteEnrollmentGateRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*CompleteEnrollmentGateRequest) ProtoMessage() {}
-
-func (x *CompleteEnrollmentGateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[17]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use CompleteEnrollmentGateRequest.ProtoReflect.Descriptor instead.
-func (*CompleteEnrollmentGateRequest) Descriptor() ([]byte, []int) {
-	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{17}
-}
-
-func (x *CompleteEnrollmentGateRequest) GetNodeId() string {
-	if x != nil {
-		return x.NodeId
-	}
-	return ""
-}
-
-func (x *CompleteEnrollmentGateRequest) GetOperationId() string {
-	if x != nil {
-		return x.OperationId
-	}
-	return ""
-}
-
-func (x *CompleteEnrollmentGateRequest) GetGateVersion() int64 {
-	if x != nil {
-		return x.GateVersion
-	}
-	return 0
-}
-
-func (x *CompleteEnrollmentGateRequest) GetState() GateState {
-	if x != nil {
-		return x.State
-	}
-	return GateState_GATE_STATE_UNSPECIFIED
-}
-
-// Identical replay succeeds; changed state, version or ownership conflicts.
-type CompleteEnrollmentGateResponse struct {
+type RevokeAgentResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *CompleteEnrollmentGateResponse) Reset() {
-	*x = CompleteEnrollmentGateResponse{}
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[18]
+func (x *RevokeAgentResponse) Reset() {
+	*x = RevokeAgentResponse{}
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *CompleteEnrollmentGateResponse) String() string {
+func (x *RevokeAgentResponse) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*CompleteEnrollmentGateResponse) ProtoMessage() {}
+func (*RevokeAgentResponse) ProtoMessage() {}
 
-func (x *CompleteEnrollmentGateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[18]
+func (x *RevokeAgentResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1284,9 +854,9 @@ func (x *CompleteEnrollmentGateResponse) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use CompleteEnrollmentGateResponse.ProtoReflect.Descriptor instead.
-func (*CompleteEnrollmentGateResponse) Descriptor() ([]byte, []int) {
-	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{18}
+// Deprecated: Use RevokeAgentResponse.ProtoReflect.Descriptor instead.
+func (*RevokeAgentResponse) Descriptor() ([]byte, []int) {
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{12}
 }
 
 type GetInventorySummaryRequest struct {
@@ -1297,7 +867,7 @@ type GetInventorySummaryRequest struct {
 
 func (x *GetInventorySummaryRequest) Reset() {
 	*x = GetInventorySummaryRequest{}
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[19]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1309,7 +879,7 @@ func (x *GetInventorySummaryRequest) String() string {
 func (*GetInventorySummaryRequest) ProtoMessage() {}
 
 func (x *GetInventorySummaryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[19]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1322,7 +892,7 @@ func (x *GetInventorySummaryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetInventorySummaryRequest.ProtoReflect.Descriptor instead.
 func (*GetInventorySummaryRequest) Descriptor() ([]byte, []int) {
-	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{19}
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{13}
 }
 
 type TrustStatusCounts struct {
@@ -1336,7 +906,7 @@ type TrustStatusCounts struct {
 
 func (x *TrustStatusCounts) Reset() {
 	*x = TrustStatusCounts{}
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[20]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1348,7 +918,7 @@ func (x *TrustStatusCounts) String() string {
 func (*TrustStatusCounts) ProtoMessage() {}
 
 func (x *TrustStatusCounts) ProtoReflect() protoreflect.Message {
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[20]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1361,7 +931,7 @@ func (x *TrustStatusCounts) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TrustStatusCounts.ProtoReflect.Descriptor instead.
 func (*TrustStatusCounts) Descriptor() ([]byte, []int) {
-	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{20}
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *TrustStatusCounts) GetActive() uint64 {
@@ -1398,7 +968,7 @@ type ConfigStateCounts struct {
 
 func (x *ConfigStateCounts) Reset() {
 	*x = ConfigStateCounts{}
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[21]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1410,7 +980,7 @@ func (x *ConfigStateCounts) String() string {
 func (*ConfigStateCounts) ProtoMessage() {}
 
 func (x *ConfigStateCounts) ProtoReflect() protoreflect.Message {
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[21]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1423,7 +993,7 @@ func (x *ConfigStateCounts) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigStateCounts.ProtoReflect.Descriptor instead.
 func (*ConfigStateCounts) Descriptor() ([]byte, []int) {
-	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{21}
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ConfigStateCounts) GetEffective() uint64 {
@@ -1479,7 +1049,7 @@ type GetInventorySummaryResponse struct {
 
 func (x *GetInventorySummaryResponse) Reset() {
 	*x = GetInventorySummaryResponse{}
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[22]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1491,7 +1061,7 @@ func (x *GetInventorySummaryResponse) String() string {
 func (*GetInventorySummaryResponse) ProtoMessage() {}
 
 func (x *GetInventorySummaryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[22]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1504,7 +1074,7 @@ func (x *GetInventorySummaryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetInventorySummaryResponse.ProtoReflect.Descriptor instead.
 func (*GetInventorySummaryResponse) Descriptor() ([]byte, []int) {
-	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{22}
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *GetInventorySummaryResponse) GetGeneratedAt() *timestamppb.Timestamp {
@@ -1581,41 +1151,25 @@ var File_arimms_fleet_v1_fleet_proto protoreflect.FileDescriptor
 
 const file_arimms_fleet_v1_fleet_proto_rawDesc = "" +
 	"\n" +
-	"\x1barimms/fleet/v1/fleet.proto\x12\x0farimms.fleet.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xad\x02\n" +
-	"\x17CreateInvitationRequest\x12!\n" +
-	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x17\n" +
+	"\x1barimms/fleet/v1/fleet.proto\x12\x0farimms.fleet.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x9e\x02\n" +
+	"\x17CreateInvitationRequest\x12\x17\n" +
 	"\anode_id\x18\x02 \x01(\tR\x06nodeId\x12\x19\n" +
 	"\bactor_id\x18\x03 \x01(\tR\aactorId\x12'\n" +
 	"\x0fidempotency_key\x18\x04 \x01(\tR\x0eidempotencyKey\x127\n" +
 	"\x15requested_ttl_seconds\x18\x05 \x01(\rH\x00R\x13requestedTtlSeconds\x88\x01\x01\x12+\n" +
 	"\x0ftarget_agent_id\x18\x06 \x01(\tH\x01R\rtargetAgentId\x88\x01\x01B\x18\n" +
 	"\x16_requested_ttl_secondsB\x12\n" +
-	"\x10_target_agent_id\"\xa5\x02\n" +
-	"\x18CreateInvitationResponse\x12!\n" +
-	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12#\n" +
+	"\x10_target_agent_idJ\x04\b\x01\x10\x02R\foperation_id\"\x96\x02\n" +
+	"\x18CreateInvitationResponse\x12#\n" +
 	"\rinvitation_id\x18\x02 \x01(\tR\finvitationId\x12\x17\n" +
 	"\anode_id\x18\x03 \x01(\tR\x06nodeId\x12B\n" +
 	"\x06status\x18\x04 \x01(\x0e2*.arimms.fleet.v1.EnrollmentOperationStatusR\x06status\x12)\n" +
 	"\x10invitation_token\x18\x05 \x01(\tR\x0finvitationToken\x129\n" +
 	"\n" +
-	"expires_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"a\n" +
+	"expires_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAtJ\x04\b\x01\x10\x02R\foperation_id\"R\n" +
 	"\x17CancelInvitationRequest\x12#\n" +
-	"\rinvitation_id\x18\x01 \x01(\tR\finvitationId\x12!\n" +
-	"\foperation_id\x18\x02 \x01(\tR\voperationId\"\x1a\n" +
-	"\x18CancelInvitationResponse\"B\n" +
-	"\x1dGetEnrollmentOperationRequest\x12!\n" +
-	"\foperation_id\x18\x01 \x01(\tR\voperationId\"d\n" +
-	"\x1eGetEnrollmentOperationResponse\x12B\n" +
-	"\toperation\x18\x01 \x01(\v2$.arimms.fleet.v1.EnrollmentOperationR\toperation\"\xa3\x02\n" +
-	"\x13EnrollmentOperation\x12!\n" +
-	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12#\n" +
-	"\rinvitation_id\x18\x02 \x01(\tR\finvitationId\x12\x17\n" +
-	"\anode_id\x18\x03 \x01(\tR\x06nodeId\x12B\n" +
-	"\x06status\x18\x04 \x01(\x0e2*.arimms.fleet.v1.EnrollmentOperationStatusR\x06status\x12\x1e\n" +
-	"\bagent_id\x18\x05 \x01(\tH\x00R\aagentId\x88\x01\x01\x12(\n" +
-	"\renrollment_id\x18\x06 \x01(\tH\x01R\fenrollmentId\x88\x01\x01B\v\n" +
-	"\t_agent_idB\x10\n" +
-	"\x0e_enrollment_id\",\n" +
+	"\rinvitation_id\x18\x01 \x01(\tR\finvitationIdJ\x04\b\x02\x10\x03R\foperation_id\"\x1a\n" +
+	"\x18CancelInvitationResponse\",\n" +
 	"\x0fGetAgentRequest\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\"D\n" +
 	"\x10GetAgentResponse\x120\n" +
@@ -1646,25 +1200,13 @@ const file_arimms_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x1bGetActiveAgentByNodeRequest\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\"P\n" +
 	"\x1cGetActiveAgentByNodeResponse\x120\n" +
-	"\x05agent\x18\x01 \x01(\v2\x1a.arimms.fleet.v1.AgentViewR\x05agent\"X\n" +
-	"\x1aCloseEnrollmentGateRequest\x12\x17\n" +
-	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12!\n" +
-	"\foperation_id\x18\x02 \x01(\tR\voperationId\"R\n" +
-	"\x10ActiveEnrollment\x12\x19\n" +
+	"\x05agent\x18\x01 \x01(\v2\x1a.arimms.fleet.v1.AgentViewR\x05agent\"\x85\x01\n" +
+	"\x12RevokeAgentRequest\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12#\n" +
-	"\renrollment_id\x18\x02 \x01(\tR\fenrollmentId\"\x8f\x02\n" +
-	"\x1bCloseEnrollmentGateResponse\x12\x17\n" +
-	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12!\n" +
-	"\foperation_id\x18\x02 \x01(\tR\voperationId\x12!\n" +
-	"\fgate_version\x18\x03 \x01(\x03R\vgateVersion\x12A\n" +
-	"\x0eprevious_state\x18\x04 \x01(\x0e2\x1a.arimms.fleet.v1.GateStateR\rpreviousState\x12N\n" +
-	"\x11active_enrollment\x18\x05 \x01(\v2!.arimms.fleet.v1.ActiveEnrollmentR\x10activeEnrollment\"\xb0\x01\n" +
-	"\x1dCompleteEnrollmentGateRequest\x12\x17\n" +
-	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12!\n" +
-	"\foperation_id\x18\x02 \x01(\tR\voperationId\x12!\n" +
-	"\fgate_version\x18\x03 \x01(\x03R\vgateVersion\x120\n" +
-	"\x05state\x18\x04 \x01(\x0e2\x1a.arimms.fleet.v1.GateStateR\x05state\" \n" +
-	"\x1eCompleteEnrollmentGateResponse\"\x1c\n" +
+	"\renrollment_id\x18\x02 \x01(\tR\fenrollmentId\x12\x17\n" +
+	"\anode_id\x18\x03 \x01(\tR\x06nodeId\x12\x16\n" +
+	"\x06reason\x18\x04 \x01(\tR\x06reason\"\x15\n" +
+	"\x13RevokeAgentResponse\"\x1c\n" +
 	"\x1aGetInventorySummaryRequest\"_\n" +
 	"\x11TrustStatusCounts\x12\x16\n" +
 	"\x06active\x18\x01 \x01(\x04R\x06active\x12\x18\n" +
@@ -1701,21 +1243,15 @@ const file_arimms_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x18TRUST_STATUS_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13TRUST_STATUS_ACTIVE\x10\x01\x12\x18\n" +
 	"\x14TRUST_STATUS_REVOKED\x10\x02\x12\x18\n" +
-	"\x14TRUST_STATUS_UNKNOWN\x10\x03*S\n" +
-	"\tGateState\x12\x1a\n" +
-	"\x16GATE_STATE_UNSPECIFIED\x10\x00\x12\x13\n" +
-	"\x0fGATE_STATE_OPEN\x10\x01\x12\x15\n" +
-	"\x11GATE_STATE_CLOSED\x10\x022\xd7\a\n" +
+	"\x14TRUST_STATUS_UNKNOWN\x10\x032\xc9\x05\n" +
 	"\fFleetService\x12g\n" +
 	"\x10CreateInvitation\x12(.arimms.fleet.v1.CreateInvitationRequest\x1a).arimms.fleet.v1.CreateInvitationResponse\x12g\n" +
-	"\x10CancelInvitation\x12(.arimms.fleet.v1.CancelInvitationRequest\x1a).arimms.fleet.v1.CancelInvitationResponse\x12y\n" +
-	"\x16GetEnrollmentOperation\x12..arimms.fleet.v1.GetEnrollmentOperationRequest\x1a/.arimms.fleet.v1.GetEnrollmentOperationResponse\x12O\n" +
+	"\x10CancelInvitation\x12(.arimms.fleet.v1.CancelInvitationRequest\x1a).arimms.fleet.v1.CancelInvitationResponse\x12O\n" +
 	"\bGetAgent\x12 .arimms.fleet.v1.GetAgentRequest\x1a!.arimms.fleet.v1.GetAgentResponse\x12U\n" +
 	"\n" +
 	"ListAgents\x12\".arimms.fleet.v1.ListAgentsRequest\x1a#.arimms.fleet.v1.ListAgentsResponse\x12s\n" +
-	"\x14GetActiveAgentByNode\x12,.arimms.fleet.v1.GetActiveAgentByNodeRequest\x1a-.arimms.fleet.v1.GetActiveAgentByNodeResponse\x12p\n" +
-	"\x13CloseEnrollmentGate\x12+.arimms.fleet.v1.CloseEnrollmentGateRequest\x1a,.arimms.fleet.v1.CloseEnrollmentGateResponse\x12y\n" +
-	"\x16CompleteEnrollmentGate\x12..arimms.fleet.v1.CompleteEnrollmentGateRequest\x1a/.arimms.fleet.v1.CompleteEnrollmentGateResponse\x12p\n" +
+	"\x14GetActiveAgentByNode\x12,.arimms.fleet.v1.GetActiveAgentByNodeRequest\x1a-.arimms.fleet.v1.GetActiveAgentByNodeResponse\x12X\n" +
+	"\vRevokeAgent\x12#.arimms.fleet.v1.RevokeAgentRequest\x1a$.arimms.fleet.v1.RevokeAgentResponse\x12p\n" +
 	"\x13GetInventorySummary\x12+.arimms.fleet.v1.GetInventorySummaryRequest\x1a,.arimms.fleet.v1.GetInventorySummaryResponseB@Z>github.com/AR-IMMS/fleet-manager/internal/gen/fleet/v1;fleetv1b\x06proto3"
 
 var (
@@ -1730,76 +1266,60 @@ func file_arimms_fleet_v1_fleet_proto_rawDescGZIP() []byte {
 	return file_arimms_fleet_v1_fleet_proto_rawDescData
 }
 
-var file_arimms_fleet_v1_fleet_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_arimms_fleet_v1_fleet_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
+var file_arimms_fleet_v1_fleet_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_arimms_fleet_v1_fleet_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
 var file_arimms_fleet_v1_fleet_proto_goTypes = []any{
-	(EnrollmentOperationStatus)(0),         // 0: arimms.fleet.v1.EnrollmentOperationStatus
-	(TrustStatus)(0),                       // 1: arimms.fleet.v1.TrustStatus
-	(GateState)(0),                         // 2: arimms.fleet.v1.GateState
-	(*CreateInvitationRequest)(nil),        // 3: arimms.fleet.v1.CreateInvitationRequest
-	(*CreateInvitationResponse)(nil),       // 4: arimms.fleet.v1.CreateInvitationResponse
-	(*CancelInvitationRequest)(nil),        // 5: arimms.fleet.v1.CancelInvitationRequest
-	(*CancelInvitationResponse)(nil),       // 6: arimms.fleet.v1.CancelInvitationResponse
-	(*GetEnrollmentOperationRequest)(nil),  // 7: arimms.fleet.v1.GetEnrollmentOperationRequest
-	(*GetEnrollmentOperationResponse)(nil), // 8: arimms.fleet.v1.GetEnrollmentOperationResponse
-	(*EnrollmentOperation)(nil),            // 9: arimms.fleet.v1.EnrollmentOperation
-	(*GetAgentRequest)(nil),                // 10: arimms.fleet.v1.GetAgentRequest
-	(*GetAgentResponse)(nil),               // 11: arimms.fleet.v1.GetAgentResponse
-	(*AgentView)(nil),                      // 12: arimms.fleet.v1.AgentView
-	(*ListAgentsRequest)(nil),              // 13: arimms.fleet.v1.ListAgentsRequest
-	(*ListAgentsResponse)(nil),             // 14: arimms.fleet.v1.ListAgentsResponse
-	(*GetActiveAgentByNodeRequest)(nil),    // 15: arimms.fleet.v1.GetActiveAgentByNodeRequest
-	(*GetActiveAgentByNodeResponse)(nil),   // 16: arimms.fleet.v1.GetActiveAgentByNodeResponse
-	(*CloseEnrollmentGateRequest)(nil),     // 17: arimms.fleet.v1.CloseEnrollmentGateRequest
-	(*ActiveEnrollment)(nil),               // 18: arimms.fleet.v1.ActiveEnrollment
-	(*CloseEnrollmentGateResponse)(nil),    // 19: arimms.fleet.v1.CloseEnrollmentGateResponse
-	(*CompleteEnrollmentGateRequest)(nil),  // 20: arimms.fleet.v1.CompleteEnrollmentGateRequest
-	(*CompleteEnrollmentGateResponse)(nil), // 21: arimms.fleet.v1.CompleteEnrollmentGateResponse
-	(*GetInventorySummaryRequest)(nil),     // 22: arimms.fleet.v1.GetInventorySummaryRequest
-	(*TrustStatusCounts)(nil),              // 23: arimms.fleet.v1.TrustStatusCounts
-	(*ConfigStateCounts)(nil),              // 24: arimms.fleet.v1.ConfigStateCounts
-	(*GetInventorySummaryResponse)(nil),    // 25: arimms.fleet.v1.GetInventorySummaryResponse
-	(*timestamppb.Timestamp)(nil),          // 26: google.protobuf.Timestamp
+	(EnrollmentOperationStatus)(0),       // 0: arimms.fleet.v1.EnrollmentOperationStatus
+	(TrustStatus)(0),                     // 1: arimms.fleet.v1.TrustStatus
+	(*CreateInvitationRequest)(nil),      // 2: arimms.fleet.v1.CreateInvitationRequest
+	(*CreateInvitationResponse)(nil),     // 3: arimms.fleet.v1.CreateInvitationResponse
+	(*CancelInvitationRequest)(nil),      // 4: arimms.fleet.v1.CancelInvitationRequest
+	(*CancelInvitationResponse)(nil),     // 5: arimms.fleet.v1.CancelInvitationResponse
+	(*GetAgentRequest)(nil),              // 6: arimms.fleet.v1.GetAgentRequest
+	(*GetAgentResponse)(nil),             // 7: arimms.fleet.v1.GetAgentResponse
+	(*AgentView)(nil),                    // 8: arimms.fleet.v1.AgentView
+	(*ListAgentsRequest)(nil),            // 9: arimms.fleet.v1.ListAgentsRequest
+	(*ListAgentsResponse)(nil),           // 10: arimms.fleet.v1.ListAgentsResponse
+	(*GetActiveAgentByNodeRequest)(nil),  // 11: arimms.fleet.v1.GetActiveAgentByNodeRequest
+	(*GetActiveAgentByNodeResponse)(nil), // 12: arimms.fleet.v1.GetActiveAgentByNodeResponse
+	(*RevokeAgentRequest)(nil),           // 13: arimms.fleet.v1.RevokeAgentRequest
+	(*RevokeAgentResponse)(nil),          // 14: arimms.fleet.v1.RevokeAgentResponse
+	(*GetInventorySummaryRequest)(nil),   // 15: arimms.fleet.v1.GetInventorySummaryRequest
+	(*TrustStatusCounts)(nil),            // 16: arimms.fleet.v1.TrustStatusCounts
+	(*ConfigStateCounts)(nil),            // 17: arimms.fleet.v1.ConfigStateCounts
+	(*GetInventorySummaryResponse)(nil),  // 18: arimms.fleet.v1.GetInventorySummaryResponse
+	(*timestamppb.Timestamp)(nil),        // 19: google.protobuf.Timestamp
 }
 var file_arimms_fleet_v1_fleet_proto_depIdxs = []int32{
 	0,  // 0: arimms.fleet.v1.CreateInvitationResponse.status:type_name -> arimms.fleet.v1.EnrollmentOperationStatus
-	26, // 1: arimms.fleet.v1.CreateInvitationResponse.expires_at:type_name -> google.protobuf.Timestamp
-	9,  // 2: arimms.fleet.v1.GetEnrollmentOperationResponse.operation:type_name -> arimms.fleet.v1.EnrollmentOperation
-	0,  // 3: arimms.fleet.v1.EnrollmentOperation.status:type_name -> arimms.fleet.v1.EnrollmentOperationStatus
-	12, // 4: arimms.fleet.v1.GetAgentResponse.agent:type_name -> arimms.fleet.v1.AgentView
-	1,  // 5: arimms.fleet.v1.AgentView.trust_status:type_name -> arimms.fleet.v1.TrustStatus
-	1,  // 6: arimms.fleet.v1.ListAgentsRequest.trust_status:type_name -> arimms.fleet.v1.TrustStatus
-	12, // 7: arimms.fleet.v1.ListAgentsResponse.items:type_name -> arimms.fleet.v1.AgentView
-	12, // 8: arimms.fleet.v1.GetActiveAgentByNodeResponse.agent:type_name -> arimms.fleet.v1.AgentView
-	2,  // 9: arimms.fleet.v1.CloseEnrollmentGateResponse.previous_state:type_name -> arimms.fleet.v1.GateState
-	18, // 10: arimms.fleet.v1.CloseEnrollmentGateResponse.active_enrollment:type_name -> arimms.fleet.v1.ActiveEnrollment
-	2,  // 11: arimms.fleet.v1.CompleteEnrollmentGateRequest.state:type_name -> arimms.fleet.v1.GateState
-	26, // 12: arimms.fleet.v1.GetInventorySummaryResponse.generated_at:type_name -> google.protobuf.Timestamp
-	23, // 13: arimms.fleet.v1.GetInventorySummaryResponse.by_status:type_name -> arimms.fleet.v1.TrustStatusCounts
-	24, // 14: arimms.fleet.v1.GetInventorySummaryResponse.by_config_state:type_name -> arimms.fleet.v1.ConfigStateCounts
-	3,  // 15: arimms.fleet.v1.FleetService.CreateInvitation:input_type -> arimms.fleet.v1.CreateInvitationRequest
-	5,  // 16: arimms.fleet.v1.FleetService.CancelInvitation:input_type -> arimms.fleet.v1.CancelInvitationRequest
-	7,  // 17: arimms.fleet.v1.FleetService.GetEnrollmentOperation:input_type -> arimms.fleet.v1.GetEnrollmentOperationRequest
-	10, // 18: arimms.fleet.v1.FleetService.GetAgent:input_type -> arimms.fleet.v1.GetAgentRequest
-	13, // 19: arimms.fleet.v1.FleetService.ListAgents:input_type -> arimms.fleet.v1.ListAgentsRequest
-	15, // 20: arimms.fleet.v1.FleetService.GetActiveAgentByNode:input_type -> arimms.fleet.v1.GetActiveAgentByNodeRequest
-	17, // 21: arimms.fleet.v1.FleetService.CloseEnrollmentGate:input_type -> arimms.fleet.v1.CloseEnrollmentGateRequest
-	20, // 22: arimms.fleet.v1.FleetService.CompleteEnrollmentGate:input_type -> arimms.fleet.v1.CompleteEnrollmentGateRequest
-	22, // 23: arimms.fleet.v1.FleetService.GetInventorySummary:input_type -> arimms.fleet.v1.GetInventorySummaryRequest
-	4,  // 24: arimms.fleet.v1.FleetService.CreateInvitation:output_type -> arimms.fleet.v1.CreateInvitationResponse
-	6,  // 25: arimms.fleet.v1.FleetService.CancelInvitation:output_type -> arimms.fleet.v1.CancelInvitationResponse
-	8,  // 26: arimms.fleet.v1.FleetService.GetEnrollmentOperation:output_type -> arimms.fleet.v1.GetEnrollmentOperationResponse
-	11, // 27: arimms.fleet.v1.FleetService.GetAgent:output_type -> arimms.fleet.v1.GetAgentResponse
-	14, // 28: arimms.fleet.v1.FleetService.ListAgents:output_type -> arimms.fleet.v1.ListAgentsResponse
-	16, // 29: arimms.fleet.v1.FleetService.GetActiveAgentByNode:output_type -> arimms.fleet.v1.GetActiveAgentByNodeResponse
-	19, // 30: arimms.fleet.v1.FleetService.CloseEnrollmentGate:output_type -> arimms.fleet.v1.CloseEnrollmentGateResponse
-	21, // 31: arimms.fleet.v1.FleetService.CompleteEnrollmentGate:output_type -> arimms.fleet.v1.CompleteEnrollmentGateResponse
-	25, // 32: arimms.fleet.v1.FleetService.GetInventorySummary:output_type -> arimms.fleet.v1.GetInventorySummaryResponse
-	24, // [24:33] is the sub-list for method output_type
-	15, // [15:24] is the sub-list for method input_type
-	15, // [15:15] is the sub-list for extension type_name
-	15, // [15:15] is the sub-list for extension extendee
-	0,  // [0:15] is the sub-list for field type_name
+	19, // 1: arimms.fleet.v1.CreateInvitationResponse.expires_at:type_name -> google.protobuf.Timestamp
+	8,  // 2: arimms.fleet.v1.GetAgentResponse.agent:type_name -> arimms.fleet.v1.AgentView
+	1,  // 3: arimms.fleet.v1.AgentView.trust_status:type_name -> arimms.fleet.v1.TrustStatus
+	1,  // 4: arimms.fleet.v1.ListAgentsRequest.trust_status:type_name -> arimms.fleet.v1.TrustStatus
+	8,  // 5: arimms.fleet.v1.ListAgentsResponse.items:type_name -> arimms.fleet.v1.AgentView
+	8,  // 6: arimms.fleet.v1.GetActiveAgentByNodeResponse.agent:type_name -> arimms.fleet.v1.AgentView
+	19, // 7: arimms.fleet.v1.GetInventorySummaryResponse.generated_at:type_name -> google.protobuf.Timestamp
+	16, // 8: arimms.fleet.v1.GetInventorySummaryResponse.by_status:type_name -> arimms.fleet.v1.TrustStatusCounts
+	17, // 9: arimms.fleet.v1.GetInventorySummaryResponse.by_config_state:type_name -> arimms.fleet.v1.ConfigStateCounts
+	2,  // 10: arimms.fleet.v1.FleetService.CreateInvitation:input_type -> arimms.fleet.v1.CreateInvitationRequest
+	4,  // 11: arimms.fleet.v1.FleetService.CancelInvitation:input_type -> arimms.fleet.v1.CancelInvitationRequest
+	6,  // 12: arimms.fleet.v1.FleetService.GetAgent:input_type -> arimms.fleet.v1.GetAgentRequest
+	9,  // 13: arimms.fleet.v1.FleetService.ListAgents:input_type -> arimms.fleet.v1.ListAgentsRequest
+	11, // 14: arimms.fleet.v1.FleetService.GetActiveAgentByNode:input_type -> arimms.fleet.v1.GetActiveAgentByNodeRequest
+	13, // 15: arimms.fleet.v1.FleetService.RevokeAgent:input_type -> arimms.fleet.v1.RevokeAgentRequest
+	15, // 16: arimms.fleet.v1.FleetService.GetInventorySummary:input_type -> arimms.fleet.v1.GetInventorySummaryRequest
+	3,  // 17: arimms.fleet.v1.FleetService.CreateInvitation:output_type -> arimms.fleet.v1.CreateInvitationResponse
+	5,  // 18: arimms.fleet.v1.FleetService.CancelInvitation:output_type -> arimms.fleet.v1.CancelInvitationResponse
+	7,  // 19: arimms.fleet.v1.FleetService.GetAgent:output_type -> arimms.fleet.v1.GetAgentResponse
+	10, // 20: arimms.fleet.v1.FleetService.ListAgents:output_type -> arimms.fleet.v1.ListAgentsResponse
+	12, // 21: arimms.fleet.v1.FleetService.GetActiveAgentByNode:output_type -> arimms.fleet.v1.GetActiveAgentByNodeResponse
+	14, // 22: arimms.fleet.v1.FleetService.RevokeAgent:output_type -> arimms.fleet.v1.RevokeAgentResponse
+	18, // 23: arimms.fleet.v1.FleetService.GetInventorySummary:output_type -> arimms.fleet.v1.GetInventorySummaryResponse
+	17, // [17:24] is the sub-list for method output_type
+	10, // [10:17] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_arimms_fleet_v1_fleet_proto_init() }
@@ -1809,16 +1329,15 @@ func file_arimms_fleet_v1_fleet_proto_init() {
 	}
 	file_arimms_fleet_v1_fleet_proto_msgTypes[0].OneofWrappers = []any{}
 	file_arimms_fleet_v1_fleet_proto_msgTypes[6].OneofWrappers = []any{}
-	file_arimms_fleet_v1_fleet_proto_msgTypes[9].OneofWrappers = []any{}
-	file_arimms_fleet_v1_fleet_proto_msgTypes[10].OneofWrappers = []any{}
-	file_arimms_fleet_v1_fleet_proto_msgTypes[11].OneofWrappers = []any{}
+	file_arimms_fleet_v1_fleet_proto_msgTypes[7].OneofWrappers = []any{}
+	file_arimms_fleet_v1_fleet_proto_msgTypes[8].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_arimms_fleet_v1_fleet_proto_rawDesc), len(file_arimms_fleet_v1_fleet_proto_rawDesc)),
-			NumEnums:      3,
-			NumMessages:   23,
+			NumEnums:      2,
+			NumMessages:   17,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
