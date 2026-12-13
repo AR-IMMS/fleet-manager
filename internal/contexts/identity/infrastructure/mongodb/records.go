@@ -22,13 +22,14 @@ type agentRecord struct {
 }
 
 type enrollmentRecord struct {
-	ID           string     `bson:"_id"`
-	AgentID      string     `bson:"agent_id"`
-	InvitationID string     `bson:"invitation_id"`
-	NodeID       string     `bson:"node_id,omitempty"`
-	Status       string     `bson:"status"`
-	EnrolledAt   time.Time  `bson:"enrolled_at"`
-	RevokedAt    *time.Time `bson:"revoked_at,omitempty"`
+	ID               string     `bson:"_id"`
+	AgentID          string     `bson:"agent_id"`
+	InvitationID     string     `bson:"invitation_id"`
+	NodeID           string     `bson:"node_id,omitempty"`
+	Status           string     `bson:"status"`
+	EnrolledAt       time.Time  `bson:"enrolled_at"`
+	RevokedAt        *time.Time `bson:"revoked_at,omitempty"`
+	EventPublishedAt *time.Time `bson:"event_published_at,omitempty"`
 }
 
 type credentialRecord struct {

@@ -86,6 +86,7 @@ type OTLPCredential struct {
 type EnrollmentResult struct {
 	AgentID             string
 	NodeID              string
+	InvitationID        string
 	EnrollmentID        string
 	CredentialID        string
 	Credential          string

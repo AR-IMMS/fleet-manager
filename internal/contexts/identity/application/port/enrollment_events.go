@@ -7,14 +7,13 @@ import (
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 )
 
-// EnrollmentOutbox is a delivery queue, not a second source of identity state.
-type EnrollmentOutbox interface {
-	Claim(context.Context, time.Time, time.Duration, string) (*domain.EnrollmentCompleted, error)
-	MarkDelivered(context.Context, string, string, string, time.Time) error
-	Release(context.Context, string, string, time.Time) error
+// EnrollmentEventStore queries and marks publication of completed enrollments.
+type EnrollmentEventStore interface {
+	ListUnpublishedEnrollments(ctx context.Context, limit int) ([]domain.EnrollmentCompleted, error)
+	MarkEnrollmentEventPublished(ctx context.Context, enrollmentID string, publishedAt time.Time) error
 }
 
-// EnrollmentEventPublisher returns the durable Restate invocation identity.
+// EnrollmentEventPublisher publishes committed enrollment events to Core.
 type EnrollmentEventPublisher interface {
-	Publish(context.Context, domain.EnrollmentCompleted) (string, error)
+	Publish(ctx context.Context, event domain.EnrollmentCompleted) error
 }

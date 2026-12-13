@@ -37,6 +37,8 @@ type ExchangeInvitationUseCase struct {
 	Now              func() time.Time
 	OpAMPEndpoint    string
 	EnrolledObserver port.AgentEnrolledObserver
+	EventPublisher   port.EnrollmentEventPublisher
+	EventStore       port.EnrollmentEventStore
 }
 
 // Execute validates an invitation and returns one generated credential pair. The
@@ -110,12 +112,31 @@ func (s ExchangeInvitationUseCase) Execute(
 	if err != nil {
 		return domain.EnrollmentResult{}, err
 	}
+	enrolledAt := now(s.Now)
+	if s.EventPublisher != nil && res.InvitationID != "" {
+		ev := domain.EnrollmentCompleted{
+			EventID:       "enrollment:" + res.InvitationID,
+			EventType:     "fleet.enrollment.completed",
+			SchemaVersion: 2,
+			OccurredAt:    enrolledAt,
+			Data: domain.EnrollmentCompletedData{
+				OperationID:    res.InvitationID,
+				InvitationID:   res.InvitationID,
+				InstallationID: res.AgentID,
+				NodeID:         res.NodeID,
+				FleetBindingID: res.EnrollmentID,
+			},
+		}
+		if pubErr := s.EventPublisher.Publish(ctx, ev); pubErr == nil && s.EventStore != nil {
+			_ = s.EventStore.MarkEnrollmentEventPublished(ctx, res.EnrollmentID, enrolledAt)
+		}
+	}
 	if s.EnrolledObserver != nil {
 		s.EnrolledObserver.OnAgentEnrolled(ctx, port.AgentEnrolledEvent{
 			AgentID:      agentID,
 			EnrollmentID: res.EnrollmentID,
 			NodeID:       res.NodeID,
-			EnrolledAt:   now(s.Now),
+			EnrolledAt:   enrolledAt,
 		})
 	}
 	return res, nil

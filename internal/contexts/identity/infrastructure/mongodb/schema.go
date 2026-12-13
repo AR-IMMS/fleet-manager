@@ -178,10 +178,5 @@ func ensureAllIndexes(ctx context.Context, database *mongo.Database) error {
 	}); err != nil {
 		return fmt.Errorf("reconcile invitation escrow indexes: %w", err)
 	}
-	if _, err := database.Collection(enrollmentOutboxName).Indexes().CreateOne(ctx, mongo.IndexModel{
-		Keys: bson.D{{Key: "available_at", Value: 1}, {Key: "_id", Value: 1}}, Options: options.Index().SetName("pending_delivery_1"),
-	}); err != nil {
-		return fmt.Errorf("reconcile enrollment outbox indexes: %w", err)
-	}
 	return nil
 }

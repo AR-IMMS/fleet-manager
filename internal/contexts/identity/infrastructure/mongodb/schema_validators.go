@@ -21,7 +21,6 @@ func supportCollectionNames() []string {
 		invitationsCollectionName,
 		invitationEscrowName,
 		attemptsCollectionName,
-		enrollmentOutboxName,
 	}
 }
 
@@ -57,9 +56,10 @@ func coreCollectionSpecs() []collectionValidatorSpec {
 						"agent_id":      bson.M{"bsonType": "string", "pattern": uuidPattern},
 						"invitation_id": bson.M{"bsonType": "string", "minLength": int32(1)},
 						"node_id":       bson.M{"bsonType": "string", "minLength": int32(1)},
-						"status":        bson.M{"bsonType": "string", "enum": bson.A{"ACTIVE", "REVOKED"}},
-						"enrolled_at":   bson.M{"bsonType": "date"},
-						"revoked_at":    bson.M{"bsonType": "date"},
+						"status":             bson.M{"bsonType": "string", "enum": bson.A{"ACTIVE", "REVOKED"}},
+						"enrolled_at":        bson.M{"bsonType": "date"},
+						"revoked_at":         bson.M{"bsonType": "date"},
+						"event_published_at": bson.M{"bsonType": "date"},
 					},
 				},
 			},
@@ -122,6 +122,10 @@ func enrollmentIndexes() []mongo.IndexModel {
 		{
 			Keys:    bson.D{{Key: "enrolled_at", Value: 1}},
 			Options: options.Index().SetName("enrolled_at_1"),
+		},
+		{
+			Keys:    bson.D{{Key: "event_published_at", Value: 1}, {Key: "enrolled_at", Value: 1}},
+			Options: options.Index().SetName("event_published_at_1_enrolled_at_1"),
 		},
 	}
 }
