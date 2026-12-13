@@ -44,12 +44,10 @@ type deploymentTargetDoc struct {
 }
 
 type deploymentSummaryDoc struct {
-	Total          int32 `bson:"total"`
-	PendingOffline int32 `bson:"pending_offline"`
-	InProgress     int32 `bson:"in_progress"`
-	Effective      int32 `bson:"effective"`
-	Failed         int32 `bson:"failed"`
-	Skipped        int32 `bson:"skipped"`
+	Total      int32 `bson:"total"`
+	Queued     int32 `bson:"queued"`
+	Dispatched int32 `bson:"dispatched"`
+	Skipped    int32 `bson:"skipped"`
 }
 
 // MongoDeploymentStore persists immutable-target bulk deployments in fleet_deployments.
@@ -182,9 +180,6 @@ func (s *MongoDeploymentStore) UpdateTarget(
 			}
 			return domain.Deployment{}, false, fmt.Errorf("%w: read deployment for update: %v", domain.ErrStoreUnavailable, err)
 		}
-		if update.OnlyIfRevisionHash != "" && doc.RevisionHash != update.OnlyIfRevisionHash {
-			return fromDeploymentDoc(doc), false, nil
-		}
 
 		dep := fromDeploymentDoc(doc)
 		targetIdx := -1
@@ -226,37 +221,6 @@ func (s *MongoDeploymentStore) UpdateTarget(
 		}
 	}
 	return domain.Deployment{}, false, fmt.Errorf("%w: concurrent deployment update contention exceeded", domain.ErrStoreUnavailable)
-}
-
-// FindPendingOfflineByAgentID returns all deployments waiting for agentID (newest first).
-func (s *MongoDeploymentStore) FindPendingOfflineByAgentID(ctx context.Context, agentID string) ([]domain.Deployment, error) {
-	if s == nil || s.col == nil {
-		return nil, domain.ErrStoreUnavailable
-	}
-	filter := bson.M{
-		"targets": bson.M{
-			"$elemMatch": bson.M{
-				"agent_id": agentID,
-				"state":    string(domain.TargetStatePendingOffline),
-			},
-		},
-	}
-	opts := options.Find().SetSort(bson.D{{Key: "created_at", Value: -1}, {Key: "_id", Value: -1}})
-	cursor, err := s.col.Find(ctx, filter, opts)
-	if err != nil {
-		return nil, fmt.Errorf("%w: query pending-offline deployments: %v", domain.ErrStoreUnavailable, err)
-	}
-	defer func() { _ = cursor.Close(ctx) }()
-
-	var docs []deploymentDoc
-	if err := cursor.All(ctx, &docs); err != nil {
-		return nil, fmt.Errorf("%w: decode pending-offline deployments: %v", domain.ErrStoreUnavailable, err)
-	}
-	out := make([]domain.Deployment, 0, len(docs))
-	for _, doc := range docs {
-		out = append(out, fromDeploymentDoc(doc))
-	}
-	return out, nil
 }
 
 func nextMonotonicBSONTime(requested, prev time.Time) time.Time {
@@ -316,12 +280,10 @@ func toDeploymentDoc(d domain.Deployment) deploymentDoc {
 		Status:         string(d.Status),
 		Targets:        targets,
 		Summary: deploymentSummaryDoc{
-			Total:          int32(d.Summary.Total),
-			PendingOffline: int32(d.Summary.PendingOffline),
-			InProgress:     int32(d.Summary.InProgress),
-			Effective:      int32(d.Summary.Effective),
-			Failed:         int32(d.Summary.Failed),
-			Skipped:        int32(d.Summary.Skipped),
+			Total:      int32(d.Summary.Total),
+			Queued:     int32(d.Summary.Queued),
+			Dispatched: int32(d.Summary.Dispatched),
+			Skipped:    int32(d.Summary.Skipped),
 		},
 		CreatedBy: d.CreatedBy,
 		CreatedAt: d.CreatedAt.UTC().Truncate(time.Millisecond),
@@ -351,12 +313,10 @@ func fromDeploymentDoc(doc deploymentDoc) domain.Deployment {
 		ForceOverride:  doc.ForceOverride,
 		Status:         domain.DeploymentStatus(doc.Status),
 		Summary: domain.DeploymentSummary{
-			Total:          int(doc.Summary.Total),
-			PendingOffline: int(doc.Summary.PendingOffline),
-			InProgress:     int(doc.Summary.InProgress),
-			Effective:      int(doc.Summary.Effective),
-			Failed:         int(doc.Summary.Failed),
-			Skipped:        int(doc.Summary.Skipped),
+			Total:      int(doc.Summary.Total),
+			Queued:     int(doc.Summary.Queued),
+			Dispatched: int(doc.Summary.Dispatched),
+			Skipped:    int(doc.Summary.Skipped),
 		},
 		Targets:   targets,
 		CreatedBy: doc.CreatedBy,

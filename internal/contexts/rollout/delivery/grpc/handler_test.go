@@ -273,21 +273,6 @@ func (s *memDepStore) UpdateTarget(_ context.Context, deploymentID, agentID stri
 	return domain.Deployment{}, false, domain.ErrDeploymentTargetNotFound
 }
 
-func (s *memDepStore) FindPendingOfflineByAgentID(_ context.Context, agentID string) ([]domain.Deployment, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var out []domain.Deployment
-	for _, d := range s.byID {
-		for _, tgt := range d.Targets {
-			if tgt.AgentID == agentID && tgt.State == domain.TargetStatePendingOffline {
-				out = append(out, d.Clone())
-				break
-			}
-		}
-	}
-	return out, nil
-}
-
 func dialRolloutBufConn(t *testing.T, compat port.CompatibilityCheck) (fleetrolloutv1.RolloutServiceClient, port.ReconcilerDispatcher) {
 	t.Helper()
 	h1 := strings.Repeat("1", 64)
@@ -299,10 +284,9 @@ func dialRolloutBufConn(t *testing.T, compat port.CompatibilityCheck) (fleetroll
 		grpcRev2ID: {RevisionID: grpcRev2ID, SHA256: h2, RawYAML: "receivers:\n  nop:\n"},
 	}}
 	uc := usecase.AgentReconcilerUseCase{
-		Revisions:   revs,
-		Delivery:    stubDelivery{compat: compat},
-		Store:       store,
-		Deployments: depStore,
+		Revisions: revs,
+		Delivery:  stubDelivery{compat: compat},
+		Store:     store,
 	}
 	dispatcher, err := restateclient.NewDirectDispatcher(uc)
 	if err != nil {
@@ -322,6 +306,7 @@ func dialRolloutBufConn(t *testing.T, compat port.CompatibilityCheck) (fleetroll
 		Deployments: usecase.DeploymentUseCase{
 			Revisions:   revs,
 			Deployments: depStore,
+			Assignments: store,
 			Reconciler:  dispatcher,
 			Runner:      directRunner,
 		},

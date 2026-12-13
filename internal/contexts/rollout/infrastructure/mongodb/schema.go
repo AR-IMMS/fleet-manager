@@ -115,15 +115,13 @@ func assignmentIndexes() []mongo.IndexModel {
 func deploymentCollectionValidator() bson.M {
 	summarySchema := bson.M{
 		"bsonType":             "object",
-		"required":             bson.A{"total", "pending_offline", "in_progress", "effective", "failed", "skipped"},
+		"required":             bson.A{"total", "queued", "dispatched", "skipped"},
 		"additionalProperties": false,
 		"properties": bson.M{
-			"total":           bson.M{"bsonType": "int", "minimum": int32(1)},
-			"pending_offline": bson.M{"bsonType": "int", "minimum": int32(0)},
-			"in_progress":     bson.M{"bsonType": "int", "minimum": int32(0)},
-			"effective":       bson.M{"bsonType": "int", "minimum": int32(0)},
-			"failed":          bson.M{"bsonType": "int", "minimum": int32(0)},
-			"skipped":         bson.M{"bsonType": "int", "minimum": int32(0)},
+			"total":      bson.M{"bsonType": "int", "minimum": int32(1)},
+			"queued":     bson.M{"bsonType": "int", "minimum": int32(0)},
+			"dispatched": bson.M{"bsonType": "int", "minimum": int32(0)},
+			"skipped":    bson.M{"bsonType": "int", "minimum": int32(0)},
 		},
 	}
 	targetSchema := bson.M{
@@ -132,8 +130,8 @@ func deploymentCollectionValidator() bson.M {
 		"additionalProperties": false,
 		"properties": bson.M{
 			"agent_id":             bson.M{"bsonType": "string", "pattern": uuidPattern},
-			"managed_by":           bson.M{"bsonType": "string", "enum": bson.A{"MANUAL", "DEPLOYMENT", "POLICY"}},
-			"state":                bson.M{"bsonType": "string", "enum": bson.A{"PENDING_OFFLINE", "IN_PROGRESS", "EFFECTIVE", "FAILED", "SKIPPED"}},
+			"managed_by":           bson.M{"bsonType": "string", "enum": bson.A{"MANUAL", "POLICY"}},
+			"state":                bson.M{"bsonType": "string", "enum": bson.A{"QUEUED", "DISPATCHED", "SKIPPED"}},
 			"skip_reason":          bson.M{"bsonType": "string"},
 			"previous_revision_id": bson.M{"bsonType": "string", "pattern": uuidPattern},
 			"last_error":           bson.M{"bsonType": "string", "maxLength": int32(512)},
@@ -176,10 +174,6 @@ func deploymentIndexes() []mongo.IndexModel {
 		{
 			Keys:    bson.D{{Key: "status", Value: 1}, {Key: "created_at", Value: -1}, {Key: "_id", Value: -1}},
 			Options: options.Index().SetName("ix_deployments_status_created"),
-		},
-		{
-			Keys:    bson.D{{Key: "targets.agent_id", Value: 1}, {Key: "targets.state", Value: 1}},
-			Options: options.Index().SetName("ix_deployments_target_agent_state"),
 		},
 	}
 }

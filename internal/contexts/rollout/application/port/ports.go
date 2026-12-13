@@ -118,7 +118,6 @@ type DeploymentTargetUpdate struct {
 	PreviousRevisionID string
 	LastError          string
 	UpdatedAt          time.Time
-	OnlyIfRevisionHash string
 	OnlyIfCurrentState domain.TargetState
 }
 
@@ -135,13 +134,12 @@ type DeploymentPage struct {
 	NextCursor string
 }
 
-// DeploymentStore persists immutable target snapshot deployments and per-target state transitions.
+// DeploymentStore persists immutable target snapshot deployments and per-target dispatch transitions.
 type DeploymentStore interface {
 	CreateOrGetByIdempotencyKey(ctx context.Context, dep domain.Deployment) (stored domain.Deployment, deduplicated bool, err error)
 	GetByID(ctx context.Context, deploymentID string) (domain.Deployment, error)
 	List(ctx context.Context, query DeploymentListQuery) (DeploymentPage, error)
 	UpdateTarget(ctx context.Context, deploymentID, agentID string, update DeploymentTargetUpdate) (domain.Deployment, bool, error)
-	FindPendingOfflineByAgentID(ctx context.Context, agentID string) ([]domain.Deployment, error)
 }
 
 // RunDeploymentCommand triggers bounded concurrent fan-out of a persisted Deployment.

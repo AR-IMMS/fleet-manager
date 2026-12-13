@@ -22,6 +22,7 @@ const (
 type preparedAssignment struct {
 	Assignment domain.Assignment     `json:"assignment"`
 	Revision   port.RevisionSnapshot `json:"revision"`
+	PushNow    bool                  `json:"push_now"`
 }
 
 // StatusAck acknowledges an OnAgentStatus event processed by AgentReconciler.
@@ -71,14 +72,18 @@ func (o *AgentReconcilerObject) Definition() sdk.ServiceDefinition {
 func (o *AgentReconcilerObject) Assign(ctx sdk.ObjectContext, cmd port.AssignCommand) (domain.Assignment, error) {
 	cmd.AgentID = sdk.Key(ctx)
 	prep, err := sdk.Run(ctx, func(runCtx sdk.RunContext) (preparedAssignment, error) {
-		a, rev, prepErr := o.uc.PrepareAndPersistDesired(runCtx, cmd)
+		a, rev, pushNow, prepErr := o.uc.PrepareAndPersistDesiredWithPlan(runCtx, cmd)
 		if prepErr != nil {
 			return preparedAssignment{}, mapError(prepErr)
 		}
-		return preparedAssignment{Assignment: a, Revision: rev}, nil
+		return preparedAssignment{Assignment: a, Revision: rev, PushNow: pushNow}, nil
 	})
 	if err != nil {
 		return domain.Assignment{}, err
+	}
+	if !prep.PushNow {
+		sdk.Set(ctx, stateKey, toStateSnapshot(prep.Assignment))
+		return prep.Assignment, nil
 	}
 
 	delivered, err := sdk.Run(ctx, func(runCtx sdk.RunContext) (domain.Assignment, error) {

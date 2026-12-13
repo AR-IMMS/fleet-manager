@@ -85,9 +85,6 @@ func (s *memDeploymentStore) UpdateTarget(_ context.Context, deploymentID, agent
 	if !ok {
 		return domain.Deployment{}, false, domain.ErrDeploymentNotFound
 	}
-	if update.OnlyIfRevisionHash != "" && dep.RevisionHash != update.OnlyIfRevisionHash {
-		return dep.Clone(), false, nil
-	}
 	updated := false
 	for i := range dep.Targets {
 		if dep.Targets[i].AgentID != agentID {
@@ -116,30 +113,6 @@ func (s *memDeploymentStore) UpdateTarget(_ context.Context, deploymentID, agent
 	dep.UpdatedAt = update.UpdatedAt.UTC()
 	s.byID[deploymentID] = dep
 	return dep.Clone(), true, nil
-}
-
-func (s *memDeploymentStore) FindPendingOfflineByAgentID(_ context.Context, agentID string) ([]domain.Deployment, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var matched []domain.Deployment
-	for _, d := range s.byID {
-		for _, tgt := range d.Targets {
-			if tgt.AgentID == agentID && tgt.State == domain.TargetStatePendingOffline {
-				matched = append(matched, d.Clone())
-				break
-			}
-		}
-	}
-	slices.SortFunc(matched, func(a, b domain.Deployment) int {
-		if !a.CreatedAt.Equal(b.CreatedAt) {
-			if a.CreatedAt.After(b.CreatedAt) {
-				return -1
-			}
-			return 1
-		}
-		return strings.Compare(b.DeploymentID, a.DeploymentID)
-	})
-	return matched, nil
 }
 
 type spyDeploymentRunner struct {
@@ -334,5 +307,72 @@ func TestDeploymentUseCaseCreateIdempotencyBranchGuardsAndRollbackOwnershipCheck
 	})
 	if err != nil || rollbackCalls != 1 || rbRes.Assignment.DesiredRevisionID != ucRev1ID {
 		t.Fatalf("expected RollbackTarget success to rev1, got %+v calls=%d err=%v", rbRes, rollbackCalls, err)
+	}
+}
+
+func TestDeploymentUseCaseDynamicAssignmentJoinAndSkippedOutcomes(t *testing.T) {
+	h1 := strings.Repeat("1", 64)
+	agentA := "11111111-1111-4111-8111-111111111111"
+	agentB := "22222222-2222-4222-8222-222222222222"
+	agentC := "33333333-3333-4333-8333-333333333333"
+	depStore := newMemDeploymentStore()
+	assignStore := newFakeStore()
+	revs := fakeRevisions{items: map[string]port.RevisionSnapshot{
+		ucRev1ID: {RevisionID: ucRev1ID, SHA256: h1, RawYAML: "receivers:\n  nop:\n"},
+	}}
+	uc := DeploymentUseCase{
+		Revisions:   revs,
+		Deployments: depStore,
+		Assignments: assignStore,
+		Runner:      &spyDeploymentRunner{},
+	}
+
+	res, err := uc.Create(context.Background(), CreateDeploymentRequest{
+		RevisionID:     ucRev1ID,
+		TargetAgentIDs: []string{agentA, agentB, agentC},
+		ActorID:        "ops-1",
+		IdempotencyKey: "deploy-join-key-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	depID := res.Deployment.DeploymentID
+
+	// agentA -> DISPATCHED, agentB -> SKIPPED (OWNED_BY_MANUAL), agentC -> SKIPPED (AGENT_NOT_FOUND_OR_REVOKED).
+	_, _ = uc.RecordTargetAssignOutcome(context.Background(), depID, agentA, domain.Assignment{
+		AgentID: agentA, ManagedBy: domain.ManagedByManual, OwnerID: depID, DesiredHash: h1, State: domain.AssignmentStatePending,
+	}, nil)
+	_, _ = uc.RecordTargetAssignOutcome(context.Background(), depID, agentB, domain.Assignment{}, domain.ErrOwnedByManual)
+	_, _ = uc.RecordTargetAssignOutcome(context.Background(), depID, agentC, domain.Assignment{}, domain.ErrAgentOffline)
+
+	// Persist CONVERGED assignment for agentA -> Get & List should join live state -> COMPLETED!
+	_ = assignStore.Upsert(context.Background(), domain.Assignment{
+		AgentID:         agentA,
+		EnrollmentID:    "enroll-a",
+		ManagedBy:       domain.ManagedByManual,
+		OwnerID:         depID,
+		DesiredHash:     h1,
+		ReportedHash:    h1,
+		ReportedStatus:  "APPLIED",
+		ReportedHealthy: true,
+	})
+
+	got, err := uc.Get(context.Background(), depID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != domain.DeploymentStatusCompleted || got.Summary.Dispatched != 1 || got.Summary.Converged != 1 || got.Summary.Skipped != 2 {
+		t.Fatalf("expected dynamic join COMPLETED with 1 converged + 2 skipped, got status=%s summary=%+v", got.Status, got.Summary)
+	}
+	if got.Targets[0].State != domain.TargetStateDispatched || got.Targets[0].AssignmentState != domain.AssignmentStateConverged {
+		t.Fatalf("expected target 0 DISPATCHED+CONVERGED, got %+v", got.Targets[0])
+	}
+	if got.Targets[1].SkipReason != domain.SkipReasonOwnedByManual || got.Targets[2].SkipReason != domain.SkipReasonAgentNotFoundOrRevoked {
+		t.Fatalf("unexpected skip reasons: %+v", got.Targets)
+	}
+
+	page, err := uc.List(context.Background(), port.DeploymentListQuery{Status: domain.DeploymentStatusCompleted})
+	if err != nil || len(page.Items) != 1 || page.Items[0].Summary.Converged != 1 {
+		t.Fatalf("expected filtered List returning 1 COMPLETED deployment, got %+v err=%v", page, err)
 	}
 }

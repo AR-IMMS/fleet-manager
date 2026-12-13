@@ -291,7 +291,7 @@ func toProtoDeployment(d domain.Deployment) *fleetrolloutv1.Deployment {
 		targets = append(targets, &fleetrolloutv1.DeploymentTarget{
 			AgentId:            t.AgentID,
 			ManagedBy:          toProtoManagedBy(t.ManagedBy),
-			State:              toProtoTargetState(t.State),
+			State:              toProtoTargetStateForTarget(t),
 			SkipReason:         t.SkipReason,
 			PreviousRevisionId: t.PreviousRevisionID,
 			LastError:          t.LastError,
@@ -329,10 +329,10 @@ func toProtoDeploymentSummaryItem(d domain.Deployment) *fleetrolloutv1.Deploymen
 func toProtoDeploymentSummary(s domain.DeploymentSummary) *fleetrolloutv1.DeploymentSummary {
 	return &fleetrolloutv1.DeploymentSummary{
 		Total:          uint32(s.Total),
-		PendingOffline: uint32(s.PendingOffline),
-		InProgress:     uint32(s.InProgress),
-		Effective:      uint32(s.Effective),
-		Failed:         uint32(s.Failed),
+		PendingOffline: uint32(s.Queued),
+		InProgress:     uint32(s.Pending),
+		Effective:      uint32(s.Converged),
+		Failed:         uint32(s.Error),
 		Skipped:        uint32(s.Skipped),
 	}
 }
@@ -365,16 +365,32 @@ func fromProtoDeploymentStatus(s fleetrolloutv1.DeploymentStatus) (domain.Deploy
 	}
 }
 
+func toProtoTargetStateForTarget(t domain.DeploymentTarget) fleetrolloutv1.DeploymentTargetState {
+	switch t.State {
+	case domain.TargetStateQueued:
+		return fleetrolloutv1.DeploymentTargetState_DEPLOYMENT_TARGET_STATE_PENDING_OFFLINE
+	case domain.TargetStateDispatched:
+		switch t.AssignmentState {
+		case domain.AssignmentStateConverged:
+			return fleetrolloutv1.DeploymentTargetState_DEPLOYMENT_TARGET_STATE_EFFECTIVE
+		case domain.AssignmentStateError:
+			return fleetrolloutv1.DeploymentTargetState_DEPLOYMENT_TARGET_STATE_FAILED
+		default:
+			return fleetrolloutv1.DeploymentTargetState_DEPLOYMENT_TARGET_STATE_IN_PROGRESS
+		}
+	case domain.TargetStateSkipped:
+		return fleetrolloutv1.DeploymentTargetState_DEPLOYMENT_TARGET_STATE_SKIPPED
+	default:
+		return fleetrolloutv1.DeploymentTargetState_DEPLOYMENT_TARGET_STATE_UNSPECIFIED
+	}
+}
+
 func toProtoTargetState(s domain.TargetState) fleetrolloutv1.DeploymentTargetState {
 	switch s {
-	case domain.TargetStatePendingOffline:
+	case domain.TargetStateQueued:
 		return fleetrolloutv1.DeploymentTargetState_DEPLOYMENT_TARGET_STATE_PENDING_OFFLINE
-	case domain.TargetStateInProgress:
+	case domain.TargetStateDispatched:
 		return fleetrolloutv1.DeploymentTargetState_DEPLOYMENT_TARGET_STATE_IN_PROGRESS
-	case domain.TargetStateEffective:
-		return fleetrolloutv1.DeploymentTargetState_DEPLOYMENT_TARGET_STATE_EFFECTIVE
-	case domain.TargetStateFailed:
-		return fleetrolloutv1.DeploymentTargetState_DEPLOYMENT_TARGET_STATE_FAILED
 	case domain.TargetStateSkipped:
 		return fleetrolloutv1.DeploymentTargetState_DEPLOYMENT_TARGET_STATE_SKIPPED
 	default:

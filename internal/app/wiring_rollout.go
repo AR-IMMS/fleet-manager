@@ -53,8 +53,7 @@ func wireRolloutRuntime(
 			Router:   session.LocalCommandRouter{Hub: registry},
 			Reader:   observationStore,
 		},
-		Store:       rolloutStore,
-		Deployments: deploymentStore,
+		Store: rolloutStore,
 	}
 	var rolloutDispatcher rolloutport.ReconcilerDispatcher
 	var deploymentDispatcher rolloutport.DeploymentDispatcher
@@ -83,6 +82,7 @@ func wireRolloutRuntime(
 	deploymentUC := rolloutusecase.DeploymentUseCase{
 		Revisions:      revisionReader,
 		Deployments:    deploymentStore,
+		Assignments:    rolloutStore,
 		Reconciler:     rolloutDispatcher,
 		Runner:         deploymentDispatcher,
 		MaxConcurrency: rolloutdomain.DefaultBulkFanOutConcurrency,

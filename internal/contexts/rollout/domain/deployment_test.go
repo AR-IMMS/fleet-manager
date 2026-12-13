@@ -26,7 +26,7 @@ func TestDeploymentCreationSummaryAndHash(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewDeployment failed: %v", err)
 	}
-	if len(dep.Targets) != 2 || dep.Summary.Total != 2 || dep.Summary.InProgress != 2 || dep.Status != DeploymentStatusInProgress {
+	if len(dep.Targets) != 2 || dep.Summary.Total != 2 || dep.Summary.Queued != 2 || dep.Status != DeploymentStatusInProgress {
 		t.Fatalf("unexpected deployment initialization: %+v", dep)
 	}
 	if dep.RequestHash != ComputeDeploymentRequestHash(testRev1UUID, []string{agentA, agentB}, false) {
@@ -36,23 +36,27 @@ func TestDeploymentCreationSummaryAndHash(t *testing.T) {
 		t.Fatalf("force_override must alter request hash")
 	}
 
-	// Summary transitions: pending_offline stays IN_PROGRESS; skipped + effective -> COMPLETED; failed -> COMPLETED_WITH_FAILURES.
+	// Summary & join transitions: QUEUED/PENDING stay IN_PROGRESS; CONVERGED+SKIPPED -> COMPLETED; ERROR -> COMPLETED_WITH_FAILURES.
 	summary, st := ComputeDeploymentSummary([]DeploymentTarget{
-		{AgentID: agentA, State: TargetStateEffective},
-		{AgentID: agentB, State: TargetStatePendingOffline},
+		{AgentID: agentA, State: TargetStateDispatched, AssignmentState: AssignmentStateConverged},
+		{AgentID: agentB, State: TargetStateQueued},
 	})
-	if st != DeploymentStatusInProgress || summary.Effective != 1 || summary.PendingOffline != 1 {
+	if st != DeploymentStatusInProgress || summary.Dispatched != 1 || summary.Converged != 1 || summary.Queued != 1 {
 		t.Fatalf("unexpected pending summary=%+v status=%s", summary, st)
 	}
-	_, st = ComputeDeploymentSummary([]DeploymentTarget{
-		{AgentID: agentA, State: TargetStateEffective},
-		{AgentID: agentB, State: TargetStateSkipped},
+	EnrichDeploymentWithAssignments(&dep, map[string]Assignment{
+		agentA: {AgentID: agentA, DesiredHash: testHash('1'), ReportedHash: testHash('1'), ReportedStatus: "APPLIED", ReportedHealthy: true},
 	})
-	if st != DeploymentStatusCompleted {
-		t.Fatalf("expected COMPLETED with effective+skipped, got %s", st)
+	dep.Targets[0].State = TargetStateDispatched
+	dep.Targets[1].State = TargetStateSkipped
+	EnrichDeploymentWithAssignments(&dep, map[string]Assignment{
+		agentB: {AgentID: agentB, DesiredHash: testHash('1'), ReportedHash: testHash('1'), ReportedStatus: "APPLIED", ReportedHealthy: true},
+	})
+	if dep.Status != DeploymentStatusCompleted || dep.Summary.Converged != 1 || dep.Summary.Skipped != 1 {
+		t.Fatalf("expected COMPLETED with converged+skipped, got %s summary=%+v", dep.Status, dep.Summary)
 	}
 	_, st = ComputeDeploymentSummary([]DeploymentTarget{
-		{AgentID: agentA, State: TargetStateFailed},
+		{AgentID: agentA, State: TargetStateDispatched, AssignmentState: AssignmentStateError},
 		{AgentID: agentB, State: TargetStateSkipped},
 	})
 	if st != DeploymentStatusCompletedWithFailures {

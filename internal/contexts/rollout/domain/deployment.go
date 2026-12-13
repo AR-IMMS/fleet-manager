@@ -22,20 +22,19 @@ const (
 	DeploymentStatusCompletedWithFailures DeploymentStatus = "COMPLETED_WITH_FAILURES"
 )
 
-// TargetState tracks the per-agent lifecycle state inside a bulk Deployment.
+// TargetState tracks the per-agent dispatch lifecycle state inside a bulk Deployment.
 type TargetState string
 
 const (
-	TargetStatePendingOffline TargetState = "PENDING_OFFLINE"
-	TargetStateInProgress     TargetState = "IN_PROGRESS"
-	TargetStateEffective      TargetState = "EFFECTIVE"
-	TargetStateFailed         TargetState = "FAILED"
-	TargetStateSkipped        TargetState = "SKIPPED"
+	TargetStateQueued     TargetState = "QUEUED"
+	TargetStateDispatched TargetState = "DISPATCHED"
+	TargetStateSkipped    TargetState = "SKIPPED"
 )
 
 const (
-	SkipReasonOwnedByManual               = "OWNED_BY_MANUAL"
-	SkipReasonSupersededByNewerDeployment = "SUPERSEDED_BY_NEWER_DEPLOYMENT"
+	SkipReasonOwnedByManual            = "OWNED_BY_MANUAL"
+	SkipReasonAgentNotFoundOrRevoked   = "AGENT_NOT_FOUND_OR_REVOKED"
+	SkipReasonIncompatibleRuntime      = "INCOMPATIBLE_RUNTIME"
 
 	MaxDeploymentTargets         = 1000
 	MaxIdempotencyKeyLength      = 128
@@ -91,25 +90,27 @@ func ErrDistributedAtomicRollback() error {
 	)
 }
 
-// DeploymentTarget captures the frozen state and skip/failure outcome for one Agent in a Deployment.
+// DeploymentTarget captures the frozen dispatch state and dynamic convergence join for one Agent.
 type DeploymentTarget struct {
 	AgentID            string
 	ManagedBy          ManagedBy
 	State              TargetState
+	AssignmentState    AssignmentState
 	SkipReason         string
 	PreviousRevisionID string
 	LastError          string
 	UpdatedAt          time.Time
 }
 
-// DeploymentSummary aggregates per-state counts across all frozen deployment targets.
+// DeploymentSummary aggregates dispatch and joined assignment-convergence counts across targets.
 type DeploymentSummary struct {
-	Total          int
-	PendingOffline int
-	InProgress     int
-	Effective      int
-	Failed         int
-	Skipped        int
+	Total      int
+	Queued     int
+	Dispatched int
+	Skipped    int
+	Pending    int
+	Converged  int
+	Error      int
 }
 
 // Deployment represents an immutable target snapshot bulk rollout operation.
@@ -202,34 +203,59 @@ func ComputeDeploymentRequestHash(revisionID string, targetIDs []string, forceOv
 	return hex.EncodeToString(sum[:])
 }
 
-// ComputeDeploymentSummary aggregates target states and derives overall DeploymentStatus.
+// ComputeDeploymentSummary aggregates dispatch + joined assignment states and derives DeploymentStatus.
 func ComputeDeploymentSummary(targets []DeploymentTarget) (DeploymentSummary, DeploymentStatus) {
 	summary := DeploymentSummary{Total: len(targets)}
 	for _, t := range targets {
 		switch t.State {
-		case TargetStatePendingOffline:
-			summary.PendingOffline++
-		case TargetStateInProgress:
-			summary.InProgress++
-		case TargetStateEffective:
-			summary.Effective++
-		case TargetStateFailed:
-			summary.Failed++
+		case TargetStateQueued:
+			summary.Queued++
+		case TargetStateDispatched:
+			summary.Dispatched++
+			switch t.AssignmentState {
+			case AssignmentStateConverged:
+				summary.Converged++
+			case AssignmentStateError:
+				summary.Error++
+			default:
+				summary.Pending++
+			}
 		case TargetStateSkipped:
 			summary.Skipped++
 		}
 	}
 	switch {
-	case summary.PendingOffline > 0 || summary.InProgress > 0:
+	case summary.Queued > 0 || summary.Pending > 0:
 		return summary, DeploymentStatusInProgress
-	case summary.Failed > 0:
+	case summary.Error > 0:
 		return summary, DeploymentStatusCompletedWithFailures
 	default:
 		return summary, DeploymentStatusCompleted
 	}
 }
 
-// NewDeployment constructs an immutable-target-snapshot Deployment initialized in IN_PROGRESS.
+// EnrichDeploymentWithAssignments dynamically joins DISPATCHED targets with active Assignment states.
+func EnrichDeploymentWithAssignments(dep *Deployment, assignments map[string]Assignment) {
+	if dep == nil {
+		return
+	}
+	for i := range dep.Targets {
+		if dep.Targets[i].State != TargetStateDispatched {
+			continue
+		}
+		if a, ok := assignments[dep.Targets[i].AgentID]; ok {
+			dep.Targets[i].AssignmentState = a.DeriveState()
+			if a.LastError != "" {
+				dep.Targets[i].LastError = a.LastError
+			}
+		} else {
+			dep.Targets[i].AssignmentState = AssignmentStatePending
+		}
+	}
+	dep.Summary, dep.Status = ComputeDeploymentSummary(dep.Targets)
+}
+
+// NewDeployment constructs an immutable-target-snapshot Deployment initialized with QUEUED targets.
 func NewDeployment(
 	deploymentID, idempotencyKey string,
 	rev RevisionTarget,
@@ -259,7 +285,7 @@ func NewDeployment(
 	for _, agentID := range normalizedTargets {
 		targets = append(targets, DeploymentTarget{
 			AgentID:   agentID,
-			State:     TargetStateInProgress,
+			State:     TargetStateQueued,
 			UpdatedAt: ts,
 		})
 	}

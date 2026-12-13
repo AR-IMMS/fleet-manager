@@ -25,9 +25,6 @@ func (stubDeployStore) List(context.Context, port.DeploymentListQuery) (port.Dep
 func (stubDeployStore) UpdateTarget(context.Context, string, string, port.DeploymentTargetUpdate) (domain.Deployment, bool, error) {
 	return domain.Deployment{}, false, nil
 }
-func (stubDeployStore) FindPendingOfflineByAgentID(context.Context, string) ([]domain.Deployment, error) {
-	return nil, nil
-}
 
 func TestBulkDeploymentWorkflowDefinitionAndErrorDecode(t *testing.T) {
 	if _, err := NewBulkDeploymentWorkflow(usecase.DeploymentUseCase{}); err == nil {
