@@ -172,18 +172,6 @@ func (s stubReconcilerDispatcher) ReleaseManual(context.Context, port.ReleaseMan
 	return domain.Assignment{}, nil
 }
 
-func (s stubReconcilerDispatcher) MarkConflict(context.Context, port.MarkConflictCommand) (domain.Assignment, error) {
-	return domain.Assignment{}, nil
-}
-
-func (s stubReconcilerDispatcher) RecordDriftFailure(context.Context, port.RecordDriftFailureCommand) (domain.Assignment, error) {
-	return domain.Assignment{}, nil
-}
-
-func (s stubReconcilerDispatcher) ResetDriftFailures(context.Context, port.ResetDriftFailuresCommand) (domain.Assignment, error) {
-	return domain.Assignment{}, nil
-}
-
 func (s stubReconcilerDispatcher) GetAssignment(ctx context.Context, agentID string) (domain.Assignment, error) {
 	return s.getFn(ctx, agentID)
 }
@@ -226,8 +214,8 @@ func TestDeploymentUseCaseCreateIdempotencyBranchGuardsAndRollbackOwnershipCheck
 				return domain.Assignment{
 					AgentID:           cmd.AgentID,
 					DesiredRevisionID: cmd.TargetRevisionID,
-					ManagedBy:         domain.ManagedByDeployment,
-					State:             domain.AssignmentStateReceived,
+					ManagedBy:         domain.ManagedByManual,
+					State:             domain.AssignmentStatePending,
 				}, nil
 			},
 		},
@@ -290,10 +278,10 @@ func TestDeploymentUseCaseCreateIdempotencyBranchGuardsAndRollbackOwnershipCheck
 	// Target outcome recording.
 	_, err = uc.RecordTargetAssignOutcome(context.Background(), res1.Deployment.DeploymentID, agentA, domain.Assignment{
 		AgentID:            agentA,
-		ManagedBy:          domain.ManagedByDeployment,
+		ManagedBy:          domain.ManagedByManual,
 		OwnerID:            res1.Deployment.DeploymentID,
 		PreviousRevisionID: ucRev1ID,
-		State:              domain.AssignmentStateReceived,
+		State:              domain.AssignmentStatePending,
 	}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -317,7 +305,7 @@ func TestDeploymentUseCaseCreateIdempotencyBranchGuardsAndRollbackOwnershipCheck
 
 	activeByAgent[agentA] = domain.Assignment{
 		AgentID:           agentA,
-		ManagedBy:         domain.ManagedByDeployment,
+		ManagedBy:         domain.ManagedByManual,
 		OwnerID:           "99999999-9999-4999-8999-999999999999",
 		DesiredRevisionID: ucRev2ID,
 	}
@@ -333,7 +321,7 @@ func TestDeploymentUseCaseCreateIdempotencyBranchGuardsAndRollbackOwnershipCheck
 	// When active assignment belongs to this deployment, rollback succeeds using recorded PreviousRevisionID.
 	activeByAgent[agentA] = domain.Assignment{
 		AgentID:            agentA,
-		ManagedBy:          domain.ManagedByDeployment,
+		ManagedBy:          domain.ManagedByManual,
 		OwnerID:            res1.Deployment.DeploymentID,
 		DesiredRevisionID:  ucRev2ID,
 		PreviousRevisionID: ucRev1ID,

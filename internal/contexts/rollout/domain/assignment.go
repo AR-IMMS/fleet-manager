@@ -14,23 +14,17 @@ import (
 type ManagedBy string
 
 const (
-	ManagedByManual     ManagedBy = "MANUAL"
-	ManagedByDeployment ManagedBy = "DEPLOYMENT"
-	ManagedByPolicy     ManagedBy = "POLICY"
+	ManagedByManual ManagedBy = "MANUAL"
+	ManagedByPolicy ManagedBy = "POLICY"
 )
 
-// AssignmentState distinguishes desired, delivered, applied, and effective config states.
+// AssignmentState represents the 3-state derived convergence of an Assignment.
 type AssignmentState string
 
 const (
-	AssignmentStateDesired              AssignmentState = "DESIRED"
-	AssignmentStateReceived             AssignmentState = "RECEIVED"
-	AssignmentStateApplying             AssignmentState = "APPLYING"
-	AssignmentStateApplied              AssignmentState = "APPLIED"
-	AssignmentStateEffective            AssignmentState = "EFFECTIVE"
-	AssignmentStateFailed               AssignmentState = "FAILED"
-	AssignmentStateConflict             AssignmentState = "CONFLICT"
-	AssignmentStateDriftReconcileHalted AssignmentState = "DRIFT_RECONCILE_HALTED"
+	AssignmentStatePending   AssignmentState = "PENDING"
+	AssignmentStateConverged AssignmentState = "CONVERGED"
+	AssignmentStateError     AssignmentState = "ERROR"
 )
 
 const MaxLastErrorLength = 512
@@ -48,7 +42,7 @@ var (
 	ErrDeliveryFailed            = errors.New("remote config delivery over OpAMP failed")
 )
 
-// ErrNonLinuxRemoteConfig rejects remote config push for non-Linux targets in Batch 2.
+// ErrNonLinuxRemoteConfig rejects remote config push for unsupported OS targets.
 func ErrNonLinuxRemoteConfig(osName string) error {
 	// BRANCH[G02-P05-NonLinuxRemoteConfig]
 	msg := "remote config delivery supports Linux targets only"
@@ -95,14 +89,28 @@ type Assignment struct {
 	PreviousRevisionID string
 	ReportedHash       string
 	EffectiveHash      string
+	ReportedStatus     string
+	ReportedHealthy    bool
 	State              AssignmentState
 	LastError          string
 	UpdatedBy          string
 	UpdatedAt          time.Time
 	EffectiveAt        time.Time
-	DriftFailures      int
-	LastDriftAt        time.Time
 	Version            int64
+}
+
+// DeriveState computes the 3-state declarative assignment status from desired and reported evidence.
+func (a Assignment) DeriveState() AssignmentState {
+	if a.ReportedStatus == "FAILED" {
+		return AssignmentStateError
+	}
+	if a.DesiredHash != "" &&
+		a.ReportedHash == a.DesiredHash &&
+		a.ReportedStatus == "APPLIED" &&
+		a.ReportedHealthy {
+		return AssignmentStateConverged
+	}
+	return AssignmentStatePending
 }
 
 // RevisionTarget captures the immutable revision metadata needed for an assignment.
@@ -125,19 +133,18 @@ type StatusReport struct {
 }
 
 // CanOverrideManual enforces fixed ownership precedence:
-// MANUAL blocks POLICY always, and blocks DEPLOYMENT unless forceOverride is true.
+// MANUAL blocks POLICY always, and blocks another MANUAL assign unless forceOverride is true.
 func CanOverrideManual(existing *Assignment, managedBy ManagedBy, forceOverride bool) error {
 	if existing == nil || existing.ManagedBy != ManagedByManual {
 		return nil
 	}
-	if managedBy == ManagedByPolicy || (managedBy == ManagedByDeployment && !forceOverride) {
+	if managedBy == ManagedByPolicy || !forceOverride {
 		return ErrOwnedByManual
 	}
 	return nil
 }
 
-// PrepareAssign builds or updates an Assignment in DESIRED state prior to OpAMP delivery.
-// PreviousRevisionID only advances when the prior desired revision had actually applied.
+// PrepareAssign builds or updates an Assignment in PENDING state prior to OpAMP delivery.
 func PrepareAssign(
 	existing *Assignment,
 	agentID, enrollmentID string,
@@ -146,10 +153,10 @@ func PrepareAssign(
 	ownerID, actorID string,
 	now time.Time,
 ) (Assignment, error) {
-	return PrepareAssignWithOverride(existing, agentID, enrollmentID, rev, managedBy, ownerID, actorID, false, now)
+	return PrepareAssignWithOverride(existing, agentID, enrollmentID, rev, managedBy, ownerID, actorID, managedBy == ManagedByManual, now)
 }
 
-// PrepareAssignWithOverride behaves like PrepareAssign while honoring forceOverride for DEPLOYMENT.
+// PrepareAssignWithOverride behaves like PrepareAssign while honoring forceOverride.
 func PrepareAssignWithOverride(
 	existing *Assignment,
 	agentID, enrollmentID string,
@@ -171,7 +178,7 @@ func PrepareAssignWithOverride(
 	if err := ValidateActorID(actorID); err != nil {
 		return Assignment{}, err
 	}
-	if managedBy != ManagedByManual && managedBy != ManagedByDeployment && managedBy != ManagedByPolicy {
+	if managedBy != ManagedByManual && managedBy != ManagedByPolicy {
 		return Assignment{}, fmt.Errorf("%w: invalid managed_by authority", ErrInvalidRequest)
 	}
 	if err := CanOverrideManual(existing, managedBy, forceOverride); err != nil {
@@ -179,21 +186,14 @@ func PrepareAssignWithOverride(
 	}
 
 	var prevRevisionID string
-	var driftFailures int
-	var lastDriftAt time.Time
 	var version int64
 	if existing != nil {
 		version = existing.Version
 		prevRevisionID = existing.PreviousRevisionID
 		if existing.DesiredRevisionID != "" &&
 			existing.DesiredRevisionID != rev.RevisionID &&
-			(existing.State == AssignmentStateApplied || existing.State == AssignmentStateEffective) {
+			(existing.DeriveState() == AssignmentStateConverged || existing.ReportedStatus == "APPLIED") {
 			prevRevisionID = existing.DesiredRevisionID
-		}
-		// Preserve consecutive drift failure counter only while retrying the same POLICY revision.
-		if managedBy == ManagedByPolicy && existing.ManagedBy == ManagedByPolicy && existing.DesiredRevisionID == rev.RevisionID {
-			driftFailures = existing.DriftFailures
-			lastDriftAt = existing.LastDriftAt
 		}
 	}
 
@@ -201,7 +201,7 @@ func PrepareAssignWithOverride(
 		ownerID = actorID
 	}
 
-	return Assignment{
+	out := Assignment{
 		AgentID:            agentID,
 		EnrollmentID:       enrollmentID,
 		ManagedBy:          managedBy,
@@ -209,39 +209,31 @@ func PrepareAssignWithOverride(
 		DesiredRevisionID:  rev.RevisionID,
 		DesiredHash:        rev.SHA256,
 		PreviousRevisionID: prevRevisionID,
-		State:              AssignmentStateDesired,
+		ReportedStatus:     "UNSET",
+		ReportedHealthy:    false,
 		UpdatedBy:          actorID,
 		UpdatedAt:          now.UTC(),
-		DriftFailures:      driftFailures,
-		LastDriftAt:        lastDriftAt,
 		Version:            version,
-	}, nil
-}
-
-// MarkReceived advances DESIRED -> RECEIVED right after OpAMP socket send succeeds.
-func (a *Assignment) MarkReceived(now time.Time) {
-	if a.State == AssignmentStateDesired {
-		a.State = AssignmentStateReceived
-		a.UpdatedAt = now.UTC()
 	}
+	out.State = out.DeriveState()
+	return out, nil
 }
 
 // MarkAlreadyEffective preserves live converged state when re-assigning an already-applied hash.
 func (a *Assignment) MarkAlreadyEffective(reportedHashHex, effectiveHashHex string, now time.Time) {
 	a.ReportedHash = reportedHashHex
 	a.EffectiveHash = effectiveHashHex
-	a.State = AssignmentStateEffective
+	a.ReportedStatus = "APPLIED"
+	a.ReportedHealthy = true
+	a.State = a.DeriveState()
 	a.LastError = ""
-	a.DriftFailures = 0
-	a.LastDriftAt = time.Time{}
 	if a.EffectiveAt.IsZero() {
 		a.EffectiveAt = now.UTC()
 	}
 	a.UpdatedAt = now.UTC()
 }
 
-// ApplyStatusReport advances convergence state while ignoring stale hashes and handling
-// multi-message convergence (Message N = APPLIED, Message N+1 = EffectiveConfig + Healthy).
+// ApplyStatusReport updates reported fields and recomputes DeriveState while ignoring stale hashes.
 func (a *Assignment) ApplyStatusReport(r StatusReport) bool {
 	if a == nil || a.DesiredHash == "" {
 		return false
@@ -262,32 +254,33 @@ func (a *Assignment) ApplyStatusReport(r StatusReport) bool {
 		a.ReportedHash = r.ReportedHashHex
 		switch r.Status {
 		case "APPLYING":
-			if a.State == AssignmentStateDesired || a.State == AssignmentStateReceived {
-				a.State = AssignmentStateApplying
-				a.UpdatedAt = now
-				return true
-			}
-			return false
-		case "FAILED":
-			a.State = AssignmentStateFailed
-			a.LastError = truncateError(r.ErrorMessage)
-			a.EffectiveAt = time.Time{}
-			a.UpdatedAt = now
-			return true
-		case "APPLIED":
+			a.ReportedStatus = "APPLYING"
+			a.ReportedHealthy = r.CurrentHealthy
 			a.LastError = ""
 			if r.EffectiveConfigPresent && r.EffectiveConfigHashHex != "" {
 				a.EffectiveHash = r.EffectiveConfigHashHex
 			}
-			if a.EffectiveHash != "" && r.CurrentHealthy {
-				a.State = AssignmentStateEffective
-				a.DriftFailures = 0
-				a.LastDriftAt = time.Time{}
-				if a.EffectiveAt.IsZero() {
-					a.EffectiveAt = now
-				}
-			} else if a.State != AssignmentStateEffective {
-				a.State = AssignmentStateApplied
+			a.State = a.DeriveState()
+			a.UpdatedAt = now
+			return true
+		case "FAILED":
+			a.ReportedStatus = "FAILED"
+			a.ReportedHealthy = r.CurrentHealthy
+			a.LastError = truncateError(r.ErrorMessage)
+			a.EffectiveAt = time.Time{}
+			a.State = a.DeriveState()
+			a.UpdatedAt = now
+			return true
+		case "APPLIED":
+			a.ReportedStatus = "APPLIED"
+			a.ReportedHealthy = r.CurrentHealthy
+			a.LastError = ""
+			if r.EffectiveConfigPresent && r.EffectiveConfigHashHex != "" {
+				a.EffectiveHash = r.EffectiveConfigHashHex
+			}
+			a.State = a.DeriveState()
+			if a.State == AssignmentStateConverged && a.EffectiveAt.IsZero() {
+				a.EffectiveAt = now
 			}
 			a.UpdatedAt = now
 			return true
@@ -296,20 +289,23 @@ func (a *Assignment) ApplyStatusReport(r StatusReport) bool {
 		}
 	}
 
-	// Message N+1 / N+2: EffectiveConfig or Health can arrive while APPLYING
-	// (opampsupervisor v0.165.0 sends EffectiveConfig after starting Collector, before APPLIED)
-	// or after RemoteConfigStatus=APPLIED. Record EffectiveHash for the active DesiredHash
-	// and promote to EFFECTIVE once APPLIED + EffectiveHash + Healthy all hold.
-	if (a.State == AssignmentStateApplying || a.State == AssignmentStateApplied) && a.ReportedHash == a.DesiredHash {
+	// Subsequent EffectiveConfig or Health messages for the active DesiredHash.
+	if a.ReportedHash == a.DesiredHash {
 		changed := false
 		if r.EffectiveConfigPresent && r.EffectiveConfigHashHex != "" && a.EffectiveHash != r.EffectiveConfigHashHex {
 			a.EffectiveHash = r.EffectiveConfigHashHex
 			changed = true
 		}
-		if a.State == AssignmentStateApplied && a.EffectiveHash != "" && r.CurrentHealthy {
-			a.State = AssignmentStateEffective
-			a.DriftFailures = 0
-			a.LastDriftAt = time.Time{}
+		if a.ReportedHealthy != r.CurrentHealthy {
+			a.ReportedHealthy = r.CurrentHealthy
+			changed = true
+		}
+		nextState := a.DeriveState()
+		if nextState != a.State {
+			a.State = nextState
+			changed = true
+		}
+		if a.State == AssignmentStateConverged && a.EffectiveAt.IsZero() {
 			a.EffectiveAt = now
 			changed = true
 		}
@@ -321,45 +317,9 @@ func (a *Assignment) ApplyStatusReport(r StatusReport) bool {
 	return false
 }
 
-// MarkConflict transitions an Assignment into CONFLICT fail-safe state without touching Collector config.
-func (a *Assignment) MarkConflict(ownerID, msg, actorID string, now time.Time) {
-	a.ManagedBy = ManagedByPolicy
-	a.OwnerID = ownerID
-	a.State = AssignmentStateConflict
-	a.LastError = truncateError(msg)
-	if actorID != "" {
-		a.UpdatedBy = actorID
-	}
-	a.UpdatedAt = now.UTC()
-}
-
-// RecordDriftFailure increments consecutive policy drift failure count and trips the circuit-breaker
-// into DRIFT_RECONCILE_HALTED once maxFailures is reached.
-func (a *Assignment) RecordDriftFailure(maxFailures int, errMsg string, now time.Time) {
-	if maxFailures <= 0 {
-		maxFailures = DefaultMaxConsecutiveDriftFailures
-	}
-	a.DriftFailures++
-	a.LastDriftAt = now.UTC()
-	a.UpdatedAt = now.UTC()
-	if a.DriftFailures >= maxFailures {
-		a.State = AssignmentStateDriftReconcileHalted
-		a.LastError = truncateError("DRIFT_RECONCILE_HALTED: " + errMsg)
-		return
-	}
-	a.State = AssignmentStateFailed
-	a.LastError = truncateError(errMsg)
-}
-
-// ResetDriftFailures clears drift failure counters after recovery or policy revision updates.
-func (a *Assignment) ResetDriftFailures() {
-	a.DriftFailures = 0
-	a.LastDriftAt = time.Time{}
-}
-
 // DetectDrift reports whether a POLICY-managed converged Assignment diverged from its baseline hashes.
 func (a Assignment) DetectDrift(effectiveHashHex, reportedHashHex string, hasRemoteStatus bool) bool {
-	if a.ManagedBy != ManagedByPolicy || a.State != AssignmentStateEffective || a.DesiredHash == "" {
+	if a.ManagedBy != ManagedByPolicy || a.DeriveState() != AssignmentStateConverged || a.DesiredHash == "" {
 		return false
 	}
 	if effectiveHashHex != "" && a.EffectiveHash != "" && effectiveHashHex != a.EffectiveHash {

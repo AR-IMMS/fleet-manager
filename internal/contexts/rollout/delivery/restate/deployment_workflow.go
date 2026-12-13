@@ -77,7 +77,7 @@ func (w *BulkDeploymentWorkflow) Run(ctx sdk.WorkflowContext, cmd port.RunDeploy
 		fut := sdk.Object[domain.Assignment](ctx, ObjectName, agentID, "Assign").RequestFuture(port.AssignCommand{
 			AgentID:        agentID,
 			RevisionID:     cmd.RevisionID,
-			ManagedBy:      domain.ManagedByDeployment,
+			ManagedBy:      domain.ManagedByManual,
 			OwnerID:        deploymentID,
 			ActorID:        cmd.ActorID,
 			ForceOverride:  cmd.ForceOverride,

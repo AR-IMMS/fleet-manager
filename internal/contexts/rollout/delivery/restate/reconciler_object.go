@@ -64,13 +64,10 @@ func (o *AgentReconcilerObject) Definition() sdk.ServiceDefinition {
 		Handler("OnAgentConnected", sdk.NewObjectHandler(o.OnAgentConnected)).
 		Handler("Rollback", sdk.NewObjectHandler(o.Rollback)).
 		Handler("ReleaseManual", sdk.NewObjectHandler(o.ReleaseManual)).
-		Handler("MarkConflict", sdk.NewObjectHandler(o.MarkConflict)).
-		Handler("RecordDriftFailure", sdk.NewObjectHandler(o.RecordDriftFailure)).
-		Handler("ResetDriftFailures", sdk.NewObjectHandler(o.ResetDriftFailures)).
 		Handler("GetState", sdk.NewObjectSharedHandler(o.GetState))
 }
 
-// Assign prepares DESIRED state in MongoDB, delivers RemoteConfig over OpAMP, and updates RECEIVED.
+// Assign prepares PENDING state in MongoDB and delivers RemoteConfig over OpAMP.
 func (o *AgentReconcilerObject) Assign(ctx sdk.ObjectContext, cmd port.AssignCommand) (domain.Assignment, error) {
 	cmd.AgentID = sdk.Key(ctx)
 	prep, err := sdk.Run(ctx, func(runCtx sdk.RunContext) (preparedAssignment, error) {
@@ -87,6 +84,9 @@ func (o *AgentReconcilerObject) Assign(ctx sdk.ObjectContext, cmd port.AssignCom
 	delivered, err := sdk.Run(ctx, func(runCtx sdk.RunContext) (domain.Assignment, error) {
 		res, delErr := o.uc.DeliverAndMarkReceived(runCtx, prep.Assignment, prep.Revision)
 		if delErr != nil {
+			if cmd.DeferIfOffline && errors.Is(delErr, domain.ErrAgentOffline) {
+				return prep.Assignment, nil
+			}
 			return domain.Assignment{}, mapError(delErr)
 		}
 		return res, nil
@@ -167,61 +167,6 @@ func (o *AgentReconcilerObject) ReleaseManual(ctx sdk.ObjectContext, cmd port.Re
 		return domain.Assignment{}, err
 	}
 	sdk.Set(ctx, stateKey, toStateSnapshot(res))
-	return res, nil
-}
-
-// MarkConflict transitions a non-MANUAL assignment into CONFLICT fail-safe without sending RemoteConfig.
-func (o *AgentReconcilerObject) MarkConflict(ctx sdk.ObjectContext, cmd port.MarkConflictCommand) (domain.Assignment, error) {
-	cmd.AgentID = sdk.Key(ctx)
-	res, err := sdk.Run(ctx, func(runCtx sdk.RunContext) (domain.Assignment, error) {
-		a, markErr := o.uc.MarkConflict(runCtx, cmd)
-		if markErr != nil {
-			return domain.Assignment{}, mapError(markErr)
-		}
-		return a, nil
-	})
-	if err != nil {
-		return domain.Assignment{}, err
-	}
-	sdk.Set(ctx, stateKey, toStateSnapshot(res))
-	return res, nil
-}
-
-// RecordDriftFailure records a POLICY drift failure inside the serialized AgentReconciler lane.
-func (o *AgentReconcilerObject) RecordDriftFailure(ctx sdk.ObjectContext, cmd port.RecordDriftFailureCommand) (domain.Assignment, error) {
-	cmd.AgentID = sdk.Key(ctx)
-	res, err := sdk.Run(ctx, func(runCtx sdk.RunContext) (domain.Assignment, error) {
-		a, recErr := o.uc.RecordDriftFailure(runCtx, cmd)
-		if recErr != nil {
-			return domain.Assignment{}, mapError(recErr)
-		}
-		return a, nil
-	})
-	if err != nil {
-		return domain.Assignment{}, err
-	}
-	if res.AgentID != "" {
-		sdk.Set(ctx, stateKey, toStateSnapshot(res))
-	}
-	return res, nil
-}
-
-// ResetDriftFailures clears drift failure counters for a POLICY-owned Assignment inside the serialized lane.
-func (o *AgentReconcilerObject) ResetDriftFailures(ctx sdk.ObjectContext, cmd port.ResetDriftFailuresCommand) (domain.Assignment, error) {
-	cmd.AgentID = sdk.Key(ctx)
-	res, err := sdk.Run(ctx, func(runCtx sdk.RunContext) (domain.Assignment, error) {
-		a, resetErr := o.uc.ResetDriftFailures(runCtx, cmd)
-		if resetErr != nil {
-			return domain.Assignment{}, mapError(resetErr)
-		}
-		return a, nil
-	})
-	if err != nil {
-		return domain.Assignment{}, err
-	}
-	if res.AgentID != "" {
-		sdk.Set(ctx, stateKey, toStateSnapshot(res))
-	}
 	return res, nil
 }
 

@@ -16,12 +16,11 @@ import (
 // AgentReconcilerUseCase executes serialized single-agent assignment, status convergence,
 // and rollback operations behind either Restate Virtual Object or DirectDispatcher.
 type AgentReconcilerUseCase struct {
-	Revisions                   port.RevisionReader
-	Delivery                    port.AgentDeliveryPort
-	Store                       port.AssignmentStore
-	Deployments                 port.DeploymentStore
-	MaxConsecutiveDriftFailures int
-	Now                         func() time.Time
+	Revisions   port.RevisionReader
+	Delivery    port.AgentDeliveryPort
+	Store       port.AssignmentStore
+	Deployments port.DeploymentStore
+	Now         func() time.Time
 }
 
 func (uc AgentReconcilerUseCase) nowUTC() time.Time {
@@ -74,14 +73,26 @@ func (uc AgentReconcilerUseCase) PrepareAndPersistDesired(ctx context.Context, c
 	if err != nil {
 		return domain.Assignment{}, port.RevisionSnapshot{}, err
 	}
-	if !compat.Live || compat.Reason == "RUNTIME_NOT_ELIGIBLE" || (cmd.DeferIfOffline && compat.Reason == "INCOMPLETE_COMPONENTS") {
-		return domain.Assignment{}, port.RevisionSnapshot{}, domain.ErrAgentOffline
-	}
-	if compat.OS != "" && compat.OS != "linux" && compat.OS != "windows" {
-		return domain.Assignment{}, port.RevisionSnapshot{}, domain.ErrNonLinuxRemoteConfig(compat.OS)
-	}
-	if !compat.Compatible {
-		return domain.Assignment{}, port.RevisionSnapshot{}, formatIncompatibility(compat)
+	if !compat.Live {
+		if !cmd.DeferIfOffline || compat.EnrollmentID == "" {
+			return domain.Assignment{}, port.RevisionSnapshot{}, domain.ErrAgentOffline
+		}
+		if compat.OS != "" && compat.OS != "linux" && compat.OS != "windows" {
+			return domain.Assignment{}, port.RevisionSnapshot{}, domain.ErrNonLinuxRemoteConfig(compat.OS)
+		}
+		if !compat.Compatible && compat.Reason != "" && compat.Reason != "RUNTIME_NOT_ELIGIBLE" && compat.Reason != "INCOMPLETE_COMPONENTS" {
+			return domain.Assignment{}, port.RevisionSnapshot{}, formatIncompatibility(compat)
+		}
+	} else {
+		if compat.Reason == "RUNTIME_NOT_ELIGIBLE" || (cmd.DeferIfOffline && compat.Reason == "INCOMPLETE_COMPONENTS") {
+			return domain.Assignment{}, port.RevisionSnapshot{}, domain.ErrAgentOffline
+		}
+		if compat.OS != "" && compat.OS != "linux" && compat.OS != "windows" {
+			return domain.Assignment{}, port.RevisionSnapshot{}, domain.ErrNonLinuxRemoteConfig(compat.OS)
+		}
+		if !compat.Compatible {
+			return domain.Assignment{}, port.RevisionSnapshot{}, formatIncompatibility(compat)
+		}
 	}
 
 	assignment, err := domain.PrepareAssignWithOverride(
@@ -98,7 +109,8 @@ func (uc AgentReconcilerUseCase) PrepareAndPersistDesired(ctx context.Context, c
 	if err != nil {
 		return domain.Assignment{}, port.RevisionSnapshot{}, err
 	}
-	if compat.LiveRemoteConfigStatus == "APPLIED" &&
+	if compat.Live &&
+		compat.LiveRemoteConfigStatus == "APPLIED" &&
 		compat.LiveReportedHashHex == rev.SHA256 &&
 		compat.LiveEffectiveHashHex != "" &&
 		compat.LiveHealthy {
@@ -111,9 +123,9 @@ func (uc AgentReconcilerUseCase) PrepareAndPersistDesired(ctx context.Context, c
 	return assignment, rev, nil
 }
 
-// DeliverAndMarkReceived pushes RemoteConfig over OpAMP and advances DESIRED -> RECEIVED.
+// DeliverAndMarkReceived pushes RemoteConfig over OpAMP unless the Assignment is already converged.
 func (uc AgentReconcilerUseCase) DeliverAndMarkReceived(ctx context.Context, assignment domain.Assignment, rev port.RevisionSnapshot) (domain.Assignment, error) {
-	if assignment.State == domain.AssignmentStateEffective &&
+	if assignment.DeriveState() == domain.AssignmentStateConverged &&
 		assignment.DesiredHash == rev.SHA256 &&
 		assignment.ReportedHash == rev.SHA256 &&
 		assignment.EffectiveHash != "" {
@@ -126,21 +138,23 @@ func (uc AgentReconcilerUseCase) DeliverAndMarkReceived(ctx context.Context, ass
 	if err := uc.Delivery.PushRemoteConfig(ctx, assignment.AgentID, assignment.EnrollmentID, hashBytes, []byte(rev.RawYAML)); err != nil {
 		return assignment, err
 	}
-	assignment.MarkReceived(uc.nowUTC())
-	if err := uc.Store.Upsert(ctx, assignment); err != nil {
-		return assignment, err
-	}
-	assignment.Version++
 	return assignment, nil
 }
 
-// Assign prepares DESIRED state, pushes RemoteConfig, and records RECEIVED.
+// Assign prepares PENDING state, pushes RemoteConfig, and leaves convergence to OpAMP status reports.
 func (uc AgentReconcilerUseCase) Assign(ctx context.Context, cmd port.AssignCommand) (domain.Assignment, error) {
 	assignment, rev, err := uc.PrepareAndPersistDesired(ctx, cmd)
 	if err != nil {
 		return domain.Assignment{}, err
 	}
-	return uc.DeliverAndMarkReceived(ctx, assignment, rev)
+	delivered, err := uc.DeliverAndMarkReceived(ctx, assignment, rev)
+	if err != nil {
+		if cmd.DeferIfOffline && errors.Is(err, domain.ErrAgentOffline) {
+			return assignment, nil
+		}
+		return domain.Assignment{}, err
+	}
+	return delivered, nil
 }
 
 // ResolveRollbackRevision selects TargetRevisionID or falls back to PreviousRevisionID.
@@ -182,6 +196,7 @@ func (uc AgentReconcilerUseCase) ResolveRollbackRevision(ctx context.Context, cm
 		ManagedBy:      managedBy,
 		OwnerID:        cmd.ActorID,
 		ActorID:        cmd.ActorID,
+		ForceOverride:  managedBy == domain.ManagedByManual,
 		IdempotencyKey: cmd.IdempotencyKey,
 	}, nil
 }
@@ -213,9 +228,6 @@ func (uc AgentReconcilerUseCase) OnAgentStatus(ctx context.Context, n port.Statu
 	if !current.ApplyStatusReport(n.Report) {
 		return current, false, nil
 	}
-	if current.ManagedBy == domain.ManagedByPolicy && current.State == domain.AssignmentStateFailed {
-		current.RecordDriftFailure(uc.MaxConsecutiveDriftFailures, current.LastError, uc.nowUTC())
-	}
 	if err := uc.Store.Upsert(ctx, current); err != nil {
 		return domain.Assignment{}, false, err
 	}
@@ -225,21 +237,21 @@ func (uc AgentReconcilerUseCase) OnAgentStatus(ctx context.Context, n port.Statu
 }
 
 func (uc AgentReconcilerUseCase) syncDeploymentStatus(ctx context.Context, current domain.Assignment) {
-	if uc.Deployments == nil || current.ManagedBy != domain.ManagedByDeployment || current.OwnerID == "" {
+	if uc.Deployments == nil || current.ManagedBy != domain.ManagedByManual || current.OwnerID == "" {
 		return
 	}
 	var targetState domain.TargetState
-	switch current.State {
-	case domain.AssignmentStateEffective:
+	switch current.DeriveState() {
+	case domain.AssignmentStateConverged:
 		targetState = domain.TargetStateEffective
-	case domain.AssignmentStateFailed:
+	case domain.AssignmentStateError:
 		targetState = domain.TargetStateFailed
 	default:
 		return
 	}
 	_, _, _ = uc.Deployments.UpdateTarget(ctx, current.OwnerID, current.AgentID, port.DeploymentTargetUpdate{
 		State:              targetState,
-		ManagedBy:          domain.ManagedByDeployment,
+		ManagedBy:          domain.ManagedByManual,
 		LastError:          current.LastError,
 		UpdatedAt:          current.UpdatedAt,
 		OnlyIfRevisionHash: current.DesiredHash,
@@ -280,7 +292,7 @@ func (uc AgentReconcilerUseCase) OnAgentConnected(ctx context.Context, n port.Ag
 	assignment, assignErr := uc.Assign(ctx, port.AssignCommand{
 		AgentID:        n.AgentID,
 		RevisionID:     latest.RevisionID,
-		ManagedBy:      domain.ManagedByDeployment,
+		ManagedBy:      domain.ManagedByManual,
 		OwnerID:        latest.DeploymentID,
 		ActorID:        latest.CreatedBy,
 		ForceOverride:  latest.ForceOverride,
@@ -322,120 +334,6 @@ func (uc AgentReconcilerUseCase) ReleaseManual(ctx context.Context, cmd port.Rel
 		}
 		current.Version++
 	}
-	return current, nil
-}
-
-// MarkConflict transitions a non-MANUAL assignment into CONFLICT fail-safe without sending RemoteConfig.
-func (uc AgentReconcilerUseCase) MarkConflict(ctx context.Context, cmd port.MarkConflictCommand) (domain.Assignment, error) {
-	if ctx == nil || uc.Store == nil {
-		return domain.Assignment{}, fmt.Errorf("%w: reconciler store is required", domain.ErrStoreUnavailable)
-	}
-	if !domain.IsValidUUID(cmd.AgentID) {
-		return domain.Assignment{}, fmt.Errorf("%w: agent_id must be a canonical lowercase UUID", domain.ErrInvalidRequest)
-	}
-	current, err := uc.Store.GetByAgentID(ctx, cmd.AgentID)
-	if err != nil {
-		if !errors.Is(err, domain.ErrAssignmentNotFound) {
-			return domain.Assignment{}, err
-		}
-		current = domain.Assignment{
-			AgentID:      cmd.AgentID,
-			EnrollmentID: cmd.EnrollmentID,
-		}
-	}
-	if current.ManagedBy == domain.ManagedByManual {
-		return current, domain.ErrOwnedByManual
-	}
-	if current.EnrollmentID == "" {
-		current.EnrollmentID = cmd.EnrollmentID
-	}
-	current.MarkConflict(cmd.OwnerID, cmd.ConflictError, cmd.ActorID, uc.nowUTC())
-	if err := uc.Store.Upsert(ctx, current); err != nil {
-		return domain.Assignment{}, err
-	}
-	current.Version++
-	return current, nil
-}
-
-// RecordDriftFailure records a POLICY drift failure inside the serialized per-agent lane,
-// refusing to overwrite MANUAL, DEPLOYMENT, or reassigned POLICY ownership.
-func (uc AgentReconcilerUseCase) RecordDriftFailure(ctx context.Context, cmd port.RecordDriftFailureCommand) (domain.Assignment, error) {
-	if ctx == nil || uc.Store == nil {
-		return domain.Assignment{}, fmt.Errorf("%w: reconciler store is required", domain.ErrStoreUnavailable)
-	}
-	if !domain.IsValidUUID(cmd.AgentID) {
-		return domain.Assignment{}, fmt.Errorf("%w: agent_id must be a canonical lowercase UUID", domain.ErrInvalidRequest)
-	}
-	current, err := uc.Store.GetByAgentID(ctx, cmd.AgentID)
-	if err != nil {
-		if errors.Is(err, domain.ErrAssignmentNotFound) {
-			return domain.Assignment{}, nil
-		}
-		return domain.Assignment{}, err
-	}
-	if current.ManagedBy == domain.ManagedByManual {
-		return current, domain.ErrOwnedByManual
-	}
-	if current.ManagedBy != domain.ManagedByPolicy {
-		return current, nil
-	}
-	if cmd.OwnerID != "" && current.OwnerID != cmd.OwnerID {
-		return current, nil
-	}
-	if current.State == domain.AssignmentStateDriftReconcileHalted {
-		return current, nil
-	}
-	maxFailures := cmd.MaxFailures
-	if maxFailures <= 0 {
-		maxFailures = uc.MaxConsecutiveDriftFailures
-	}
-	failedAt := cmd.FailedAt.UTC()
-	if failedAt.IsZero() {
-		failedAt = uc.nowUTC()
-	}
-	current.RecordDriftFailure(maxFailures, cmd.ErrorMessage, failedAt)
-	if err := uc.Store.Upsert(ctx, current); err != nil {
-		return domain.Assignment{}, err
-	}
-	current.Version++
-	return current, nil
-}
-
-// ResetDriftFailures clears drift failure counters for a POLICY-owned Assignment inside the
-// serialized per-agent lane, refusing to overwrite MANUAL, DEPLOYMENT, or another Policy's ownership.
-func (uc AgentReconcilerUseCase) ResetDriftFailures(ctx context.Context, cmd port.ResetDriftFailuresCommand) (domain.Assignment, error) {
-	if ctx == nil || uc.Store == nil {
-		return domain.Assignment{}, fmt.Errorf("%w: reconciler store is required", domain.ErrStoreUnavailable)
-	}
-	if !domain.IsValidUUID(cmd.AgentID) {
-		return domain.Assignment{}, fmt.Errorf("%w: agent_id must be a canonical lowercase UUID", domain.ErrInvalidRequest)
-	}
-	current, err := uc.Store.GetByAgentID(ctx, cmd.AgentID)
-	if err != nil {
-		if errors.Is(err, domain.ErrAssignmentNotFound) {
-			return domain.Assignment{}, nil
-		}
-		return domain.Assignment{}, err
-	}
-	if current.ManagedBy != domain.ManagedByPolicy {
-		return current, nil
-	}
-	if cmd.PolicyID != "" && current.OwnerID != cmd.PolicyID {
-		return current, nil
-	}
-	if current.State != domain.AssignmentStateDriftReconcileHalted && current.DriftFailures == 0 {
-		return current, nil
-	}
-	current.ResetDriftFailures()
-	if current.State == domain.AssignmentStateDriftReconcileHalted {
-		current.State = domain.AssignmentStateDesired
-		current.LastError = ""
-	}
-	current.UpdatedAt = uc.nowUTC()
-	if err := uc.Store.Upsert(ctx, current); err != nil {
-		return domain.Assignment{}, err
-	}
-	current.Version++
 	return current, nil
 }
 

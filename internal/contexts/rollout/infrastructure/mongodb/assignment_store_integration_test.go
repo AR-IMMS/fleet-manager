@@ -127,54 +127,46 @@ func TestMongoAssignmentStoreUpsertAndGet(t *testing.T) {
 		OwnerID:           "admin-1",
 		DesiredRevisionID: rev1,
 		DesiredHash:       hash1,
-		State:             domain.AssignmentStateDesired,
+		State:             domain.AssignmentStatePending,
 		UpdatedBy:         "admin-1",
 		UpdatedAt:         now,
 	}
 	if err := store.Upsert(ctx, a); err != nil {
-		t.Fatalf("Upsert DESIRED failed: %v", err)
+		t.Fatalf("Upsert PENDING failed: %v", err)
 	}
 
 	persisted, err := store.GetByAgentID(ctx, agentID)
 	if err != nil {
-		t.Fatalf("GetByAgentID after DESIRED failed: %v", err)
+		t.Fatalf("GetByAgentID after PENDING failed: %v", err)
 	}
 	if persisted.Version != 1 {
 		t.Fatalf("expected Version=1 after initial upsert, got %d", persisted.Version)
 	}
 
-	persisted.State = domain.AssignmentStateEffective
+	persisted.State = domain.AssignmentStateConverged
+	persisted.ReportedStatus = "APPLIED"
+	persisted.ReportedHealthy = true
 	persisted.ReportedHash = hash1
 	persisted.EffectiveHash = effHash
 	persisted.EffectiveAt = now.Add(time.Second)
 	persisted.UpdatedAt = now.Add(time.Second)
 	if err := store.Upsert(ctx, persisted); err != nil {
-		t.Fatalf("Upsert EFFECTIVE failed: %v", err)
+		t.Fatalf("Upsert CONVERGED failed: %v", err)
 	}
 
 	got, err := store.GetByAgentID(ctx, agentID)
 	if err != nil {
 		t.Fatalf("GetByAgentID failed: %v", err)
 	}
-	if got.State != domain.AssignmentStateEffective || got.EffectiveHash != effHash || got.EffectiveAt.IsZero() || got.Version != 2 {
+	if got.State != domain.AssignmentStateConverged || got.EffectiveHash != effHash || got.EffectiveAt.IsZero() || got.Version != 2 {
 		t.Fatalf("unexpected persisted assignment: %+v", got)
 	}
 }
 
-func TestMongoAssignmentStoreInitialConflictAndCollModUpgrade(t *testing.T) {
+func TestMongoAssignmentStoreListPendingAndFindByAgentIDs(t *testing.T) {
 	ctx, db := newRolloutTestDatabase(t)
-
-	// Simulate an existing Batch 7 collection validator before running InitializeSchema.
-	opts := options.CreateCollection().
-		SetValidator(legacyBatch7AssignmentCollectionValidator()).
-		SetValidationLevel("strict").
-		SetValidationAction("error")
-	if err := db.CreateCollection(ctx, assignmentsCollectionName, opts); err != nil {
-		t.Fatalf("CreateCollection legacy Batch 7 failed: %v", err)
-	}
-
 	if err := InitializeSchema(ctx, db); err != nil {
-		t.Fatalf("InitializeSchema collMod upgrade failed: %v", err)
+		t.Fatalf("InitializeSchema failed: %v", err)
 	}
 	store, err := NewMongoAssignmentStore(db)
 	if err != nil {
@@ -182,41 +174,44 @@ func TestMongoAssignmentStoreInitialConflictAndCollModUpgrade(t *testing.T) {
 	}
 
 	agentID := "22222222-2222-4222-8222-222222222222"
+	rev1 := "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	hash1 := strings.Repeat("a", 64)
 	now := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
 
-	conflict := domain.Assignment{
-		AgentID:      agentID,
-		EnrollmentID: "enroll-conflict-1",
-		ManagedBy:    domain.ManagedByPolicy,
-		OwnerID:      "pol-a,pol-b",
-		State:        domain.AssignmentStateConflict,
-		LastError:    "conflicting policies require distinct revisions",
-		UpdatedBy:    "policy-engine",
-		UpdatedAt:    now,
+	pending := domain.Assignment{
+		AgentID:           agentID,
+		EnrollmentID:      "enroll-pending-1",
+		ManagedBy:         domain.ManagedByPolicy,
+		OwnerID:           "pol-a",
+		DesiredRevisionID: rev1,
+		DesiredHash:       hash1,
+		State:             domain.AssignmentStatePending,
+		UpdatedBy:         "policy-engine",
+		UpdatedAt:         now,
 	}
-	if err := store.Upsert(ctx, conflict); err != nil {
-		t.Fatalf("Upsert initial CONFLICT without desired_revision_id/desired_hash failed: %v", err)
-	}
-
-	got, err := store.GetByAgentID(ctx, agentID)
-	if err != nil {
-		t.Fatalf("GetByAgentID CONFLICT failed: %v", err)
-	}
-	if got.State != domain.AssignmentStateConflict || got.DesiredRevisionID != "" || got.DesiredHash != "" || got.Version != 1 {
-		t.Fatalf("unexpected persisted CONFLICT assignment: %+v", got)
+	if err := store.Upsert(ctx, pending); err != nil {
+		t.Fatalf("Upsert PENDING failed: %v", err)
 	}
 
-	// Non-CONFLICT states must still require desired_revision_id and desired_hash.
-	invalidDesired := domain.Assignment{
+	pendingList, err := store.ListPending(ctx)
+	if err != nil || len(pendingList) != 1 || pendingList[0].AgentID != agentID {
+		t.Fatalf("unexpected ListPending result: %+v err=%v", pendingList, err)
+	}
+	byIDs, err := store.FindByAgentIDs(ctx, []string{agentID})
+	if err != nil || byIDs[agentID].State != domain.AssignmentStatePending {
+		t.Fatalf("unexpected FindByAgentIDs result: %+v err=%v", byIDs, err)
+	}
+
+	invalidPending := domain.Assignment{
 		AgentID:      "33333333-3333-4333-8333-333333333333",
 		EnrollmentID: "enroll-invalid-1",
 		ManagedBy:    domain.ManagedByPolicy,
-		State:        domain.AssignmentStateDesired,
+		State:        domain.AssignmentStatePending,
 		UpdatedBy:    "policy-engine",
 		UpdatedAt:    now,
 	}
-	if err := store.Upsert(ctx, invalidDesired); err == nil {
-		t.Fatalf("expected strict $jsonSchema rejection for DESIRED assignment missing desired_revision_id/desired_hash")
+	if err := store.Upsert(ctx, invalidPending); err == nil {
+		t.Fatalf("expected strict $jsonSchema rejection for PENDING assignment missing desired_revision_id/desired_hash")
 	}
 }
 
@@ -242,7 +237,10 @@ func TestMongoAssignmentStoreOptimisticCASRejectsStaleVersion(t *testing.T) {
 		OwnerID:           "policy-1",
 		DesiredRevisionID: rev1,
 		DesiredHash:       hash1,
-		State:             domain.AssignmentStateEffective,
+		ReportedHash:      hash1,
+		ReportedStatus:    "APPLIED",
+		ReportedHealthy:   true,
+		State:             domain.AssignmentStateConverged,
 		UpdatedBy:         "policy-engine",
 		UpdatedAt:         now,
 	}
@@ -266,8 +264,8 @@ func TestMongoAssignmentStoreOptimisticCASRejectsStaleVersion(t *testing.T) {
 	}
 
 	// Stale POLICY writer attempting to write with Version=1 must fail with ErrAssignmentVersionConflict.
-	staleCopy.DriftFailures = 1
-	staleCopy.State = domain.AssignmentStateFailed
+	staleCopy.ReportedStatus = "FAILED"
+	staleCopy.State = domain.AssignmentStateError
 	if err := store.Upsert(ctx, staleCopy); !errors.Is(err, domain.ErrAssignmentVersionConflict) {
 		t.Fatalf("expected ErrAssignmentVersionConflict for stale CAS write, got %v", err)
 	}

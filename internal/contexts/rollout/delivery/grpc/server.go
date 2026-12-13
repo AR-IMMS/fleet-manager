@@ -67,6 +67,7 @@ func (h *Handler) AssignAgent(ctx context.Context, req *fleetrolloutv1.AssignAge
 		ManagedBy:      domain.ManagedByManual,
 		OwnerID:        caller.ActorID,
 		ActorID:        caller.ActorID,
+		ForceOverride:  true,
 		IdempotencyKey: caller.IdempotencyKey,
 	})
 	if err != nil {
@@ -242,10 +243,6 @@ func toProtoAssignment(a domain.Assignment) *fleetrolloutv1.Assignment {
 	if !a.EffectiveAt.IsZero() {
 		effAt = timestamppb.New(a.EffectiveAt)
 	}
-	var lastDriftAt *timestamppb.Timestamp
-	if !a.LastDriftAt.IsZero() {
-		lastDriftAt = timestamppb.New(a.LastDriftAt)
-	}
 	return &fleetrolloutv1.Assignment{
 		AgentId:            a.AgentID,
 		EnrollmentId:       a.EnrollmentID,
@@ -256,13 +253,11 @@ func toProtoAssignment(a domain.Assignment) *fleetrolloutv1.Assignment {
 		PreviousRevisionId: a.PreviousRevisionID,
 		ReportedHash:       a.ReportedHash,
 		EffectiveHash:      a.EffectiveHash,
-		State:              toProtoState(a.State),
+		State:              toProtoState(a.DeriveState()),
 		LastError:          a.LastError,
 		UpdatedBy:          a.UpdatedBy,
 		UpdatedAt:          timestamppb.New(a.UpdatedAt),
 		EffectiveAt:        effAt,
-		DriftFailures:      uint32(a.DriftFailures),
-		LastDriftAt:        lastDriftAt,
 	}
 }
 
@@ -270,8 +265,6 @@ func toProtoManagedBy(m domain.ManagedBy) fleetrolloutv1.ManagedBy {
 	switch m {
 	case domain.ManagedByManual:
 		return fleetrolloutv1.ManagedBy_MANAGED_BY_MANUAL
-	case domain.ManagedByDeployment:
-		return fleetrolloutv1.ManagedBy_MANAGED_BY_DEPLOYMENT
 	case domain.ManagedByPolicy:
 		return fleetrolloutv1.ManagedBy_MANAGED_BY_POLICY
 	default:
@@ -281,22 +274,12 @@ func toProtoManagedBy(m domain.ManagedBy) fleetrolloutv1.ManagedBy {
 
 func toProtoState(s domain.AssignmentState) fleetrolloutv1.AssignmentState {
 	switch s {
-	case domain.AssignmentStateDesired:
+	case domain.AssignmentStatePending:
 		return fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_DESIRED
-	case domain.AssignmentStateReceived:
-		return fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_RECEIVED
-	case domain.AssignmentStateApplying:
-		return fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_APPLYING
-	case domain.AssignmentStateApplied:
-		return fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_APPLIED
-	case domain.AssignmentStateEffective:
+	case domain.AssignmentStateConverged:
 		return fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_EFFECTIVE
-	case domain.AssignmentStateFailed:
+	case domain.AssignmentStateError:
 		return fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_FAILED
-	case domain.AssignmentStateConflict:
-		return fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_CONFLICT
-	case domain.AssignmentStateDriftReconcileHalted:
-		return fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_DRIFT_RECONCILE_HALTED
 	default:
 		return fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_UNSPECIFIED
 	}

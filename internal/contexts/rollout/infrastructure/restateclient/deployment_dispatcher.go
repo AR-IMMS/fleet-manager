@@ -88,7 +88,7 @@ func (d *DirectDeploymentDispatcher) StartDeployment(_ context.Context, cmd port
 				assignment, err := d.reconciler.Assign(runCtx, port.AssignCommand{
 					AgentID:        id,
 					RevisionID:     cmd.RevisionID,
-					ManagedBy:      domain.ManagedByDeployment,
+					ManagedBy:      domain.ManagedByManual,
 					OwnerID:        cmd.DeploymentID,
 					ActorID:        cmd.ActorID,
 					ForceOverride:  cmd.ForceOverride,

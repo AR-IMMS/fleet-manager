@@ -6,6 +6,7 @@ import (
 	"log/slog"
 
 	configport "github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/application/port"
+	identityport "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/session"
 	identityopamp "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/delivery/opamp"
 	rolloutport "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/application/port"
@@ -30,6 +31,7 @@ func wireRolloutRuntime(
 	db *mongodb.Database,
 	configStore configport.RevisionStore,
 	registry *session.Registry,
+	observationStore identityport.AgentRuntimeReader,
 	callbacks *identityopamp.CallbackAdapter,
 	enrolledBridge *enrolledPolicyBridge,
 	logger *slog.Logger,
@@ -45,8 +47,12 @@ func wireRolloutRuntime(
 	}
 	revisionReader := rolloutadapters.ConfigurationRevisionReader{Store: configStore}
 	reconcilerUC := rolloutusecase.AgentReconcilerUseCase{
-		Revisions:   revisionReader,
-		Delivery:    rolloutadapters.IdentityAgentDelivery{Registry: registry},
+		Revisions: revisionReader,
+		Delivery: rolloutadapters.IdentityAgentDelivery{
+			Registry: registry,
+			Router:   session.LocalCommandRouter{Hub: registry},
+			Reader:   observationStore,
+		},
 		Store:       rolloutStore,
 		Deployments: deploymentStore,
 	}
@@ -85,7 +91,7 @@ func wireRolloutRuntime(
 	if policyStoreErr != nil {
 		return rolloutRuntimeDeps{}, fmt.Errorf("initialize policy store: %w", policyStoreErr)
 	}
-	agentDirectory := rolloutadapters.IdentityAgentDirectory{Registry: registry}
+	agentDirectory := rolloutadapters.IdentityAgentDirectory{Registry: registry, Reader: observationStore}
 	policyUC := rolloutusecase.PolicyUseCase{
 		Policies:   policyStore,
 		Revisions:  revisionReader,

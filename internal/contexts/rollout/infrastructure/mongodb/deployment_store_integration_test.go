@@ -65,7 +65,7 @@ func TestMongoDeploymentStoreSchemaConcurrentUpdateAndPendingOffline(t *testing.
 			}
 			_, updated, uErr := store.UpdateTarget(ctx, depID, id, port.DeploymentTargetUpdate{
 				State:     st,
-				ManagedBy: domain.ManagedByDeployment,
+				ManagedBy: domain.ManagedByManual,
 				UpdatedAt: now.Add(time.Duration(idx+1) * time.Millisecond),
 			})
 			if uErr != nil || !updated {

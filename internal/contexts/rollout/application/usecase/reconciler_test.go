@@ -84,6 +84,26 @@ func (s *fakeStore) ListPolicyManaged(context.Context) ([]domain.Assignment, err
 	return out, nil
 }
 
+func (s *fakeStore) ListPending(context.Context) ([]domain.Assignment, error) {
+	var out []domain.Assignment
+	for _, a := range s.byAgent {
+		if a.DeriveState() == domain.AssignmentStatePending {
+			out = append(out, a)
+		}
+	}
+	return out, nil
+}
+
+func (s *fakeStore) FindByAgentIDs(_ context.Context, agentIDs []string) (map[string]domain.Assignment, error) {
+	out := make(map[string]domain.Assignment, len(agentIDs))
+	for _, id := range agentIDs {
+		if a, ok := s.byAgent[id]; ok {
+			out[id] = a
+		}
+	}
+	return out, nil
+}
+
 func TestAssignPersistsDesiredBeforePushAndConvergesThenRollsBack(t *testing.T) {
 	h1 := strings.Repeat("1", 64)
 	h2 := strings.Repeat("2", 64)
@@ -99,19 +119,19 @@ func TestAssignPersistsDesiredBeforePushAndConvergesThenRollsBack(t *testing.T) 
 	now := time.Date(2026, 12, 8, 15, 0, 0, 0, time.UTC)
 	uc := AgentReconcilerUseCase{Revisions: revs, Delivery: delivery, Store: store, Now: func() time.Time { return now }}
 
-	// 1. Assign v1 -> DESIRED must exist in store before OpAMP push runs, then transitions to RECEIVED.
+	// 1. Assign v1 -> PENDING must exist in store before OpAMP push runs.
 	a, err := uc.Assign(context.Background(), port.AssignCommand{AgentID: ucAgentID, RevisionID: ucRev1ID, ActorID: "admin-1"})
 	if err != nil {
 		t.Fatalf("Assign v1 failed: %v", err)
 	}
-	if delivery.seenState != domain.AssignmentStateDesired {
-		t.Fatalf("expected DESIRED persisted before OpAMP push, saw %s", delivery.seenState)
+	if delivery.seenState != domain.AssignmentStatePending {
+		t.Fatalf("expected PENDING persisted before OpAMP push, saw %s", delivery.seenState)
 	}
-	if a.State != domain.AssignmentStateReceived {
-		t.Fatalf("expected RECEIVED after push, got %s", a.State)
+	if a.State != domain.AssignmentStatePending {
+		t.Fatalf("expected PENDING after push, got %s", a.State)
 	}
 
-	// 2. Message N: APPLIED, Message N+1: EffectiveConfig + Healthy -> EFFECTIVE.
+	// 2. Message N: APPLIED, Message N+1: EffectiveConfig + Healthy -> CONVERGED.
 	_, changed, err := uc.OnAgentStatus(context.Background(), port.StatusNotification{
 		AgentID: ucAgentID,
 		Report:  domain.StatusReport{EnrollmentID: "enroll-1", HasRemoteConfigStatus: true, ReportedHashHex: h1, Status: "APPLIED", ReportedAt: now},
@@ -129,12 +149,12 @@ func TestAssignPersistsDesiredBeforePushAndConvergesThenRollsBack(t *testing.T) 
 			ReportedAt:             now.Add(time.Second),
 		},
 	})
-	if err != nil || !changed || updated.State != domain.AssignmentStateEffective {
-		t.Fatalf("expected EFFECTIVE convergence, got state=%s changed=%v err=%v", updated.State, changed, err)
+	if err != nil || !changed || updated.State != domain.AssignmentStateConverged {
+		t.Fatalf("expected CONVERGED status, got state=%s changed=%v err=%v", updated.State, changed, err)
 	}
 
 	// 3. Assign v2 -> fails on agent -> Rollback restores v1.
-	a2, err := uc.Assign(context.Background(), port.AssignCommand{AgentID: ucAgentID, RevisionID: ucRev2ID, ActorID: "admin-1"})
+	a2, err := uc.Assign(context.Background(), port.AssignCommand{AgentID: ucAgentID, RevisionID: ucRev2ID, ActorID: "admin-1", ForceOverride: true})
 	if err != nil || a2.PreviousRevisionID != ucRev1ID {
 		t.Fatalf("Assign v2 failed: %+v err=%v", a2, err)
 	}
@@ -156,7 +176,7 @@ func TestAssignPersistsDesiredBeforePushAndConvergesThenRollsBack(t *testing.T) 
 	if err != nil {
 		t.Fatalf("Rollback failed: %v", err)
 	}
-	if rb.DesiredRevisionID != ucRev1ID || rb.State != domain.AssignmentStateReceived || delivery.pushedCount != 3 {
+	if rb.DesiredRevisionID != ucRev1ID || rb.State != domain.AssignmentStatePending || delivery.pushedCount != 3 {
 		t.Fatalf("unexpected Rollback result: %+v pushed=%d", rb, delivery.pushedCount)
 	}
 }
@@ -192,7 +212,7 @@ func TestAssignRejectsIncompatibleOrOfflineBeforePersisting(t *testing.T) {
 		Delivery:  &fakeDelivery{compat: port.CompatibilityCheck{Live: true, OS: "darwin"}},
 		Store:     store,
 	}
-	if _, err := ucDarwin.Assign(context.Background(), port.AssignCommand{AgentID: ucAgentID, RevisionID: ucRev1ID, ActorID: "admin-1"}); !errors.Is(err, domain.ErrIncompatibleRuntime) {
+	if _, err := ucDarwin.Assign(context.Background(), port.AssignCommand{AgentID: ucAgentID, RevisionID: ucRev1ID, ActorID: "admin-1", ForceOverride: true}); !errors.Is(err, domain.ErrIncompatibleRuntime) {
 		t.Fatalf("expected unsupported OS rejection, got %v", err)
 	}
 }
@@ -233,10 +253,13 @@ func TestOnAgentConnectedSupersedesOlderPendingAndSyncsConvergence(t *testing.T)
 		ManagedBy:         domain.ManagedByManual,
 		DesiredRevisionID: ucRev1ID,
 		DesiredHash:       h1,
-		State:             domain.AssignmentStateEffective,
+		ReportedHash:      h1,
+		ReportedStatus:    "APPLIED",
+		ReportedHealthy:   true,
+		State:             domain.AssignmentStateConverged,
 	}
 	if _, err := uc.Assign(context.Background(), port.AssignCommand{
-		AgentID: ucAgentID, RevisionID: ucRev2ID, ManagedBy: domain.ManagedByDeployment, OwnerID: depNewID, ActorID: "ops", DeferIfOffline: true,
+		AgentID: ucAgentID, RevisionID: ucRev2ID, ManagedBy: domain.ManagedByManual, OwnerID: depNewID, ActorID: "ops", DeferIfOffline: true,
 	}); !errors.Is(err, domain.ErrOwnedByManual) {
 		t.Fatalf("expected ErrOwnedByManual even while offline, got %v", err)
 	}

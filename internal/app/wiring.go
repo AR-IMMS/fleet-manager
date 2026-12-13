@@ -220,7 +220,7 @@ func wireRuntime(
 		if configGRPCErr != nil {
 			return runtime, fmt.Errorf("initialize configuration gRPC adapter: %w", configGRPCErr)
 		}
-		rolloutDeps, rolloutErr := wireRolloutRuntime(ctx, cfg, db, configStore, registry, callbacks, enrolledBridge, logger, resources)
+		rolloutDeps, rolloutErr := wireRolloutRuntime(ctx, cfg, db, configStore, registry, observationStore, callbacks, enrolledBridge, logger, resources)
 		if rolloutErr != nil {
 			return runtime, rolloutErr
 		}

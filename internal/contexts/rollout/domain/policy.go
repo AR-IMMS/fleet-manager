@@ -13,17 +13,14 @@ import (
 )
 
 const (
-	MaxSelectorKeys                    = 16
-	MaxPolicyNameLen                   = 128
-	DefaultMaxConsecutiveDriftFailures = 3
-	DefaultDriftSweepInterval          = 30 * time.Second
-	DefaultDriftRetryBackoff           = 5 * time.Second
+	MaxSelectorKeys           = 16
+	MaxPolicyNameLen          = 128
+	DefaultDriftSweepInterval = 30 * time.Second
 )
 
 var (
 	ErrPolicyNotFound     = errors.New("rollout policy not found")
 	ErrPolicyNameConflict = errors.New("rollout policy name already exists")
-	ErrPolicyConflict     = errors.New("multiple enabled policies match agent with conflicting revisions")
 )
 
 // BRANCH[G07-P01-PolicyPriorityAndMergeEngine] rejects numeric priority ordering or multi-policy YAML merge.
@@ -31,7 +28,7 @@ func ErrPolicyPriorityAndMerge() error {
 	return brancherr.NewDeferred(
 		"POLICY_PRIORITY_MERGE_DEFERRED",
 		"BRANCH[G07-P01-PolicyPriorityAndMergeEngine]",
-		"policy priority weights and YAML merge engine are deferred; conflicting policies fail safe to CONFLICT",
+		"policy priority weights and YAML merge engine are deferred; deterministic specificity tie-breaking applies",
 	)
 }
 
@@ -150,59 +147,47 @@ func (p Policy) Clone() Policy {
 	return p
 }
 
-// PolicyEvaluationKind classifies how enabled policies resolve for one Agent.
-type PolicyEvaluationKind string
-
-const (
-	PolicyEvalNone     PolicyEvaluationKind = "NONE"
-	PolicyEvalMatched  PolicyEvaluationKind = "MATCHED"
-	PolicyEvalConflict PolicyEvaluationKind = "CONFLICT"
-)
-
-// PolicyEvaluation summarizes all matching enabled Policies for a single Agent.
-type PolicyEvaluation struct {
-	Kind            PolicyEvaluationKind
-	WinningPolicyID string
-	RevisionID      string
-	MatchedPolicies []Policy
-	DistinctRevs    []string
+// PolicyOverrideWarning informs an operator when a more specific/newer Policy wins over the queried Policy.
+type PolicyOverrideWarning struct {
+	AgentID           string
+	WinningPolicyID   string
+	WinningPolicyName string
 }
 
-// EvaluateAgentPolicies evaluates all enabled Policies against one Agent.
-// Two or more matching policies with distinct DesiredRevisionIDs fail safe to CONFLICT.
-func EvaluateAgentPolicies(labels AgentLabels, policies []Policy) PolicyEvaluation {
+// PolicyResolution captures the deterministic winning Policy for one Agent across all enabled Policies.
+type PolicyResolution struct {
+	Matched         bool
+	WinningPolicy   Policy
+	MatchedPolicies []Policy
+}
+
+// ResolveWinningPolicy selects at most one enabled matching Policy using deterministic tie-breaking:
+// 1. Selector specificity (len(Selector) DESC)
+// 2. Last update time (UpdatedAt DESC)
+// 3. Policy ID (PolicyID ASC)
+func ResolveWinningPolicy(labels AgentLabels, policies []Policy) PolicyResolution {
 	var matched []Policy
-	revSet := make(map[string]struct{})
 	for _, p := range policies {
 		if p.Matches(labels) {
 			matched = append(matched, p)
-			revSet[p.DesiredRevisionID] = struct{}{}
 		}
 	}
 	if len(matched) == 0 {
-		return PolicyEvaluation{Kind: PolicyEvalNone}
+		return PolicyResolution{Matched: false}
 	}
 	sort.Slice(matched, func(i, j int) bool {
+		if len(matched[i].Selector) != len(matched[j].Selector) {
+			return len(matched[i].Selector) > len(matched[j].Selector)
+		}
+		if !matched[i].UpdatedAt.Equal(matched[j].UpdatedAt) {
+			return matched[i].UpdatedAt.After(matched[j].UpdatedAt)
+		}
 		return matched[i].PolicyID < matched[j].PolicyID
 	})
-	revs := make([]string, 0, len(revSet))
-	for r := range revSet {
-		revs = append(revs, r)
-	}
-	sort.Strings(revs)
-	if len(revs) > 1 {
-		return PolicyEvaluation{
-			Kind:            PolicyEvalConflict,
-			MatchedPolicies: matched,
-			DistinctRevs:    revs,
-		}
-	}
-	return PolicyEvaluation{
-		Kind:            PolicyEvalMatched,
-		WinningPolicyID: matched[0].PolicyID,
-		RevisionID:      revs[0],
+	return PolicyResolution{
+		Matched:         true,
+		WinningPolicy:   matched[0],
 		MatchedPolicies: matched,
-		DistinctRevs:    revs,
 	}
 }
 

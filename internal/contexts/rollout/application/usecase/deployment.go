@@ -217,7 +217,7 @@ func (uc DeploymentUseCase) RollbackTarget(ctx context.Context, req RollbackDepl
 		}
 		return RollbackDeploymentTargetResult{}, err
 	}
-	if active.ManagedBy != domain.ManagedByDeployment || active.OwnerID != req.DeploymentID {
+	if active.ManagedBy != domain.ManagedByManual || active.OwnerID != req.DeploymentID {
 		return RollbackDeploymentTargetResult{}, fmt.Errorf(
 			"%w: active assignment is managed_by=%s owner_id=%s",
 			domain.ErrDeploymentOwnershipChanged,
@@ -277,15 +277,15 @@ func (uc DeploymentUseCase) RecordTargetAssignOutcome(
 func classifyTargetAssignOutcome(assignment domain.Assignment, assignErr error, now time.Time) port.DeploymentTargetUpdate {
 	if assignErr == nil {
 		state := domain.TargetStateInProgress
-		switch assignment.State {
-		case domain.AssignmentStateEffective:
+		switch assignment.DeriveState() {
+		case domain.AssignmentStateConverged:
 			state = domain.TargetStateEffective
-		case domain.AssignmentStateFailed:
+		case domain.AssignmentStateError:
 			state = domain.TargetStateFailed
 		}
 		return port.DeploymentTargetUpdate{
 			State:              state,
-			ManagedBy:          domain.ManagedByDeployment,
+			ManagedBy:          domain.ManagedByManual,
 			PreviousRevisionID: assignment.PreviousRevisionID,
 			LastError:          assignment.LastError,
 			UpdatedAt:          now,

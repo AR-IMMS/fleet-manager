@@ -41,6 +41,14 @@ func (stubStore) ListPolicyManaged(context.Context) ([]domain.Assignment, error)
 	return nil, nil
 }
 
+func (stubStore) ListPending(context.Context) ([]domain.Assignment, error) {
+	return nil, nil
+}
+
+func (stubStore) FindByAgentIDs(context.Context, []string) (map[string]domain.Assignment, error) {
+	return map[string]domain.Assignment{}, nil
+}
+
 func TestAgentReconcilerObjectDefinitionAndErrors(t *testing.T) {
 	if _, err := NewAgentReconcilerObject(usecase.AgentReconcilerUseCase{}); err == nil {
 		t.Fatal("expected error for incomplete dependencies")
@@ -55,7 +63,7 @@ func TestAgentReconcilerObjectDefinitionAndErrors(t *testing.T) {
 		t.Fatalf("NewAgentReconcilerObject failed: %v", err)
 	}
 	def := obj.Definition()
-	if def.Name() != ObjectName || len(def.Handlers()) != 9 {
+	if def.Name() != ObjectName || len(def.Handlers()) != 6 {
 		t.Fatalf("unexpected Restate Object definition: name=%q handlers=%d", def.Name(), len(def.Handlers()))
 	}
 

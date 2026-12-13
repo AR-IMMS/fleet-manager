@@ -27,13 +27,13 @@ type assignmentDoc struct {
 	PreviousRevisionID string     `bson:"previous_revision_id,omitempty"`
 	ReportedHash       string     `bson:"reported_hash,omitempty"`
 	EffectiveHash      string     `bson:"effective_hash,omitempty"`
+	ReportedStatus     string     `bson:"reported_status,omitempty"`
+	ReportedHealthy    bool       `bson:"reported_healthy,omitempty"`
 	State              string     `bson:"state"`
 	LastError          string     `bson:"last_error,omitempty"`
 	UpdatedBy          string     `bson:"updated_by"`
 	UpdatedAt          time.Time  `bson:"updated_at"`
 	EffectiveAt        *time.Time `bson:"effective_at,omitempty"`
-	DriftFailures      int32      `bson:"drift_failures,omitempty"`
-	LastDriftAt        *time.Time `bson:"last_drift_at,omitempty"`
 	Version            int64      `bson:"version,omitempty"`
 }
 
@@ -63,6 +63,7 @@ func (s *MongoAssignmentStore) GetByAgentID(ctx context.Context, agentID string)
 // Upsert persists or replaces the single assignment document keyed by _id (agent_id)
 // using optimistic CAS on the monotonic version field.
 func (s *MongoAssignmentStore) Upsert(ctx context.Context, assignment domain.Assignment) error {
+	assignment.State = assignment.DeriveState()
 	doc := toAssignmentDoc(assignment)
 	if assignment.Version <= 0 {
 		doc.Version = 1
@@ -101,15 +102,40 @@ func (s *MongoAssignmentStore) Upsert(ctx context.Context, assignment domain.Ass
 
 // ListPolicyManaged returns all Assignments currently owned by POLICY authority.
 func (s *MongoAssignmentStore) ListPolicyManaged(ctx context.Context) ([]domain.Assignment, error) {
-	cursor, err := s.collection.Find(ctx, bson.M{"managed_by": string(domain.ManagedByPolicy)})
+	return s.findMany(ctx, bson.M{"managed_by": string(domain.ManagedByPolicy)})
+}
+
+// ListPending returns all Assignments currently in PENDING derived state.
+func (s *MongoAssignmentStore) ListPending(ctx context.Context) ([]domain.Assignment, error) {
+	return s.findMany(ctx, bson.M{"state": string(domain.AssignmentStatePending)})
+}
+
+// FindByAgentIDs returns Assignments keyed by agent_id for dynamic Deployment hydration.
+func (s *MongoAssignmentStore) FindByAgentIDs(ctx context.Context, agentIDs []string) (map[string]domain.Assignment, error) {
+	if len(agentIDs) == 0 {
+		return map[string]domain.Assignment{}, nil
+	}
+	items, err := s.findMany(ctx, bson.M{"_id": bson.M{"$in": agentIDs}})
 	if err != nil {
-		return nil, fmt.Errorf("%w: list policy assignments: %v", domain.ErrStoreUnavailable, err)
+		return nil, err
+	}
+	out := make(map[string]domain.Assignment, len(items))
+	for _, item := range items {
+		out[item.AgentID] = item
+	}
+	return out, nil
+}
+
+func (s *MongoAssignmentStore) findMany(ctx context.Context, filter bson.M) ([]domain.Assignment, error) {
+	cursor, err := s.collection.Find(ctx, filter)
+	if err != nil {
+		return nil, fmt.Errorf("%w: query assignments: %v", domain.ErrStoreUnavailable, err)
 	}
 	defer func() { _ = cursor.Close(ctx) }()
 
 	var docs []assignmentDoc
 	if err := cursor.All(ctx, &docs); err != nil {
-		return nil, fmt.Errorf("%w: decode policy assignments: %v", domain.ErrStoreUnavailable, err)
+		return nil, fmt.Errorf("%w: decode assignments: %v", domain.ErrStoreUnavailable, err)
 	}
 	out := make([]domain.Assignment, 0, len(docs))
 	for _, doc := range docs {
@@ -124,10 +150,9 @@ func toAssignmentDoc(a domain.Assignment) assignmentDoc {
 		t := a.EffectiveAt.UTC().Truncate(time.Millisecond)
 		effAt = &t
 	}
-	var driftAt *time.Time
-	if !a.LastDriftAt.IsZero() {
-		t := a.LastDriftAt.UTC().Truncate(time.Millisecond)
-		driftAt = &t
+	reportedStatus := a.ReportedStatus
+	if reportedStatus == "" {
+		reportedStatus = "UNSET"
 	}
 	return assignmentDoc{
 		AgentID:            a.AgentID,
@@ -139,13 +164,13 @@ func toAssignmentDoc(a domain.Assignment) assignmentDoc {
 		PreviousRevisionID: a.PreviousRevisionID,
 		ReportedHash:       a.ReportedHash,
 		EffectiveHash:      a.EffectiveHash,
-		State:              string(a.State),
+		ReportedStatus:     reportedStatus,
+		ReportedHealthy:    a.ReportedHealthy,
+		State:              string(a.DeriveState()),
 		LastError:          a.LastError,
 		UpdatedBy:          a.UpdatedBy,
 		UpdatedAt:          a.UpdatedAt.UTC().Truncate(time.Millisecond),
 		EffectiveAt:        effAt,
-		DriftFailures:      int32(a.DriftFailures),
-		LastDriftAt:        driftAt,
 		Version:            a.Version,
 	}
 }
@@ -155,11 +180,11 @@ func fromAssignmentDoc(doc assignmentDoc) domain.Assignment {
 	if doc.EffectiveAt != nil {
 		effAt = doc.EffectiveAt.UTC()
 	}
-	var driftAt time.Time
-	if doc.LastDriftAt != nil {
-		driftAt = doc.LastDriftAt.UTC()
+	reportedStatus := doc.ReportedStatus
+	if reportedStatus == "" {
+		reportedStatus = "UNSET"
 	}
-	return domain.Assignment{
+	a := domain.Assignment{
 		AgentID:            doc.AgentID,
 		EnrollmentID:       doc.EnrollmentID,
 		ManagedBy:          domain.ManagedBy(doc.ManagedBy),
@@ -169,13 +194,14 @@ func fromAssignmentDoc(doc assignmentDoc) domain.Assignment {
 		PreviousRevisionID: doc.PreviousRevisionID,
 		ReportedHash:       doc.ReportedHash,
 		EffectiveHash:      doc.EffectiveHash,
-		State:              domain.AssignmentState(doc.State),
+		ReportedStatus:     reportedStatus,
+		ReportedHealthy:    doc.ReportedHealthy,
 		LastError:          doc.LastError,
 		UpdatedBy:          doc.UpdatedBy,
 		UpdatedAt:          doc.UpdatedAt.UTC(),
 		EffectiveAt:        effAt,
-		DriftFailures:      int(doc.DriftFailures),
-		LastDriftAt:        driftAt,
 		Version:            doc.Version,
 	}
+	a.State = a.DeriveState()
+	return a
 }

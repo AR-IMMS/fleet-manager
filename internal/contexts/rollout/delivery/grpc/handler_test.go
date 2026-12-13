@@ -70,6 +70,26 @@ func (s *memStore) ListPolicyManaged(context.Context) ([]domain.Assignment, erro
 	return out, nil
 }
 
+func (s *memStore) ListPending(context.Context) ([]domain.Assignment, error) {
+	var out []domain.Assignment
+	for _, a := range s.byAgent {
+		if a.DeriveState() == domain.AssignmentStatePending {
+			out = append(out, a)
+		}
+	}
+	return out, nil
+}
+
+func (s *memStore) FindByAgentIDs(_ context.Context, agentIDs []string) (map[string]domain.Assignment, error) {
+	out := make(map[string]domain.Assignment, len(agentIDs))
+	for _, id := range agentIDs {
+		if a, ok := s.byAgent[id]; ok {
+			out[id] = a
+		}
+	}
+	return out, nil
+}
+
 type memPolicyRepo struct {
 	mu   sync.Mutex
 	byID map[string]domain.Policy
@@ -308,7 +328,7 @@ func dialRolloutBufConn(t *testing.T, compat port.CompatibilityCheck) (fleetroll
 		Policies: usecase.PolicyUseCase{
 			Policies:   newMemPolicyRepo(),
 			Revisions:  revs,
-			Agents:     memAgentDir{agents: []port.LiveAgent{{AgentID: grpcAgentID, EnrollmentID: "enroll-1", OS: "linux", Env: "prod", ComponentsComplete: true}}},
+			Agents:     memAgentDir{agents: []port.LiveAgent{{AgentID: grpcAgentID, EnrollmentID: "enroll-1", OS: "linux", Env: "prod", Online: true, ComponentsComplete: true}}},
 			Store:      store,
 			Reconciler: dispatcher,
 		},
@@ -356,13 +376,13 @@ func TestRolloutServiceAssignConvergeFailAndRollback(t *testing.T) {
 
 	ctx := metadata.NewOutgoingContext(context.Background(), metadata.Pairs(metadataActorIDKey, "operator-1"))
 
-	// Assign v1 -> RECEIVED.
+	// Assign v1 -> PENDING (mapped to legacy proto DESIRED until Commit 5 regenerates rollout.proto).
 	res1, err := client.AssignAgent(ctx, &fleetrolloutv1.AssignAgentRequest{
 		AgentId:        grpcAgentID,
 		RevisionId:     grpcRev1ID,
 		IdempotencyKey: "idem-assign-v1-0001",
 	})
-	if err != nil || res1.GetAssignment().GetState() != fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_RECEIVED {
+	if err != nil || res1.GetAssignment().GetState() != fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_DESIRED {
 		t.Fatalf("Assign v1 unexpected: res=%+v err=%v", res1, err)
 	}
 
@@ -493,7 +513,7 @@ func TestRolloutServiceDeploymentsAndRollbackTargetE2E(t *testing.T) {
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		got, err := client.GetDeployment(ctx, &fleetrolloutv1.GetDeploymentRequest{DeploymentId: depID})
-		if err == nil && got.GetDeployment().GetSummary().GetInProgress() == 1 && got.GetDeployment().GetTargets()[0].GetManagedBy() == fleetrolloutv1.ManagedBy_MANAGED_BY_DEPLOYMENT {
+		if err == nil && got.GetDeployment().GetSummary().GetInProgress() == 1 && got.GetDeployment().GetTargets()[0].GetManagedBy() == fleetrolloutv1.ManagedBy_MANAGED_BY_MANUAL {
 			break
 		}
 		time.Sleep(25 * time.Millisecond)
@@ -542,15 +562,15 @@ func TestRolloutPolicyCRUDConflictAndBranchesGRPC(t *testing.T) {
 		t.Fatalf("CreatePolicy p1 failed: %+v err=%v", p1, err)
 	}
 
-	// Overlapping policy with distinct revision -> marks Agent CONFLICT.
+	// Overlapping less-specific policy targeting rev2 -> more-specific Policy 1 keeps ownership.
 	p2, err := client.CreatePolicy(ctx, &fleetrolloutv1.CreatePolicyRequest{
 		Name:              "prod-policy-2",
 		Selector:          map[string]string{"env": "prod"},
 		DesiredRevisionId: grpcRev2ID,
 		Enabled:           true,
 	})
-	if err != nil || len(p2.GetConflictAgents()) != 1 || p2.GetConflictAgents()[0] != grpcAgentID {
-		t.Fatalf("CreatePolicy p2 conflict unexpected: %+v err=%v", p2, err)
+	if err != nil || len(p2.GetMatchedAgents()) != 0 {
+		t.Fatalf("CreatePolicy p2 override unexpected: %+v err=%v", p2, err)
 	}
 
 	listResp, err := client.ListPolicies(ctx, &fleetrolloutv1.ListPoliciesRequest{Limit: 10})
@@ -559,7 +579,7 @@ func TestRolloutPolicyCRUDConflictAndBranchesGRPC(t *testing.T) {
 	}
 
 	gotP1, err := client.GetPolicy(ctx, &fleetrolloutv1.GetPolicyRequest{PolicyId: p1.GetPolicy().GetPolicyId()})
-	if err != nil || len(gotP1.GetConflictAgents()) != 1 {
+	if err != nil || len(gotP1.GetMatchedAgents()) != 1 || gotP1.GetMatchedAgents()[0] != grpcAgentID {
 		t.Fatalf("GetPolicy failed: %+v err=%v", gotP1, err)
 	}
 

@@ -36,7 +36,6 @@ func (h *Handler) CreatePolicy(ctx context.Context, req *fleetrolloutv1.CreatePo
 	return &fleetrolloutv1.CreatePolicyResponse{
 		Policy:                 toProtoPolicy(res.Policy),
 		MatchedAgents:          res.MatchedAgents,
-		ConflictAgents:         res.ConflictAgents,
 		OverriddenManualAgents: res.OverriddenManualAgents,
 	}, nil
 }
@@ -63,7 +62,6 @@ func (h *Handler) ListPolicies(ctx context.Context, req *fleetrolloutv1.ListPoli
 		items = append(items, &fleetrolloutv1.PolicySummaryItem{
 			Policy:                toProtoPolicy(it.Policy),
 			MatchedCount:          uint32(it.MatchedCount),
-			ConflictCount:         uint32(it.ConflictCount),
 			OverriddenManualCount: uint32(it.OverriddenManualCount),
 		})
 	}
@@ -85,7 +83,6 @@ func (h *Handler) GetPolicy(ctx context.Context, req *fleetrolloutv1.GetPolicyRe
 	return &fleetrolloutv1.GetPolicyResponse{
 		Policy:                 toProtoPolicy(res.Policy),
 		MatchedAgents:          res.MatchedAgents,
-		ConflictAgents:         res.ConflictAgents,
 		OverriddenManualAgents: res.OverriddenManualAgents,
 	}, nil
 }
@@ -121,7 +118,6 @@ func (h *Handler) UpdatePolicy(ctx context.Context, req *fleetrolloutv1.UpdatePo
 	return &fleetrolloutv1.UpdatePolicyResponse{
 		Policy:                 toProtoPolicy(res.Policy),
 		MatchedAgents:          res.MatchedAgents,
-		ConflictAgents:         res.ConflictAgents,
 		OverriddenManualAgents: res.OverriddenManualAgents,
 	}, nil
 }
