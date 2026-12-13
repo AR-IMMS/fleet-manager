@@ -13,7 +13,7 @@ import (
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/application/port"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/application/usecase"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/domain"
-	"github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/infrastructure/restateclient"
+	rolloutdispatcher "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/infrastructure/dispatcher"
 	fleetrolloutv1 "github.com/AR-IMMS/fleet-manager/internal/gen/fleet/rollout/v1"
 	"github.com/AR-IMMS/fleet-manager/internal/shared/brancherr"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
@@ -288,11 +288,11 @@ func dialRolloutBufConn(t *testing.T, compat port.CompatibilityCheck) (fleetroll
 		Delivery:  stubDelivery{compat: compat},
 		Store:     store,
 	}
-	dispatcher, err := restateclient.NewDirectDispatcher(uc)
+	dispatcher, err := rolloutdispatcher.NewDirectDispatcher(uc)
 	if err != nil {
 		t.Fatalf("NewDirectDispatcher failed: %v", err)
 	}
-	directRunner, err := restateclient.NewDirectDeploymentDispatcher(dispatcher, depStore)
+	directRunner, err := rolloutdispatcher.NewDirectDeploymentDispatcher(dispatcher, depStore)
 	if err != nil {
 		t.Fatalf("NewDirectDeploymentDispatcher failed: %v", err)
 	}

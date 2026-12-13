@@ -16,7 +16,7 @@ import (
 	rolloutusecase "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/application/usecase"
 	rolloutdomain "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/domain"
 	rolloutadapters "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/infrastructure/adapters"
-	rolloutrestate "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/infrastructure/restateclient"
+	rolloutrestate "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/infrastructure/dispatcher"
 )
 
 type memSupervisorPolicyStore struct {
