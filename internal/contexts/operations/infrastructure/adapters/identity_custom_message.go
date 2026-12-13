@@ -12,9 +12,10 @@ import (
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/operations/domain"
 )
 
-// IdentityCustomMessageClient implements operations port.CustomMessageClient over session.Registry.
+// IdentityCustomMessageClient implements operations port.CustomMessageClient over LiveCommandRouter / session.Registry.
 type IdentityCustomMessageClient struct {
 	Registry *session.Registry
+	Router   identityport.LiveCommandRouter
 }
 
 // SendCustomMessage validates agent UUID, dispatches synchronous OpAMP CustomMessage,
@@ -24,7 +25,7 @@ func (c IdentityCustomMessageClient) SendCustomMessage(
 	agentID, capability, msgType, correlationID string,
 	payload []byte,
 ) ([]byte, error) {
-	if c.Registry == nil {
+	if c.Router == nil && c.Registry == nil {
 		return nil, fmt.Errorf("%w: identity session registry is unavailable", domain.ErrPreviewUnavailable)
 	}
 	parsedID, err := identitydomain.ParseAgentID(agentID)
@@ -32,13 +33,19 @@ func (c IdentityCustomMessageClient) SendCustomMessage(
 		return nil, fmt.Errorf("%w: invalid agent_id", domain.ErrInvalidRequest)
 	}
 
-	resp, err := c.Registry.SendCustomMessage(ctx, identityport.CustomMessageRequest{
+	req := identityport.CustomMessageRequest{
 		AgentID:       parsedID,
 		Capability:    capability,
 		Type:          msgType,
 		CorrelationID: correlationID,
 		Data:          payload,
-	})
+	}
+	var resp identityport.CustomMessageResponse
+	if c.Router != nil {
+		resp, err = c.Router.SendCustomMessage(ctx, req)
+	} else {
+		resp, err = c.Registry.SendCustomMessage(ctx, req)
+	}
 	if err != nil {
 		switch {
 		case errors.Is(err, session.ErrAgentOffline):

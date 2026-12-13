@@ -250,4 +250,17 @@ func TestRestartCollectorIdempotencyCooldownAndVerification(t *testing.T) {
 	if err != nil || polled.Status != domain.RestartStatusVerifiedHealthy || polled.NewStartTimeUnixNano != 2000 {
 		t.Fatalf("expected VERIFIED_HEALTHY, got %+v err=%v", polled, err)
 	}
+
+	// Deadline-derived FAILED when no post-restart healthy start time arrives before VerifyDeadline.
+	now = now.Add(2 * time.Minute)
+	opTimeout, err := restartUC.Execute(context.Background(), RestartCollectorRequest{AgentID: agentID, IdempotencyKey: "idem-timeout", ActorID: "ops-1"})
+	if err != nil || opTimeout.Status != domain.RestartStatusPending {
+		t.Fatalf("expected PENDING timeout op, got %+v err=%v", opTimeout, err)
+	}
+	ctrl.live.StartTimeUnixNano = 2000 // unchanged relative to opTimeout.PreviousStartTimeUnixNano
+	now = opTimeout.VerifyDeadline.Add(time.Second)
+	failedOp, err := queryUC.Execute(context.Background(), opTimeout.OperationID)
+	if err != nil || failedOp.Status != domain.RestartStatusFailed {
+		t.Fatalf("expected deadline-derived FAILED restart op, got %+v err=%v", failedOp, err)
+	}
 }

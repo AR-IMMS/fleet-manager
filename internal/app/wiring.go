@@ -229,8 +229,16 @@ func wireRuntime(
 		if opsStoreErr != nil {
 			return runtime, fmt.Errorf("initialize operations store: %w", opsStoreErr)
 		}
-		opsControl := opsadapters.IdentityControlClient{Registry: registry}
-		opsCustomClient := opsadapters.IdentityCustomMessageClient{Registry: registry}
+		router := session.LocalCommandRouter{Hub: registry}
+		opsControl := opsadapters.IdentityControlClient{
+			Registry: registry,
+			Router:   router,
+			Reader:   observationStore,
+		}
+		opsCustomClient := opsadapters.IdentityCustomMessageClient{
+			Registry: registry,
+			Router:   router,
+		}
 		if callbacks != nil {
 			healthObserver := newQueuedHealthObserver(opsusecase.RestartHealthReconciler{Store: opsStore}, logger)
 			registry.SetHealthObserver(healthObserver)
@@ -242,7 +250,9 @@ func wireRuntime(
 			},
 			Preview: opsusecase.PreviewProcessorUseCase{
 				Executor: opspreview.NewOtelcolPreviewExecutor(opspreview.Options{
-					BinaryPath: cfg.Validator.BinaryPath,
+					BinaryPath:     cfg.Validator.BinaryPath,
+					Timeout:        cfg.Validator.Timeout,
+					MaxConcurrency: cfg.Validator.MaxConcurrency,
 				}),
 			},
 			Diagnostics: opsusecase.GetAgentDiagnosticsUseCase{
