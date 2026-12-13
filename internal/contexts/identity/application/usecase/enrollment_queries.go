@@ -14,17 +14,6 @@ type QueryEnrollmentUseCase struct {
 	Lifetimes EnrollmentLifetimes
 }
 
-// GetStatus returns the secret-free state Core needs to reconcile its own lifecycle journal.
-func (s QueryEnrollmentUseCase) GetStatus(ctx context.Context, operationID string) (domain.EnrollmentStatusSummary, error) {
-	if err := s.Lifetimes.validate(s.Reader != nil); err != nil {
-		return domain.EnrollmentStatusSummary{}, err
-	}
-	if ctx == nil || validateEnrollmentInput(operationID, "operation ID") != nil {
-		return domain.EnrollmentStatusSummary{}, fmt.Errorf("enrollment operation ID is invalid")
-	}
-	return s.Reader.GetStatus(ctx, operationID)
-}
-
 // GetInstallationByAgentID returns a secret-free Agent and enrollment credential state.
 func (s QueryEnrollmentUseCase) GetInstallationByAgentID(ctx context.Context, agentIDRaw string) (domain.EnrollmentInstallation, error) {
 	if err := s.Lifetimes.validate(s.Reader != nil); err != nil {

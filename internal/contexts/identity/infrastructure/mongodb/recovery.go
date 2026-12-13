@@ -134,5 +134,6 @@ func (s *MongoEnrollmentStore) recoverActiveResult(ctx context.Context, prior at
 		result.OTLPCredential.ExpiresAt == nil || !result.OTLPCredential.ExpiresAt.After(now) || !prior.ExpiresAt.After(now) {
 		return domain.EnrollmentResult{}, rejected
 	}
+	result.InvitationID = invite.InvitationID
 	return result, nil
 }

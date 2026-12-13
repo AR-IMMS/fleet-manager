@@ -99,3 +99,86 @@ func TestRuntimeHandlerLiveAndCompatibility(t *testing.T) {
 		t.Fatalf("expected InvalidArgument, got %v", err)
 	}
 }
+
+type stubRuntimeReader struct {
+	snaps map[domain.AgentID]domain.AgentRuntimeSnapshot
+}
+
+func (s *stubRuntimeReader) LoadAgentRuntime(_ context.Context, id domain.AgentID) (domain.AgentRuntimeSnapshot, bool, error) {
+	snap, ok := s.snaps[id]
+	return snap, ok, nil
+}
+
+func (s *stubRuntimeReader) ListActiveAgentRuntimes(_ context.Context) ([]domain.AgentRuntimeSnapshot, error) {
+	out := make([]domain.AgentRuntimeSnapshot, 0, len(s.snaps))
+	for _, snap := range s.snaps {
+		if snap.Active {
+			out = append(out, snap)
+		}
+	}
+	return out, nil
+}
+
+func TestRuntimeHandlerWithPersistedReaderOfflineAndOnline(t *testing.T) {
+	t.Parallel()
+
+	agentID, err := domain.ParseAgentID("22222222-2222-4222-8222-222222222222")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 9, 8, 0, 0, 0, time.UTC)
+	reader := &stubRuntimeReader{
+		snaps: map[domain.AgentID]domain.AgentRuntimeSnapshot{
+			agentID: {
+				AgentID:      agentID,
+				EnrollmentID: "enroll-persisted",
+				Active:       true,
+				LastSeenAt:   now.Add(-2 * time.Minute), // >= 90s => OFFLINE
+				Observation: domain.Observation{
+					AdvertisedCapabilities: session.AcceptsRemoteConfig | session.ReportsAvailableComponents,
+					Description: domain.Description{
+						OS:             "linux",
+						Env:            "staging",
+						ServiceName:    "ar-imms-otelcol",
+						ServiceVersion: "0.2.0",
+						HostTags:       map[string]string{"rack": "r1"},
+					},
+					Components: domain.ComponentInventory{
+						Hash:     "h1",
+						Complete: true,
+						Items:    []domain.ComponentRef{{Kind: "receiver", Type: "otlp"}},
+					},
+				},
+			},
+		},
+	}
+
+	h := NewRuntimeHandlerWithReader(nil, reader)
+	h.now = func() time.Time { return now }
+
+	// Offline agent still returns persisted metadata/components, with live=false.
+	rt, err := h.GetAgentRuntime(context.Background(), &fleetidentityv1.GetAgentRuntimeRequest{AgentId: agentID.String()})
+	if err != nil {
+		t.Fatalf("GetAgentRuntime offline failed: %v", err)
+	}
+	if rt.GetLive() || rt.GetOs() != "linux" || rt.GetEnv() != "staging" || rt.GetHostTags()["rack"] != "r1" || len(rt.GetAvailableComponents().GetItems()) != 1 {
+		t.Fatalf("expected persisted metadata when offline, got %+v", rt)
+	}
+
+	// Bring within < 90s => live=true and compatibility succeeds.
+	snap := reader.snaps[agentID]
+	snap.LastSeenAt = now.Add(-30 * time.Second)
+	reader.snaps[agentID] = snap
+
+	rtOn, err := h.GetAgentRuntime(context.Background(), &fleetidentityv1.GetAgentRuntimeRequest{AgentId: agentID.String()})
+	if err != nil || !rtOn.GetLive() {
+		t.Fatalf("expected live=true within 90s, got rt=%+v err=%v", rtOn, err)
+	}
+	compat, err := h.CheckCompatibility(context.Background(), &fleetidentityv1.CheckCompatibilityRequest{
+		AgentId:            agentID.String(),
+		RequiredComponents: []*fleetidentityv1.RuntimeComponentRef{{Kind: "receiver", Type: "otlp"}},
+	})
+	if err != nil || !compat.GetCompatible() || compat.GetReason() != "COMPATIBLE" {
+		t.Fatalf("expected COMPATIBLE from persisted reader, got %+v err=%v", compat, err)
+	}
+}

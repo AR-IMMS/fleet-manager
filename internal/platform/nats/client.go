@@ -1,0 +1,160 @@
+package nats
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/jetstream"
+)
+
+const (
+	StreamEvents                  = "FLEET_EVENTS"
+	SubjectEnrollmentCompleted    = "fleet.enrollment.completed"
+	SubjectAgentRevoked           = "fleet.agent.revoked"
+	StreamCommands                = "FLEET_COMMANDS"
+	SubjectRolloutReconcilePrefix = "fleet.rollout.reconcile."
+	SubjectRolloutReconcileWild   = "fleet.rollout.reconcile.>"
+)
+
+// ConnCommandSubject returns the NATS Core subject used to route ephemeral
+// live OpAMP commands to the replica holding an Agent's active WebSocket.
+func ConnCommandSubject(agentID string) string {
+	return "fleet.conn." + agentID + ".cmd"
+}
+
+// Options configures the Fleet NATS connection and startup stream reconciliation.
+type Options struct {
+	URL            string
+	Name           string
+	ConnectTimeout time.Duration
+}
+
+// Client manages the NATS connection and JetStream context for Fleet Manager.
+type Client struct {
+	conn *nats.Conn
+	js   jetstream.JetStream
+}
+
+// Connect establishes a NATS connection and ensures Fleet JetStream streams exist.
+func Connect(ctx context.Context, opts Options) (*Client, error) {
+	if ctx == nil {
+		return nil, errors.New("NATS connect context is required")
+	}
+	if strings.TrimSpace(opts.URL) == "" {
+		return nil, errors.New("NATS URL is required")
+	}
+	connectTimeout := opts.ConnectTimeout
+	if connectTimeout <= 0 {
+		connectTimeout = 5 * time.Second
+	}
+	clientName := opts.Name
+	if clientName == "" {
+		clientName = "fleet-manager"
+	}
+
+	conn, err := nats.Connect(
+		opts.URL,
+		nats.Name(clientName),
+		nats.Timeout(connectTimeout),
+		nats.MaxReconnects(-1),
+		nats.ReconnectWait(time.Second),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("connect NATS: %w", err)
+	}
+	js, err := jetstream.New(conn)
+	if err != nil {
+		conn.Close()
+		return nil, fmt.Errorf("initialize JetStream: %w", err)
+	}
+	c := &Client{conn: conn, js: js}
+	if err := c.EnsureStreams(ctx); err != nil {
+		conn.Close()
+		return nil, err
+	}
+	return c, nil
+}
+
+// EnsureStreams creates or reconciles FLEET_EVENTS and FLEET_COMMANDS streams.
+func (c *Client) EnsureStreams(ctx context.Context) error {
+	if c == nil || c.js == nil {
+		return errors.New("JetStream client is not initialized")
+	}
+	if _, err := c.js.CreateOrUpdateStream(ctx, jetstream.StreamConfig{
+		Name:       StreamEvents,
+		Subjects:   []string{SubjectEnrollmentCompleted, SubjectAgentRevoked},
+		Retention:  jetstream.LimitsPolicy,
+		Duplicates: 2 * time.Minute,
+		MaxAge:     7 * 24 * time.Hour,
+		MaxBytes:   256 * 1024 * 1024,
+		Storage:    jetstream.FileStorage,
+		Replicas:   1,
+	}); err != nil {
+		return fmt.Errorf("ensure stream %s: %w", StreamEvents, err)
+	}
+	if _, err := c.js.CreateOrUpdateStream(ctx, jetstream.StreamConfig{
+		Name:       StreamCommands,
+		Subjects:   []string{SubjectRolloutReconcileWild},
+		Retention:  jetstream.WorkQueuePolicy,
+		Duplicates: 2 * time.Minute,
+		MaxAge:     24 * time.Hour,
+		MaxBytes:   256 * 1024 * 1024,
+		Storage:    jetstream.FileStorage,
+		Replicas:   1,
+	}); err != nil {
+		return fmt.Errorf("ensure stream %s: %w", StreamCommands, err)
+	}
+	return nil
+}
+
+// Conn returns the underlying NATS Core connection.
+func (c *Client) Conn() *nats.Conn {
+	if c == nil {
+		return nil
+	}
+	return c.conn
+}
+
+// JetStream returns the JetStream management and publish/consume handle.
+func (c *Client) JetStream() jetstream.JetStream {
+	if c == nil {
+		return nil
+	}
+	return c.js
+}
+
+// Ping verifies NATS Core connectivity and JetStream responsiveness.
+func (c *Client) Ping(ctx context.Context) error {
+	if c == nil || c.conn == nil || c.js == nil {
+		return errors.New("NATS client is unavailable")
+	}
+	if !c.conn.IsConnected() {
+		return errors.New("NATS connection is not active")
+	}
+	if _, err := c.js.AccountInfo(ctx); err != nil {
+		return fmt.Errorf("JetStream health check: %w", err)
+	}
+	return nil
+}
+
+// Close drains in-flight subscriptions up to ctx deadline before closing.
+func (c *Client) Close(ctx context.Context) error {
+	if c == nil || c.conn == nil {
+		return nil
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- c.conn.Drain()
+	}()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		c.conn.Close()
+		return ctx.Err()
+	}
+}

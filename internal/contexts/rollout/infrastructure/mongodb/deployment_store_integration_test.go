@@ -59,14 +59,15 @@ func TestMongoDeploymentStoreSchemaConcurrentUpdateAndPendingOffline(t *testing.
 		wg.Add(1)
 		go func(idx int, id string) {
 			defer wg.Done()
-			st := domain.TargetStateEffective
+			st := domain.TargetStateDispatched
 			if idx == 7 {
-				st = domain.TargetStatePendingOffline
+				st = domain.TargetStateSkipped
 			}
 			_, updated, uErr := store.UpdateTarget(ctx, depID, id, port.DeploymentTargetUpdate{
-				State:     st,
-				ManagedBy: domain.ManagedByDeployment,
-				UpdatedAt: now.Add(time.Duration(idx+1) * time.Millisecond),
+				State:      st,
+				ManagedBy:  domain.ManagedByManual,
+				SkipReason: domain.SkipReasonOwnedByManual,
+				UpdatedAt:  now.Add(time.Duration(idx+1) * time.Millisecond),
 			})
 			if uErr != nil || !updated {
 				errs <- fmt.Errorf("agent %s update failed updated=%v err=%v", id, updated, uErr)
@@ -83,12 +84,7 @@ func TestMongoDeploymentStoreSchemaConcurrentUpdateAndPendingOffline(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Summary.Effective != 7 || got.Summary.PendingOffline != 1 || got.Status != domain.DeploymentStatusInProgress {
-		t.Fatalf("expected concurrent CAS summary 7 effective + 1 pending_offline, got %+v status=%s", got.Summary, got.Status)
-	}
-
-	pending, err := store.FindPendingOfflineByAgentID(ctx, agentIDs[7])
-	if err != nil || len(pending) != 1 || pending[0].DeploymentID != depID {
-		t.Fatalf("expected 1 pending offline deployment, got %+v err=%v", pending, err)
+	if got.Summary.Dispatched != 7 || got.Summary.Skipped != 1 || got.Summary.Queued != 0 {
+		t.Fatalf("expected concurrent CAS summary 7 dispatched + 1 skipped, got %+v status=%s", got.Summary, got.Status)
 	}
 }

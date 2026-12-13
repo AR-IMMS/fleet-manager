@@ -32,7 +32,6 @@ type inventorySummaryFacetRow struct {
 	Connectivity []struct {
 		Online  int64 `bson:"online"`
 		Offline int64 `bson:"offline"`
-		Unknown int64 `bson:"unknown"`
 	} `bson:"connectivity"`
 	ByConfigState []struct {
 		Effective       int64 `bson:"effective"`
@@ -44,19 +43,16 @@ type inventorySummaryFacetRow struct {
 }
 
 // GetInventorySummary computes all inventory summary buckets via a single
-// MongoDB $facet aggregation rooted in identity_agents, joined against
-// representative enrollments, durable observations, rollout assignments, and live session evidence.
+// MongoDB $facet aggregation rooted in identity_agents, deriving connectivity
+// directly from persisted identity_agents.last_seen_at (< 90s => ONLINE).
 func (s *MongoEnrollmentStore) GetInventorySummary(
 	ctx context.Context,
 	now time.Time,
 	cutoff24h time.Time,
-	sessions port.InventorySummarySessionSnapshot,
+	_ port.InventorySummarySessionSnapshot,
 ) (domain.InventorySummary, error) {
-	onlineIDs := toBSONArray(sessions.OnlineEnrollmentIDs)
-	offlineIDs := toBSONArray(sessions.OfflineEnrollmentIDs)
-	freshIDs := toBSONArray(sessions.FreshLastSeenEnrollmentIDs)
-
-	pipeline := buildInventorySummaryPipeline(cutoff24h, onlineIDs, offlineIDs, freshIDs)
+	onlineCutoff := now.UTC().Add(-domain.OnlineConnectivityWindow)
+	pipeline := buildInventorySummaryPipeline(cutoff24h, onlineCutoff)
 	cursor, err := s.database.Collection(agentsCollectionName).Aggregate(ctx, pipeline)
 	if err != nil {
 		return domain.InventorySummary{}, errEnrollmentStoreUnavailable
@@ -97,7 +93,7 @@ func (s *MongoEnrollmentStore) GetInventorySummary(
 		c := row.Connectivity[0]
 		summary.OnlineActiveAgents = nonNegativeUint64(c.Online)
 		summary.OfflineActiveAgents = nonNegativeUint64(c.Offline)
-		summary.UnknownConnectivityActiveAgents = nonNegativeUint64(c.Unknown)
+		summary.UnknownConnectivityActiveAgents = 0
 	}
 	if len(row.ByConfigState) > 0 {
 		cfg := row.ByConfigState[0]
@@ -114,9 +110,7 @@ func (s *MongoEnrollmentStore) GetInventorySummary(
 
 func buildInventorySummaryPipeline(
 	cutoff24h time.Time,
-	onlineIDs bson.A,
-	offlineIDs bson.A,
-	freshIDs bson.A,
+	onlineCutoff time.Time,
 ) mongo.Pipeline {
 	activeStatus := string(domain.EnrollmentActive)
 	revokedStatus := string(domain.EnrollmentRevoked)
@@ -130,21 +124,6 @@ func buildInventorySummaryPipeline(
 			{{Key: "$project", Value: bson.M{"_id": 1, "node_id": 1, "status": 1, "enrolled_at": 1}}},
 		}},
 		{Key: "as", Value: "enrollments"},
-	}
-
-	observationLookup := bson.D{
-		{Key: "from", Value: observationsCollectionName},
-		{Key: "let", Value: bson.M{"eid": "$enrollment_id", "st": "$status"}},
-		{Key: "pipeline", Value: mongo.Pipeline{
-			{{Key: "$match", Value: bson.M{
-				"$expr": bson.M{"$and": bson.A{
-					bson.M{"$eq": bson.A{"$$st", activeStatus}},
-					bson.M{"$eq": bson.A{"$_id", "$$eid"}},
-				}},
-			}}},
-			{{Key: "$project", Value: bson.M{"_id": 0, "received_at": "$evidence.receivedat"}}},
-		}},
-		{Key: "as", Value: "obs"},
 	}
 
 	assignmentLookup := bson.D{
@@ -163,10 +142,17 @@ func buildInventorySummaryPipeline(
 		{Key: "as", Value: "assign"},
 	}
 
-	hasValidObsTime := bson.M{
+	hasValidLastSeen := bson.M{
 		"$and": bson.A{
-			bson.M{"$eq": bson.A{bson.M{"$type": "$obs_received_at"}, "date"}},
-			bson.M{"$gt": bson.A{"$obs_received_at", unixEpochUTC}},
+			bson.M{"$eq": bson.A{"$obs_enrollment_id", "$enrollment_id"}},
+			bson.M{"$eq": bson.A{bson.M{"$type": "$last_seen_at"}, "date"}},
+			bson.M{"$gt": bson.A{"$last_seen_at", unixEpochUTC}},
+		},
+	}
+	isOnline := bson.M{
+		"$and": bson.A{
+			hasValidLastSeen,
+			bson.M{"$gt": bson.A{"$last_seen_at", onlineCutoff}},
 		},
 	}
 	hasValidEnrolledAt := bson.M{
@@ -175,15 +161,14 @@ func buildInventorySummaryPipeline(
 	isStale := bson.M{
 		"$and": bson.A{
 			bson.M{"$eq": bson.A{"$status", activeStatus}},
-			bson.M{"$not": bson.A{bson.M{"$in": bson.A{"$enrollment_id", freshIDs}}}},
 			bson.M{
 				"$or": bson.A{
 					bson.M{"$and": bson.A{
-						hasValidObsTime,
-						bson.M{"$lt": bson.A{"$obs_received_at", cutoff24h}},
+						hasValidLastSeen,
+						bson.M{"$lt": bson.A{"$last_seen_at", cutoff24h}},
 					}},
 					bson.M{"$and": bson.A{
-						bson.M{"$not": bson.A{hasValidObsTime}},
+						bson.M{"$not": bson.A{hasValidLastSeen}},
 						hasValidEnrolledAt,
 						bson.M{"$lt": bson.A{"$enrolled_at", cutoff24h}},
 					}},
@@ -203,17 +188,17 @@ func buildInventorySummaryPipeline(
 			}}},
 		}}},
 		{{Key: "$project", Value: bson.M{
-			"_id":           1,
-			"status":        bson.M{"$ifNull": bson.A{"$selected.status", "UNKNOWN"}},
-			"enrollment_id": bson.M{"$ifNull": bson.A{"$selected._id", ""}},
-			"node_id":       bson.M{"$ifNull": bson.A{"$selected.node_id", ""}},
-			"enrolled_at":   "$selected.enrolled_at",
-			"active_count":  1,
+			"_id":               1,
+			"last_seen_at":      1,
+			"obs_enrollment_id": bson.M{"$ifNull": bson.A{"$enrollment_id", ""}},
+			"status":            bson.M{"$ifNull": bson.A{"$selected.status", "UNKNOWN"}},
+			"enrollment_id":     bson.M{"$ifNull": bson.A{"$selected._id", ""}},
+			"node_id":           bson.M{"$ifNull": bson.A{"$selected.node_id", ""}},
+			"enrolled_at":       "$selected.enrolled_at",
+			"active_count":      1,
 		}}},
-		{{Key: "$lookup", Value: observationLookup}},
 		{{Key: "$lookup", Value: assignmentLookup}},
 		{{Key: "$addFields", Value: bson.M{
-			"obs_received_at":  bson.M{"$arrayElemAt": bson.A{"$obs.received_at", 0}},
 			"assignment_state": bson.M{"$ifNull": bson.A{bson.M{"$arrayElemAt": bson.A{"$assign.state", 0}}, ""}},
 		}}},
 		{{Key: "$facet", Value: bson.M{
@@ -249,28 +234,24 @@ func buildInventorySummaryPipeline(
 				{{Key: "$match", Value: bson.M{"status": activeStatus}}},
 				{{Key: "$group", Value: bson.M{
 					"_id":     nil,
-					"online":  sumCond(bson.M{"$in": bson.A{"$enrollment_id", onlineIDs}}),
-					"offline": sumCond(bson.M{"$in": bson.A{"$enrollment_id", offlineIDs}}),
-					"unknown": sumCond(bson.M{"$and": bson.A{
-						bson.M{"$not": bson.A{bson.M{"$in": bson.A{"$enrollment_id", onlineIDs}}}},
-						bson.M{"$not": bson.A{bson.M{"$in": bson.A{"$enrollment_id", offlineIDs}}}},
-					}}),
+					"online":  sumCond(isOnline),
+					"offline": sumCond(bson.M{"$not": bson.A{isOnline}}),
 				}}},
 			},
 			"by_config_state": mongo.Pipeline{
 				{{Key: "$match", Value: bson.M{"status": activeStatus}}},
 				{{Key: "$group", Value: bson.M{
 					"_id":         nil,
-					"effective":   sumCond(bson.M{"$eq": bson.A{"$assignment_state", "EFFECTIVE"}}),
-					"in_progress": sumCond(bson.M{"$in": bson.A{"$assignment_state", bson.A{"DESIRED", "RECEIVED", "APPLYING", "APPLIED"}}}),
-					"failed":      sumCond(bson.M{"$eq": bson.A{"$assignment_state", "FAILED"}}),
+					"effective":   sumCond(bson.M{"$in": bson.A{"$assignment_state", bson.A{"CONVERGED", "EFFECTIVE"}}}),
+					"in_progress": sumCond(bson.M{"$in": bson.A{"$assignment_state", bson.A{"PENDING", "DESIRED", "RECEIVED", "APPLYING", "APPLIED"}}}),
+					"failed":      sumCond(bson.M{"$in": bson.A{"$assignment_state", bson.A{"ERROR", "FAILED"}}}),
 					"drift_or_conflict": sumCond(bson.M{
 						"$in": bson.A{"$assignment_state", bson.A{"CONFLICT", "DRIFT_RECONCILE_HALTED"}},
 					}),
 					"unassigned": sumCond(bson.M{
 						"$not": bson.A{bson.M{"$in": bson.A{
 							"$assignment_state",
-							bson.A{"EFFECTIVE", "DESIRED", "RECEIVED", "APPLYING", "APPLIED", "FAILED", "CONFLICT", "DRIFT_RECONCILE_HALTED"},
+							bson.A{"CONVERGED", "PENDING", "ERROR", "EFFECTIVE", "DESIRED", "RECEIVED", "APPLYING", "APPLIED", "FAILED", "CONFLICT", "DRIFT_RECONCILE_HALTED"},
 						}}},
 					}),
 				}}},
@@ -281,14 +262,6 @@ func buildInventorySummaryPipeline(
 
 func sumCond(cond any) bson.M {
 	return bson.M{"$sum": bson.M{"$cond": bson.A{cond, int64(1), int64(0)}}}
-}
-
-func toBSONArray(items []string) bson.A {
-	out := make(bson.A, 0, len(items))
-	for _, item := range items {
-		out = append(out, item)
-	}
-	return out
 }
 
 func nonNegativeUint64(v int64) uint64 {

@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/AR-IMMS/fleet-manager/internal/platform/env"
-	"github.com/AR-IMMS/fleet-manager/internal/platform/orchestration"
 )
 
 // Config contains runtime settings.
@@ -16,7 +15,7 @@ import (
 // Duration values use Go's time.Duration representation. Human-readable strings
 // such as "5s" require explicit parsing, as performed by LoadConfig.
 type Config struct {
-	Restate         orchestration.Config `json:"-" yaml:"-"`
+	NATS            NATSConfig `json:"-" yaml:"-"`
 	OpAMPConfig     `yaml:",inline"`
 	ShutdownTimeout time.Duration    `json:"shutdown_timeout" yaml:"shutdown_timeout"`
 	Mongo           MongoConfig      `json:"-" yaml:"-"`
@@ -77,7 +76,7 @@ func LoadConfig(lookup env.LookupEnv) (Config, error) {
 		return Config{}, err
 	}
 
-	cfg.Restate, err = orchestration.LoadConfig(env)
+	cfg.NATS, err = loadNATSConfig(env)
 	if err != nil {
 		return Config{}, err
 	}
@@ -97,11 +96,8 @@ func LoadConfig(lookup env.LookupEnv) (Config, error) {
 // Plaintext is permitted only on an explicit loopback IP. Hostnames are not
 // resolved here because their resolution can change between validation and bind.
 func (c Config) Validate() error {
-	if err := c.Restate.Validate(); err != nil {
+	if err := c.NATS.Validate(); err != nil {
 		return err
-	}
-	if c.Restate.Enabled && !c.Enrollment.Enabled {
-		return fmt.Errorf("restate requires enrollment enabled")
 	}
 	if err := c.OpAMPConfig.Validate(); err != nil {
 		return err

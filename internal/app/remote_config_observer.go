@@ -16,8 +16,10 @@ type queuedRemoteConfigObserver struct {
 	dispatcher rolloutport.ReconcilerDispatcher
 	drift      rolloutusecase.DriftReconcilerUseCase
 	logger     *slog.Logger
-	queue      chan identityport.RemoteConfigReport
-	stopCh     chan struct{}
+	mu         sync.Mutex
+	pending    []identityport.RemoteConfigReport
+	notify     chan struct{}
+	stopped    bool
 	runCtx     context.Context
 	runCancel  context.CancelFunc
 	stopOnce   sync.Once
@@ -34,8 +36,7 @@ func newQueuedRemoteConfigObserver(
 		dispatcher: dispatcher,
 		drift:      drift,
 		logger:     logger,
-		queue:      make(chan identityport.RemoteConfigReport, 256),
-		stopCh:     make(chan struct{}),
+		notify:     make(chan struct{}, 1),
 		runCtx:     runCtx,
 		runCancel:  runCancel,
 		done:       make(chan struct{}),
@@ -45,29 +46,44 @@ func newQueuedRemoteConfigObserver(
 }
 
 func (o *queuedRemoteConfigObserver) OnRemoteConfigReported(_ context.Context, report identityport.RemoteConfigReport) {
-	select {
-	case <-o.stopCh:
+	o.mu.Lock()
+	if o.stopped {
+		o.mu.Unlock()
 		return
+	}
+	o.pending = append(o.pending, report)
+	o.mu.Unlock()
+	select {
+	case o.notify <- struct{}{}:
 	default:
 	}
-	select {
-	case <-o.stopCh:
-		return
-	case o.queue <- report:
-	default:
-		if o.logger != nil {
-			o.logger.Warn("remote config observer queue full; dropping intermediate report", "agent_id", report.AgentID.String())
-		}
+}
+
+func (o *queuedRemoteConfigObserver) popNext() (identityport.RemoteConfigReport, bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if len(o.pending) == 0 {
+		return identityport.RemoteConfigReport{}, false
 	}
+	next := o.pending[0]
+	o.pending = o.pending[1:]
+	if len(o.pending) == 0 {
+		o.pending = nil
+	}
+	return next, true
 }
 
 func (o *queuedRemoteConfigObserver) run() {
 	defer close(o.done)
 	for {
-		select {
-		case <-o.stopCh:
-			return
-		case report := <-o.queue:
+		for {
+			if o.runCtx.Err() != nil {
+				return
+			}
+			report, ok := o.popNext()
+			if !ok {
+				break
+			}
 			notification := rolloutport.StatusNotification{
 				AgentID:  report.AgentID.String(),
 				Sequence: report.Sequence,
@@ -93,12 +109,20 @@ func (o *queuedRemoteConfigObserver) run() {
 			}
 			cancel()
 		}
+		select {
+		case <-o.runCtx.Done():
+			return
+		case <-o.notify:
+		}
 	}
 }
 
 func (o *queuedRemoteConfigObserver) Stop(ctx context.Context) error {
 	o.stopOnce.Do(func() {
-		close(o.stopCh)
+		o.mu.Lock()
+		o.stopped = true
+		o.pending = nil
+		o.mu.Unlock()
 		o.runCancel()
 	})
 	select {

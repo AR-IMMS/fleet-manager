@@ -58,9 +58,6 @@ func (s *MongoEnrollmentStore) Enroll(ctx context.Context, attempt domain.Enroll
 		if err := s.authorizeAndEnsureAgent(txCtx, invite, agentID); err != nil {
 			return nil, err
 		}
-		if err := s.touchOpenGate(txCtx, invite.NodeID, attempt.AgentID); err != nil {
-			return nil, err
-		}
 		if err := s.redeemInvitation(txCtx, invite, attempt.AgentID, attempt.EnrollmentID, result.CredentialID); err != nil {
 			return nil, err
 		}
@@ -78,6 +75,7 @@ func (s *MongoEnrollmentStore) Enroll(ctx context.Context, attempt domain.Enroll
 			return nil, err
 		}
 		result.NodeID = invite.NodeID
+		result.InvitationID = invite.InvitationID
 		if err := s.credentials.insertEnrollmentCredential(
 			txCtx, attempt.EnrollmentID, agentID, result.CredentialID, result.Credential, domain.ScopeOpAMPConnect, now, nil,
 		); err != nil {
@@ -104,9 +102,6 @@ func (s *MongoEnrollmentStore) Enroll(ctx context.Context, attempt domain.Enroll
 		})
 		if insertErr != nil {
 			return nil, domain.ErrEnrollmentConflict
-		}
-		if err := s.appendEnrollmentCompleted(txCtx, invite, attempt.AgentID, attempt.EnrollmentID); err != nil {
-			return nil, err
 		}
 		return result, nil
 	}, options.Transaction().SetReadConcern(readconcern.Snapshot()))

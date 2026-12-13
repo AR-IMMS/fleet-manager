@@ -12,16 +12,11 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
-func TestPolicyStoreCRUDAndLegacyAssignmentCollMod(t *testing.T) {
+func TestPolicyStoreCRUDAndPolicyAssignments(t *testing.T) {
 	ctx, db := newRolloutTestDatabase(t)
 
-	// Simulate an existing Batch 2/4 fleet_assignments collection using legacy validator.
-	if err := ensureCollection(ctx, db, assignmentsCollectionName, legacyAssignmentCollectionValidator(), assignmentIndexes()); err != nil {
-		t.Fatalf("seed legacy assignments collection: %v", err)
-	}
-	// Running full InitializeSchema must upgrade fleet_assignments via additive collMod AND create fleet_policies.
 	if err := InitializeSchema(ctx, db); err != nil {
-		t.Fatalf("InitializeSchema upgrade failed: %v", err)
+		t.Fatalf("InitializeSchema failed: %v", err)
 	}
 
 	assignStore, err := NewMongoAssignmentStore(db)
@@ -29,24 +24,22 @@ func TestPolicyStoreCRUDAndLegacyAssignmentCollMod(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
-	halted := domain.Assignment{
+	polAssign := domain.Assignment{
 		AgentID:           "11111111-1111-4111-8111-111111111111",
 		EnrollmentID:      "22222222-2222-4222-8222-222222222222",
 		ManagedBy:         domain.ManagedByPolicy,
 		OwnerID:           "33333333-3333-4333-8333-333333333333",
 		DesiredRevisionID: "44444444-4444-4444-8444-444444444444",
 		DesiredHash:       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-		State:             domain.AssignmentStateDriftReconcileHalted,
-		DriftFailures:     3,
-		LastDriftAt:       now,
+		State:             domain.AssignmentStatePending,
 		UpdatedBy:         "drift-reconciler",
 		UpdatedAt:         now,
 	}
-	if err := assignStore.Upsert(ctx, halted); err != nil {
-		t.Fatalf("upsert DRIFT_RECONCILE_HALTED after collMod failed: %v", err)
+	if err := assignStore.Upsert(ctx, polAssign); err != nil {
+		t.Fatalf("upsert PENDING policy assignment failed: %v", err)
 	}
 	policyAssignments, err := assignStore.ListPolicyManaged(ctx)
-	if err != nil || len(policyAssignments) != 1 || policyAssignments[0].DriftFailures != 3 {
+	if err != nil || len(policyAssignments) != 1 || policyAssignments[0].State != domain.AssignmentStatePending {
 		t.Fatalf("unexpected ListPolicyManaged: %+v err=%v", policyAssignments, err)
 	}
 

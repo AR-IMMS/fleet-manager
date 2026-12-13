@@ -21,10 +21,6 @@ func supportCollectionNames() []string {
 		invitationsCollectionName,
 		invitationEscrowName,
 		attemptsCollectionName,
-		gatesCollectionName,
-		gateOperationsName,
-		enrollmentOutboxName,
-		observationsCollectionName,
 	}
 }
 
@@ -38,8 +34,12 @@ func coreCollectionSpecs() []collectionValidatorSpec {
 					"required":             bson.A{"_id", "registered_at"},
 					"additionalProperties": false,
 					"properties": bson.M{
-						"_id":           bson.M{"bsonType": "string", "pattern": uuidPattern},
-						"registered_at": bson.M{"bsonType": "date"},
+						"_id":                    bson.M{"bsonType": "string", "pattern": uuidPattern},
+						"registered_at":          bson.M{"bsonType": "date"},
+						"last_seen_at":           bson.M{"bsonType": "date"},
+						"enrollment_id":          bson.M{"bsonType": "string", "minLength": int32(1)},
+						"observation_generation": bson.M{"bsonType": bson.A{"int", "long"}, "minimum": int32(0)},
+						"observation":            bson.M{"bsonType": "object"},
 					},
 				},
 			},
@@ -52,13 +52,14 @@ func coreCollectionSpecs() []collectionValidatorSpec {
 					"required":             bson.A{"_id", "agent_id", "invitation_id", "status", "enrolled_at"},
 					"additionalProperties": false,
 					"properties": bson.M{
-						"_id":           bson.M{"bsonType": "string", "minLength": int32(1)},
-						"agent_id":      bson.M{"bsonType": "string", "pattern": uuidPattern},
-						"invitation_id": bson.M{"bsonType": "string", "minLength": int32(1)},
-						"node_id":       bson.M{"bsonType": "string", "minLength": int32(1)},
-						"status":        bson.M{"bsonType": "string", "enum": bson.A{"ACTIVE", "REVOKED"}},
-						"enrolled_at":   bson.M{"bsonType": "date"},
-						"revoked_at":    bson.M{"bsonType": "date"},
+						"_id":                bson.M{"bsonType": "string", "minLength": int32(1)},
+						"agent_id":           bson.M{"bsonType": "string", "pattern": uuidPattern},
+						"invitation_id":      bson.M{"bsonType": "string", "minLength": int32(1)},
+						"node_id":            bson.M{"bsonType": "string", "minLength": int32(1)},
+						"status":             bson.M{"bsonType": "string", "enum": bson.A{"ACTIVE", "REVOKED"}},
+						"enrolled_at":        bson.M{"bsonType": "date"},
+						"revoked_at":         bson.M{"bsonType": "date"},
+						"event_published_at": bson.M{"bsonType": "date"},
 					},
 				},
 			},
@@ -121,6 +122,10 @@ func enrollmentIndexes() []mongo.IndexModel {
 		{
 			Keys:    bson.D{{Key: "enrolled_at", Value: 1}},
 			Options: options.Index().SetName("enrolled_at_1"),
+		},
+		{
+			Keys:    bson.D{{Key: "event_published_at", Value: 1}, {Key: "enrolled_at", Value: 1}},
+			Options: options.Index().SetName("event_published_at_1_enrolled_at_1"),
 		},
 	}
 }

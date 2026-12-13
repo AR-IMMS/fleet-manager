@@ -55,20 +55,6 @@ func ensureCollection(ctx context.Context, database *mongo.Database, name string
 			return fmt.Errorf("initialize collection %q: %w", name, err)
 		}
 		if err := verifyCollectionValidator(ctx, database, name, validator); err != nil {
-			if name == assignmentsCollectionName {
-				// Safe additive collMod upgrade from prior assignment validators -> current validator.
-				for _, prior := range legacyAssignmentCollectionValidators() {
-					if priorErr := verifyCollectionValidator(ctx, database, name, prior); priorErr == nil {
-						if modErr := applyCollectionMod(ctx, database, name, validator); modErr != nil {
-							return modErr
-						}
-						if reverifyErr := verifyCollectionValidator(ctx, database, name, validator); reverifyErr != nil {
-							return reverifyErr
-						}
-						goto ensureIndexes
-					}
-				}
-			}
 			return err
 		}
 	}
@@ -80,113 +66,29 @@ ensureIndexes:
 	return nil
 }
 
-func applyCollectionMod(ctx context.Context, database *mongo.Database, name string, validator bson.M) error {
-	cmd := bson.D{
-		{Key: "collMod", Value: name},
-		{Key: "validator", Value: validator},
-		{Key: "validationLevel", Value: "strict"},
-		{Key: "validationAction", Value: "error"},
-	}
-	if err := database.RunCommand(ctx, cmd).Err(); err != nil {
-		return fmt.Errorf("upgrade collection %q validator via collMod: %w", name, err)
-	}
-	return nil
-}
-
-func legacyAssignmentCollectionValidators() []bson.M {
-	return []bson.M{
-		legacyAssignmentCollectionValidator(),
-		legacyBatch7AssignmentCollectionValidator(),
-	}
-}
-
-func legacyAssignmentCollectionValidator() bson.M {
-	return bson.M{
-		"$jsonSchema": bson.M{
-			"bsonType":             "object",
-			"required":             bson.A{"_id", "enrollment_id", "managed_by", "desired_revision_id", "desired_hash", "state", "updated_by", "updated_at"},
-			"additionalProperties": false,
-			"properties": bson.M{
-				"_id":                  bson.M{"bsonType": "string", "pattern": uuidPattern},
-				"enrollment_id":        bson.M{"bsonType": "string", "minLength": int32(1)},
-				"managed_by":           bson.M{"bsonType": "string", "enum": bson.A{"MANUAL", "DEPLOYMENT", "POLICY"}},
-				"owner_id":             bson.M{"bsonType": "string"},
-				"desired_revision_id":  bson.M{"bsonType": "string", "pattern": uuidPattern},
-				"desired_hash":         bson.M{"bsonType": "string", "pattern": sha256Pattern},
-				"previous_revision_id": bson.M{"bsonType": "string", "pattern": uuidPattern},
-				"reported_hash":        bson.M{"bsonType": "string", "pattern": sha256Pattern},
-				"effective_hash":       bson.M{"bsonType": "string", "pattern": sha256Pattern},
-				"state":                bson.M{"bsonType": "string", "enum": bson.A{"DESIRED", "RECEIVED", "APPLYING", "APPLIED", "EFFECTIVE", "FAILED", "CONFLICT"}},
-				"last_error":           bson.M{"bsonType": "string", "maxLength": int32(512)},
-				"updated_by":           bson.M{"bsonType": "string", "minLength": int32(1)},
-				"updated_at":           bson.M{"bsonType": "date"},
-				"effective_at":         bson.M{"bsonType": "date"},
-			},
-		},
-	}
-}
-
-func legacyBatch7AssignmentCollectionValidator() bson.M {
-	return bson.M{
-		"$jsonSchema": bson.M{
-			"bsonType":             "object",
-			"required":             bson.A{"_id", "enrollment_id", "managed_by", "desired_revision_id", "desired_hash", "state", "updated_by", "updated_at"},
-			"additionalProperties": false,
-			"properties": bson.M{
-				"_id":                  bson.M{"bsonType": "string", "pattern": uuidPattern},
-				"enrollment_id":        bson.M{"bsonType": "string", "minLength": int32(1)},
-				"managed_by":           bson.M{"bsonType": "string", "enum": bson.A{"MANUAL", "DEPLOYMENT", "POLICY"}},
-				"owner_id":             bson.M{"bsonType": "string"},
-				"desired_revision_id":  bson.M{"bsonType": "string", "pattern": uuidPattern},
-				"desired_hash":         bson.M{"bsonType": "string", "pattern": sha256Pattern},
-				"previous_revision_id": bson.M{"bsonType": "string", "pattern": uuidPattern},
-				"reported_hash":        bson.M{"bsonType": "string", "pattern": sha256Pattern},
-				"effective_hash":       bson.M{"bsonType": "string", "pattern": sha256Pattern},
-				"state":                bson.M{"bsonType": "string", "enum": bson.A{"DESIRED", "RECEIVED", "APPLYING", "APPLIED", "EFFECTIVE", "FAILED", "CONFLICT", "DRIFT_RECONCILE_HALTED"}},
-				"last_error":           bson.M{"bsonType": "string", "maxLength": int32(512)},
-				"updated_by":           bson.M{"bsonType": "string", "minLength": int32(1)},
-				"updated_at":           bson.M{"bsonType": "date"},
-				"effective_at":         bson.M{"bsonType": "date"},
-				"drift_failures":       bson.M{"bsonType": "int", "minimum": int32(0)},
-				"last_drift_at":        bson.M{"bsonType": "date"},
-			},
-		},
-	}
-}
-
 func assignmentCollectionValidator() bson.M {
 	return bson.M{
 		"$jsonSchema": bson.M{
 			"bsonType":             "object",
-			"required":             bson.A{"_id", "enrollment_id", "managed_by", "state", "updated_by", "updated_at"},
+			"required":             bson.A{"_id", "enrollment_id", "managed_by", "desired_revision_id", "desired_hash", "state", "updated_by", "updated_at"},
 			"additionalProperties": false,
-			"anyOf": bson.A{
-				bson.M{
-					"properties": bson.M{
-						"state": bson.M{"enum": bson.A{"CONFLICT"}},
-					},
-				},
-				bson.M{
-					"required": bson.A{"desired_revision_id", "desired_hash"},
-				},
-			},
 			"properties": bson.M{
 				"_id":                  bson.M{"bsonType": "string", "pattern": uuidPattern},
 				"enrollment_id":        bson.M{"bsonType": "string", "minLength": int32(1)},
-				"managed_by":           bson.M{"bsonType": "string", "enum": bson.A{"MANUAL", "DEPLOYMENT", "POLICY"}},
+				"managed_by":           bson.M{"bsonType": "string", "enum": bson.A{"MANUAL", "POLICY"}},
 				"owner_id":             bson.M{"bsonType": "string"},
 				"desired_revision_id":  bson.M{"bsonType": "string", "pattern": uuidPattern},
 				"desired_hash":         bson.M{"bsonType": "string", "pattern": sha256Pattern},
 				"previous_revision_id": bson.M{"bsonType": "string", "pattern": uuidPattern},
 				"reported_hash":        bson.M{"bsonType": "string", "pattern": sha256Pattern},
 				"effective_hash":       bson.M{"bsonType": "string", "pattern": sha256Pattern},
-				"state":                bson.M{"bsonType": "string", "enum": bson.A{"DESIRED", "RECEIVED", "APPLYING", "APPLIED", "EFFECTIVE", "FAILED", "CONFLICT", "DRIFT_RECONCILE_HALTED"}},
+				"reported_status":      bson.M{"bsonType": "string", "enum": bson.A{"UNSET", "APPLYING", "APPLIED", "FAILED"}},
+				"reported_healthy":     bson.M{"bsonType": "bool"},
+				"state":                bson.M{"bsonType": "string", "enum": bson.A{"PENDING", "CONVERGED", "ERROR"}},
 				"last_error":           bson.M{"bsonType": "string", "maxLength": int32(512)},
 				"updated_by":           bson.M{"bsonType": "string", "minLength": int32(1)},
 				"updated_at":           bson.M{"bsonType": "date"},
 				"effective_at":         bson.M{"bsonType": "date"},
-				"drift_failures":       bson.M{"bsonType": "int", "minimum": int32(0)},
-				"last_drift_at":        bson.M{"bsonType": "date"},
 				"version":              bson.M{"bsonType": bson.A{"int", "long"}, "minimum": int32(0)},
 			},
 		},
@@ -213,15 +115,13 @@ func assignmentIndexes() []mongo.IndexModel {
 func deploymentCollectionValidator() bson.M {
 	summarySchema := bson.M{
 		"bsonType":             "object",
-		"required":             bson.A{"total", "pending_offline", "in_progress", "effective", "failed", "skipped"},
+		"required":             bson.A{"total", "queued", "dispatched", "skipped"},
 		"additionalProperties": false,
 		"properties": bson.M{
-			"total":           bson.M{"bsonType": "int", "minimum": int32(1)},
-			"pending_offline": bson.M{"bsonType": "int", "minimum": int32(0)},
-			"in_progress":     bson.M{"bsonType": "int", "minimum": int32(0)},
-			"effective":       bson.M{"bsonType": "int", "minimum": int32(0)},
-			"failed":          bson.M{"bsonType": "int", "minimum": int32(0)},
-			"skipped":         bson.M{"bsonType": "int", "minimum": int32(0)},
+			"total":      bson.M{"bsonType": "int", "minimum": int32(1)},
+			"queued":     bson.M{"bsonType": "int", "minimum": int32(0)},
+			"dispatched": bson.M{"bsonType": "int", "minimum": int32(0)},
+			"skipped":    bson.M{"bsonType": "int", "minimum": int32(0)},
 		},
 	}
 	targetSchema := bson.M{
@@ -230,8 +130,8 @@ func deploymentCollectionValidator() bson.M {
 		"additionalProperties": false,
 		"properties": bson.M{
 			"agent_id":             bson.M{"bsonType": "string", "pattern": uuidPattern},
-			"managed_by":           bson.M{"bsonType": "string", "enum": bson.A{"MANUAL", "DEPLOYMENT", "POLICY"}},
-			"state":                bson.M{"bsonType": "string", "enum": bson.A{"PENDING_OFFLINE", "IN_PROGRESS", "EFFECTIVE", "FAILED", "SKIPPED"}},
+			"managed_by":           bson.M{"bsonType": "string", "enum": bson.A{"MANUAL", "POLICY"}},
+			"state":                bson.M{"bsonType": "string", "enum": bson.A{"QUEUED", "DISPATCHED", "SKIPPED"}},
 			"skip_reason":          bson.M{"bsonType": "string"},
 			"previous_revision_id": bson.M{"bsonType": "string", "pattern": uuidPattern},
 			"last_error":           bson.M{"bsonType": "string", "maxLength": int32(512)},
@@ -274,10 +174,6 @@ func deploymentIndexes() []mongo.IndexModel {
 		{
 			Keys:    bson.D{{Key: "status", Value: 1}, {Key: "created_at", Value: -1}, {Key: "_id", Value: -1}},
 			Options: options.Index().SetName("ix_deployments_status_created"),
-		},
-		{
-			Keys:    bson.D{{Key: "targets.agent_id", Value: 1}, {Key: "targets.state", Value: 1}},
-			Options: options.Index().SetName("ix_deployments_target_agent_state"),
 		},
 	}
 }

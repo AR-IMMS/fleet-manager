@@ -11,24 +11,24 @@ import (
 	configmongo "github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/infrastructure/mongodb"
 	configvalidator "github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/infrastructure/validator"
 	configyaml "github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/infrastructure/yamlparse"
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/session"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/usecase"
 	identitygrpc "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/delivery/grpc"
 	identityhttp "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/delivery/http"
 	identityopamp "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/delivery/opamp"
-	identityrestate "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/delivery/restate"
 	identitymongo "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/infrastructure/mongodb"
+	identitynats "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/infrastructure/nats"
 	opsusecase "github.com/AR-IMMS/fleet-manager/internal/contexts/operations/application/usecase"
 	opsgrpc "github.com/AR-IMMS/fleet-manager/internal/contexts/operations/delivery/grpc"
 	opsadapters "github.com/AR-IMMS/fleet-manager/internal/contexts/operations/infrastructure/adapters"
 	opsmongo "github.com/AR-IMMS/fleet-manager/internal/contexts/operations/infrastructure/mongodb"
 	opspreview "github.com/AR-IMMS/fleet-manager/internal/contexts/operations/infrastructure/preview"
-	rolloutrestate "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/delivery/restate"
 	rolloutmongo "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/infrastructure/mongodb"
 	"github.com/AR-IMMS/fleet-manager/internal/platform/grpcapi"
 	httpserver "github.com/AR-IMMS/fleet-manager/internal/platform/httpserver"
 	"github.com/AR-IMMS/fleet-manager/internal/platform/mongodb"
-	"github.com/AR-IMMS/fleet-manager/internal/platform/orchestration"
+	platformnats "github.com/AR-IMMS/fleet-manager/internal/platform/nats"
 )
 
 // runtimeState holds the components needed by application orchestration.
@@ -36,7 +36,7 @@ import (
 // Concrete persistence adapters stay inside composition and are not exposed
 // to the application lifecycle.
 type runtimeState struct {
-	restate         *orchestration.Host
+	natsClient      *platformnats.Client
 	readiness       *FleetReadiness
 	http            *httpserver.Server
 	grpc            *grpcapi.Server
@@ -73,6 +73,19 @@ func wireRuntime(
 	}
 
 	resources.add("storage", db.Close)
+
+	if cfg.NATS.URL != "" {
+		runtime.natsClient, err = platformnats.Connect(ctx, platformnats.Options{
+			URL:            cfg.NATS.URL,
+			Name:           "fleet-manager",
+			ConnectTimeout: cfg.NATS.ConnectTimeout,
+		})
+		if err != nil {
+			return runtime, fmt.Errorf("initialize NATS client: %w", err)
+		}
+		resources.add("nats", runtime.natsClient.Close)
+		logger.InfoContext(ctx, "NATS JetStream connected and streams reconciled")
+	}
 
 	if err := identitymongo.InitializeSchema(ctx, db.Handle()); err != nil {
 		return runtime, fmt.Errorf("initialize identity schema: %w", err)
@@ -111,7 +124,8 @@ func wireRuntime(
 		}
 		registry = callbacks.Sessions()
 	}
-	registry.SetObservationStore(identitymongo.NewMongoObservationStore(db.Handle()))
+	observationStore := identitymongo.NewMongoObservationStore(db.Handle())
+	registry.SetObservationStore(observationStore)
 	if cfg.Enabled {
 		if err := registry.StartObservationPersistence(4, logger); err != nil {
 			return runtime, fmt.Errorf("start observation persistence: %w", err)
@@ -129,21 +143,30 @@ func wireRuntime(
 			return runtime, fmt.Errorf("verify Mongo transaction support for enrollment: %w", transactionErr)
 		}
 		lifetimes := usecase.EnrollmentLifetimes{DefaultInviteTTL: cfg.Enrollment.DefaultInviteTTL, MaximumInviteTTL: cfg.Enrollment.MaximumInviteTTL, RecoveryTTL: cfg.Enrollment.RecoveryTTL}
+		localRouter := session.LocalCommandRouter{Hub: registry}
+		var router port.LiveCommandRouter = localRouter
+		if runtime.natsClient != nil {
+			liveRouter := identitynats.NewLiveConnRouter(localRouter, registry, runtime.natsClient.Conn(), cfg.NATS.RequestTimeout, logger)
+			resources.add("live conn router", liveRouter.Close)
+			router = liveRouter
+		}
+		var eventPub port.EnrollmentEventPublisher
+		if runtime.natsClient != nil {
+			eventPub = identitynats.NewEnrollmentPublisher(runtime.natsClient.JetStream())
+		}
 		createUseCase := usecase.CreateInvitationUseCase{Store: enrollmentStore, Lifetimes: lifetimes}
 		cancelUseCase := usecase.CancelInvitationUseCase{Store: enrollmentStore, Lifetimes: lifetimes}
-		gateUseCase := usecase.ManageEnrollmentGateUseCase{Store: enrollmentStore, Lifetimes: lifetimes}
+		revokeUseCase := usecase.RevokeAgentUseCase{Store: enrollmentStore, Router: router}
 		queriesUseCase := usecase.QueryEnrollmentUseCase{Reader: enrollmentStore, Lifetimes: lifetimes}
 		summaryUseCase := usecase.GetInventorySummaryUseCase{Reader: enrollmentStore, Sessions: registry}
-		unlinkUseCase := usecase.UnlinkInstallationUseCase{Store: enrollmentStore}
-		if callbacks != nil {
-			unlinkUseCase.Sessions = callbacks.Sessions()
-		}
 		routes, handlerErr := identityhttp.NewEnrollmentRoutes(&identityhttp.EnrollmentUseCases{
 			Exchange: usecase.ExchangeInvitationUseCase{
 				Store:            enrollmentStore,
 				Lifetimes:        lifetimes,
 				OpAMPEndpoint:    cfg.Enrollment.OpAMPEndpoint,
 				EnrolledObserver: enrolledBridge,
+				EventPublisher:   eventPub,
+				EventStore:       enrollmentStore,
 			},
 			Recover: usecase.RecoverEnrollmentUseCase{Store: enrollmentStore, Lifetimes: lifetimes},
 		})
@@ -153,14 +176,14 @@ func wireRuntime(
 		grpcHandler, grpcErr := identitygrpc.NewHandler(identitygrpc.Dependencies{
 			Create:  createUseCase,
 			Cancel:  cancelUseCase,
-			Gate:    gateUseCase,
+			Revoke:  revokeUseCase,
 			Queries: queriesUseCase,
 			Summary: summaryUseCase,
 		})
 		if grpcGRPCErr := grpcErr; grpcGRPCErr != nil {
 			return runtime, fmt.Errorf("initialize enrollment gRPC adapter: %w", grpcGRPCErr)
 		}
-		runtimeGRPCHandler := identitygrpc.NewRuntimeHandler(registry)
+		runtimeGRPCHandler := identitygrpc.NewRuntimeHandlerWithReader(registry, observationStore)
 		configStore, configStoreErr := configmongo.NewMongoRevisionStore(db.Handle())
 		if configStoreErr != nil {
 			return runtime, fmt.Errorf("initialize configuration store: %w", configStoreErr)
@@ -219,7 +242,7 @@ func wireRuntime(
 		if configGRPCErr != nil {
 			return runtime, fmt.Errorf("initialize configuration gRPC adapter: %w", configGRPCErr)
 		}
-		rolloutDeps, rolloutErr := wireRolloutRuntime(ctx, cfg, db, configStore, registry, callbacks, enrolledBridge, logger, resources)
+		rolloutDeps, rolloutErr := wireRolloutRuntime(ctx, cfg, db, configStore, registry, observationStore, callbacks, enrolledBridge, router, runtime.natsClient, logger, resources)
 		if rolloutErr != nil {
 			return runtime, rolloutErr
 		}
@@ -228,8 +251,15 @@ func wireRuntime(
 		if opsStoreErr != nil {
 			return runtime, fmt.Errorf("initialize operations store: %w", opsStoreErr)
 		}
-		opsControl := opsadapters.IdentityControlClient{Registry: registry}
-		opsCustomClient := opsadapters.IdentityCustomMessageClient{Registry: registry}
+		opsControl := opsadapters.IdentityControlClient{
+			Registry: registry,
+			Router:   router,
+			Reader:   observationStore,
+		}
+		opsCustomClient := opsadapters.IdentityCustomMessageClient{
+			Registry: registry,
+			Router:   router,
+		}
 		if callbacks != nil {
 			healthObserver := newQueuedHealthObserver(opsusecase.RestartHealthReconciler{Store: opsStore}, logger)
 			registry.SetHealthObserver(healthObserver)
@@ -241,7 +271,9 @@ func wireRuntime(
 			},
 			Preview: opsusecase.PreviewProcessorUseCase{
 				Executor: opspreview.NewOtelcolPreviewExecutor(opspreview.Options{
-					BinaryPath: cfg.Validator.BinaryPath,
+					BinaryPath:     cfg.Validator.BinaryPath,
+					Timeout:        cfg.Validator.Timeout,
+					MaxConcurrency: cfg.Validator.MaxConcurrency,
 				}),
 			},
 			Diagnostics: opsusecase.GetAgentDiagnosticsUseCase{
@@ -281,46 +313,33 @@ func wireRuntime(
 			}
 		}
 		enrollmentRoutes = append(enrollmentRoutes, routes)
-		if cfg.Restate.EnrollmentIngressURL != "" {
-			publisher, err := identityrestate.NewEnrollmentPublisher(cfg.Restate.EnrollmentIngressURL, cfg.Restate.EnrollmentEventKey)
-			if err != nil {
-				return runtime, err
+		if runtime.natsClient != nil {
+			sweeperCtx, cancelSweeper := context.WithCancel(ctx)
+			sweeperDone := make(chan struct{})
+			sweeper := usecase.EnrollmentEventSweeper{
+				Store:     enrollmentStore,
+				Publisher: eventPub,
+				Logger:    logger,
 			}
-			workerCtx, cancel := context.WithCancel(ctx)
-			done := make(chan struct{})
-			dispatcher := usecase.EnrollmentDispatcher{Store: identitymongo.NewMongoEnrollmentOutbox(db.Handle()), Publisher: publisher, Logger: logger}
-			go func() { defer close(done); dispatcher.Run(workerCtx) }()
-			resources.add("enrollment outbox", func(stopCtx context.Context) error {
-				cancel()
+			go func() {
+				defer close(sweeperDone)
+				sweeper.Run(sweeperCtx)
+			}()
+			resources.add("enrollment event sweeper", func(stopCtx context.Context) error {
+				cancelSweeper()
 				select {
-				case <-done:
+				case <-sweeperDone:
 					return nil
 				case <-stopCtx.Done():
 					return stopCtx.Err()
 				}
 			})
-		}
-		if cfg.Restate.Enabled {
-			handler, err := identityrestate.NewIdentityLifecycleHandler(gateUseCase, unlinkUseCase)
-			if err != nil {
-				return runtime, err
+
+			revConsumer := identitynats.NewRevocationConsumer(runtime.natsClient.JetStream(), revokeUseCase, logger)
+			if err := revConsumer.Start(ctx); err != nil {
+				return runtime, fmt.Errorf("start revocation consumer: %w", err)
 			}
-			reconcilerObject, err := rolloutrestate.NewAgentReconcilerObject(rolloutDeps.reconcilerUC)
-			if err != nil {
-				return runtime, err
-			}
-			deploymentWorkflow, err := rolloutrestate.NewBulkDeploymentWorkflow(rolloutDeps.deploymentUC)
-			if err != nil {
-				return runtime, err
-			}
-			runtime.restate, err = orchestration.NewHost(cfg.Restate, logger, handler.Definition(), reconcilerObject.Definition(), deploymentWorkflow.Definition())
-			if err != nil {
-				return runtime, err
-			}
-			if err = runtime.restate.Start(ctx); err != nil {
-				return runtime, err
-			}
-			resources.add("Restate", runtime.restate.Shutdown)
+			resources.add("revocation consumer", revConsumer.Stop)
 		}
 	}
 
@@ -353,13 +372,11 @@ func wireRuntime(
 			},
 		})
 	}
-	if runtime.restate != nil {
-		readinessChecks = append(readinessChecks, ReadinessCheck{Name: "restate", Check: func(context.Context) error {
-			if !runtime.restate.IsListening() {
-				return fmt.Errorf("restate listener unavailable")
-			}
-			return nil
-		}})
+	if runtime.natsClient != nil {
+		readinessChecks = append(readinessChecks, ReadinessCheck{
+			Name:  "nats",
+			Check: runtime.natsClient.Ping,
+		})
 	}
 	if runtime.grpc != nil {
 		readinessChecks = append(readinessChecks, ReadinessCheck{Name: "grpc", Check: func(context.Context) error {

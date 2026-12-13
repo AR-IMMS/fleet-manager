@@ -100,13 +100,15 @@ func TestGetInventorySummaryBoundariesAndFacets(t *testing.T) {
 		seedEnrollment(t, ctx, db, spec.enrollmentID, spec.agentID, spec.nodeID, "ACTIVE", spec.enrolledAt)
 		if spec.obsReceivedAt != nil {
 			obs := domain.Observation{ReceivedAt: *spec.obsReceivedAt}
-			if _, err := db.Collection(observationsCollectionName).InsertOne(ctx, bson.M{
-				"_id":        spec.enrollmentID,
-				"agent_id":   spec.agentID,
-				"generation": uint64(i + 1),
-				"evidence":   obs,
+			if _, err := db.Collection(agentsCollectionName).UpdateOne(ctx, bson.M{"_id": spec.agentID}, bson.M{
+				"$set": bson.M{
+					"last_seen_at":           *spec.obsReceivedAt,
+					"enrollment_id":          spec.enrollmentID,
+					"observation_generation": uint64(i + 1),
+					"observation":            obs,
+				},
 			}); err != nil {
-				t.Fatalf("insert observation %s: %v", spec.enrollmentID, err)
+				t.Fatalf("update agent observation %s: %v", spec.enrollmentID, err)
 			}
 		}
 		if spec.assignmentState != "" {
@@ -123,13 +125,15 @@ func TestGetInventorySummaryBoundariesAndFacets(t *testing.T) {
 	revokedAgentID := "00000000-0000-4000-8000-000000000011"
 	seedAgent(t, ctx, db, revokedAgentID, now.Add(-12*time.Hour))
 	seedEnrollment(t, ctx, db, "e-11", revokedAgentID, "node-revoked", "REVOKED", now.Add(-12*time.Hour))
-	if _, err := db.Collection(observationsCollectionName).InsertOne(ctx, bson.M{
-		"_id":        "e-11",
-		"agent_id":   revokedAgentID,
-		"generation": uint64(1),
-		"evidence":   domain.Observation{ReceivedAt: tStaleObs},
+	if _, err := db.Collection(agentsCollectionName).UpdateOne(ctx, bson.M{"_id": revokedAgentID}, bson.M{
+		"$set": bson.M{
+			"last_seen_at":           tStaleObs,
+			"enrollment_id":          "e-11",
+			"observation_generation": uint64(1),
+			"observation":            domain.Observation{ReceivedAt: tStaleObs},
+		},
 	}); err != nil {
-		t.Fatalf("insert revoked observation: %v", err)
+		t.Fatalf("update revoked observation: %v", err)
 	}
 	seedAssignment(t, ctx, db, revokedAgentID, "e-11", "EFFECTIVE", now)
 
@@ -137,13 +141,30 @@ func TestGetInventorySummaryBoundariesAndFacets(t *testing.T) {
 	unknownAgentID := "00000000-0000-4000-8000-000000000012"
 	seedAgent(t, ctx, db, unknownAgentID, now.Add(-3*time.Hour))
 
-	sessions := port.InventorySummarySessionSnapshot{
-		OnlineEnrollmentIDs:        []string{"e-01", "e-04", "e-11"}, // e-11 is REVOKED, must be ignored in online_active_agents!
-		OfflineEnrollmentIDs:       []string{"e-02", "e-06", "e-07"},
-		FreshLastSeenEnrollmentIDs: []string{"e-01", "e-06"},
+	// Update e-01 and e-04 to have recent (< 90s) last_seen_at; e-06 to have 30s last_seen_at?
+	// Wait: with last_seen_at-derived connectivity, only agents with last_seen_at within 90s are ONLINE.
+	// Set e-01 and e-04 last_seen_at to now-10s (fresh within 90s); leave others > 90s or nil => OFFLINE.
+	tOnline := now.Add(-10 * time.Second)
+	for _, spec := range []struct {
+		agentID string
+		enrID   string
+	}{
+		{activeSpecs[0].agentID, "e-01"},
+		{activeSpecs[3].agentID, "e-04"},
+	} {
+		if _, err := db.Collection(agentsCollectionName).UpdateOne(ctx, bson.M{"_id": spec.agentID}, bson.M{
+			"$set": bson.M{
+				"last_seen_at":           tOnline,
+				"enrollment_id":          spec.enrID,
+				"observation_generation": uint64(99),
+				"observation":            domain.Observation{ReceivedAt: tOnline},
+			},
+		}); err != nil {
+			t.Fatalf("set online agent %s: %v", spec.agentID, err)
+		}
 	}
 
-	got, err := store.GetInventorySummary(ctx, now, cutoff24h, sessions)
+	got, err := store.GetInventorySummary(ctx, now, cutoff24h, port.InventorySummarySessionSnapshot{})
 	if err != nil {
 		t.Fatalf("GetInventorySummary() error = %v", err)
 	}
@@ -155,10 +176,10 @@ func TestGetInventorySummaryBoundariesAndFacets(t *testing.T) {
 		GeneratedAt:                     now,
 		TotalAgents:                     12,
 		ActiveNodes:                     9, // active agents 1..8 + agent 10 have non-empty node_id; agent 9 has ""
-		OnlineActiveAgents:              2, // e-01, e-04
-		OfflineActiveAgents:             3, // e-02, e-06, e-07
-		UnknownConnectivityActiveAgents: 5, // remaining 5 active
-		StaleAgents24h:                  3, // e-02 (stale obs), e-03 (missing obs, enrolled 25h), e-05 (zero obs, enrolled 25h)
+		OnlineActiveAgents:              2, // e-01, e-04 (< 90s)
+		OfflineActiveAgents:             8, // remaining 8 active agents
+		UnknownConnectivityActiveAgents: 0,
+		StaleAgents24h:                  4, // e-02 (stale obs), e-03 (missing obs, enrolled 25h), e-05 (zero obs, enrolled 25h), e-06 (stale obs)
 		RecentlyEnrolled24h:             5, // e-04 (-1h), e-07 (-10h), e-09 (-2h), e-10-new (-2h), e-11 (-12h REVOKED)
 		ByStatus: domain.TrustStatusCounts{
 			Active:  10,

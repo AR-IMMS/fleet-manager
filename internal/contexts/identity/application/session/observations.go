@@ -154,16 +154,25 @@ func (r *Registry) observeLocked(ctx context.Context, l *Lease, report Report, n
 			previous.Components = domain.ComponentInventory{Hash: incoming.Hash}
 		}
 	}
+	if report.EffectiveConfigPresent && report.EffectiveConfigHashHex != "" {
+		previous.EffectiveConfigHashHex = report.EffectiveConfigHashHex
+	}
+	if report.RemoteConfigHashHex != "" {
+		previous.ReportedConfigHashHex = report.RemoteConfigHashHex
+	}
 	previous.Sequence = report.Sequence
 	previous.ReceivedAt = now
 	if l.generation == ^uint64(0) {
 		return ObserveResult{}, observeNotifications{}
 	}
 	nextGeneration := l.generation + 1
+	urgentFlush := report.RemoteConfigStatus != nil ||
+		(report.Components != nil && report.Components.Complete && !l.componentsReadyNotified) ||
+		first
 	if r.store != nil {
 		key := observationKey{agentID: l.principal.AgentID(), enrollmentID: l.principal.EnrollmentID()}
 		var accepted bool
-		nextGeneration, accepted = r.enqueueObservation(key, nextGeneration, previous)
+		nextGeneration, accepted = r.enqueueObservation(key, nextGeneration, previous, urgentFlush)
 		if !accepted {
 			return ObserveResult{}, observeNotifications{}
 		}

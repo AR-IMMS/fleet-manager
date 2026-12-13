@@ -13,7 +13,7 @@ import (
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/application/port"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/application/usecase"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/domain"
-	"github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/infrastructure/restateclient"
+	rolloutdispatcher "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/infrastructure/dispatcher"
 	fleetrolloutv1 "github.com/AR-IMMS/fleet-manager/internal/gen/fleet/rollout/v1"
 	"github.com/AR-IMMS/fleet-manager/internal/shared/brancherr"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
@@ -65,6 +65,26 @@ func (s *memStore) ListPolicyManaged(context.Context) ([]domain.Assignment, erro
 	for _, a := range s.byAgent {
 		if a.ManagedBy == domain.ManagedByPolicy {
 			out = append(out, a)
+		}
+	}
+	return out, nil
+}
+
+func (s *memStore) ListPending(context.Context) ([]domain.Assignment, error) {
+	var out []domain.Assignment
+	for _, a := range s.byAgent {
+		if a.DeriveState() == domain.AssignmentStatePending {
+			out = append(out, a)
+		}
+	}
+	return out, nil
+}
+
+func (s *memStore) FindByAgentIDs(_ context.Context, agentIDs []string) (map[string]domain.Assignment, error) {
+	out := make(map[string]domain.Assignment, len(agentIDs))
+	for _, id := range agentIDs {
+		if a, ok := s.byAgent[id]; ok {
+			out[id] = a
 		}
 	}
 	return out, nil
@@ -253,21 +273,6 @@ func (s *memDepStore) UpdateTarget(_ context.Context, deploymentID, agentID stri
 	return domain.Deployment{}, false, domain.ErrDeploymentTargetNotFound
 }
 
-func (s *memDepStore) FindPendingOfflineByAgentID(_ context.Context, agentID string) ([]domain.Deployment, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var out []domain.Deployment
-	for _, d := range s.byID {
-		for _, tgt := range d.Targets {
-			if tgt.AgentID == agentID && tgt.State == domain.TargetStatePendingOffline {
-				out = append(out, d.Clone())
-				break
-			}
-		}
-	}
-	return out, nil
-}
-
 func dialRolloutBufConn(t *testing.T, compat port.CompatibilityCheck) (fleetrolloutv1.RolloutServiceClient, port.ReconcilerDispatcher) {
 	t.Helper()
 	h1 := strings.Repeat("1", 64)
@@ -279,16 +284,15 @@ func dialRolloutBufConn(t *testing.T, compat port.CompatibilityCheck) (fleetroll
 		grpcRev2ID: {RevisionID: grpcRev2ID, SHA256: h2, RawYAML: "receivers:\n  nop:\n"},
 	}}
 	uc := usecase.AgentReconcilerUseCase{
-		Revisions:   revs,
-		Delivery:    stubDelivery{compat: compat},
-		Store:       store,
-		Deployments: depStore,
+		Revisions: revs,
+		Delivery:  stubDelivery{compat: compat},
+		Store:     store,
 	}
-	dispatcher, err := restateclient.NewDirectDispatcher(uc)
+	dispatcher, err := rolloutdispatcher.NewDirectDispatcher(uc)
 	if err != nil {
 		t.Fatalf("NewDirectDispatcher failed: %v", err)
 	}
-	directRunner, err := restateclient.NewDirectDeploymentDispatcher(dispatcher, depStore)
+	directRunner, err := rolloutdispatcher.NewDirectDeploymentDispatcher(dispatcher, depStore)
 	if err != nil {
 		t.Fatalf("NewDirectDeploymentDispatcher failed: %v", err)
 	}
@@ -302,13 +306,14 @@ func dialRolloutBufConn(t *testing.T, compat port.CompatibilityCheck) (fleetroll
 		Deployments: usecase.DeploymentUseCase{
 			Revisions:   revs,
 			Deployments: depStore,
+			Assignments: store,
 			Reconciler:  dispatcher,
 			Runner:      directRunner,
 		},
 		Policies: usecase.PolicyUseCase{
 			Policies:   newMemPolicyRepo(),
 			Revisions:  revs,
-			Agents:     memAgentDir{agents: []port.LiveAgent{{AgentID: grpcAgentID, EnrollmentID: "enroll-1", OS: "linux", Env: "prod", ComponentsComplete: true}}},
+			Agents:     memAgentDir{agents: []port.LiveAgent{{AgentID: grpcAgentID, EnrollmentID: "enroll-1", OS: "linux", Env: "prod", Online: true, ComponentsComplete: true}}},
 			Store:      store,
 			Reconciler: dispatcher,
 		},
@@ -356,13 +361,13 @@ func TestRolloutServiceAssignConvergeFailAndRollback(t *testing.T) {
 
 	ctx := metadata.NewOutgoingContext(context.Background(), metadata.Pairs(metadataActorIDKey, "operator-1"))
 
-	// Assign v1 -> RECEIVED.
+	// Assign v1 -> PENDING.
 	res1, err := client.AssignAgent(ctx, &fleetrolloutv1.AssignAgentRequest{
 		AgentId:        grpcAgentID,
 		RevisionId:     grpcRev1ID,
 		IdempotencyKey: "idem-assign-v1-0001",
 	})
-	if err != nil || res1.GetAssignment().GetState() != fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_RECEIVED {
+	if err != nil || res1.GetAssignment().GetState() != fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_PENDING {
 		t.Fatalf("Assign v1 unexpected: res=%+v err=%v", res1, err)
 	}
 
@@ -382,8 +387,8 @@ func TestRolloutServiceAssignConvergeFailAndRollback(t *testing.T) {
 	}
 
 	got1, err := client.GetAssignment(ctx, &fleetrolloutv1.GetAssignmentRequest{AgentId: grpcAgentID})
-	if err != nil || got1.GetAssignment().GetState() != fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_EFFECTIVE {
-		t.Fatalf("expected EFFECTIVE after split status+effective messages, got %+v err=%v", got1, err)
+	if err != nil || got1.GetAssignment().GetState() != fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_CONVERGED {
+		t.Fatalf("expected CONVERGED after split status+effective messages, got %+v err=%v", got1, err)
 	}
 
 	// Assign v2 -> FAIL -> Rollback -> ReleaseManual.
@@ -489,11 +494,11 @@ func TestRolloutServiceDeploymentsAndRollbackTargetE2E(t *testing.T) {
 		t.Fatalf("expected AlreadyExists on idempotency conflict, got %v", err)
 	}
 
-	// Wait for async DirectDeploymentDispatcher to transition target to IN_PROGRESS, then converge via NotifyStatus.
+	// Wait for async DirectDeploymentDispatcher to transition target to DISPATCHED, then verify summary & RollbackTarget.
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		got, err := client.GetDeployment(ctx, &fleetrolloutv1.GetDeploymentRequest{DeploymentId: depID})
-		if err == nil && got.GetDeployment().GetSummary().GetInProgress() == 1 && got.GetDeployment().GetTargets()[0].GetManagedBy() == fleetrolloutv1.ManagedBy_MANAGED_BY_DEPLOYMENT {
+		if err == nil && got.GetDeployment().GetSummary().GetDispatched() == 1 && got.GetDeployment().GetTargets()[0].GetManagedBy() == fleetrolloutv1.ManagedBy_MANAGED_BY_MANUAL {
 			break
 		}
 		time.Sleep(25 * time.Millisecond)
@@ -542,15 +547,15 @@ func TestRolloutPolicyCRUDConflictAndBranchesGRPC(t *testing.T) {
 		t.Fatalf("CreatePolicy p1 failed: %+v err=%v", p1, err)
 	}
 
-	// Overlapping policy with distinct revision -> marks Agent CONFLICT.
+	// Overlapping less-specific policy targeting rev2 -> more-specific Policy 1 keeps ownership and OverriddenWarnings names Policy 1.
 	p2, err := client.CreatePolicy(ctx, &fleetrolloutv1.CreatePolicyRequest{
 		Name:              "prod-policy-2",
 		Selector:          map[string]string{"env": "prod"},
 		DesiredRevisionId: grpcRev2ID,
 		Enabled:           true,
 	})
-	if err != nil || len(p2.GetConflictAgents()) != 1 || p2.GetConflictAgents()[0] != grpcAgentID {
-		t.Fatalf("CreatePolicy p2 conflict unexpected: %+v err=%v", p2, err)
+	if err != nil || len(p2.GetMatchedAgents()) != 0 || len(p2.GetOverriddenWarnings()) != 1 || p2.GetOverriddenWarnings()[0].GetWinningPolicyId() != p1.GetPolicy().GetPolicyId() {
+		t.Fatalf("CreatePolicy p2 override unexpected: %+v err=%v", p2, err)
 	}
 
 	listResp, err := client.ListPolicies(ctx, &fleetrolloutv1.ListPoliciesRequest{Limit: 10})
@@ -559,7 +564,7 @@ func TestRolloutPolicyCRUDConflictAndBranchesGRPC(t *testing.T) {
 	}
 
 	gotP1, err := client.GetPolicy(ctx, &fleetrolloutv1.GetPolicyRequest{PolicyId: p1.GetPolicy().GetPolicyId()})
-	if err != nil || len(gotP1.GetConflictAgents()) != 1 {
+	if err != nil || len(gotP1.GetMatchedAgents()) != 1 || gotP1.GetMatchedAgents()[0] != grpcAgentID || len(gotP1.GetOverriddenWarnings()) != 0 {
 		t.Fatalf("GetPolicy failed: %+v err=%v", gotP1, err)
 	}
 

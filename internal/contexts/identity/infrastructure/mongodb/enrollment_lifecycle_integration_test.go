@@ -16,67 +16,6 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
-func TestEnrollmentGateCompensationIsVersionFenced(t *testing.T) {
-	ctx, database := newMigrationTestDatabase(t)
-	if err := InitializeSchema(ctx, database); err != nil {
-		t.Fatal(err)
-	}
-	store, err := NewMongoEnrollmentStore(database, []byte("0123456789abcdef0123456789abcdef"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.VerifyTransactionSupport(ctx); err != nil {
-		t.Fatal(err)
-	}
-	useCases := newTestEnrollmentUseCases(store, store.credentials, usecase.EnrollmentLifetimes{DefaultInviteTTL: time.Minute, MaximumInviteTTL: time.Hour, RecoveryTTL: time.Hour}, "wss://fleet.example.test/v1/opamp")
-	invite, err := useCases.Create.Execute(ctx, usecase.CreateInvitationCommand{
-		OperationID: "op-compensate", CorePrincipalID: "core", IdempotencyKey: "key-compensate",
-		ActorID: "operator", NodeID: "node-compensate",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	agentID := uuid.NewString()
-	enrolled, err := useCases.Exchange.Execute(ctx, usecase.ExchangeInvitationCommand{
-		AttemptID: "attempt-compensate", AgentID: agentID, InvitationToken: invite.Secret,
-		RecoveryProof: "recovery-compensate-012345678901234567890123456789",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	closed, err := store.CloseGate(ctx, "node-compensate", "lifecycle-op")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if closed.PreviousState != domain.EnrollmentGateOpen || closed.Version != 1 || closed.ActiveInstallationID != agentID || closed.ActiveBindingID != enrolled.EnrollmentID {
-		t.Fatalf("close transition = %+v", closed)
-	}
-	replay, err := store.CloseGate(ctx, "node-compensate", "lifecycle-op")
-	if err != nil || replay.Version != closed.Version {
-		t.Fatalf("close replay=%+v err=%v", replay, err)
-	}
-	if err := store.CompleteGate(ctx, "node-compensate", "other-op", closed.Version, domain.EnrollmentGateOpen); !errors.Is(err, domain.ErrEnrollmentNotFound) {
-		t.Fatalf("missing operation completion error=%v", err)
-	}
-	if err := store.CompleteGate(ctx, "node-compensate", "lifecycle-op", closed.Version+1, domain.EnrollmentGateOpen); !errors.Is(err, domain.ErrEnrollmentConflict) {
-		t.Fatalf("wrong version completion error=%v", err)
-	}
-	if err := store.CompleteGate(ctx, "node-compensate", "lifecycle-op", closed.Version, domain.EnrollmentGateOpen); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.CompleteGate(ctx, "node-compensate", "lifecycle-op", closed.Version, domain.EnrollmentGateOpen); err != nil {
-		t.Fatalf("completion replay: %v", err)
-	}
-
-	var gate gateRecord
-	if err := database.Collection(gatesCollectionName).FindOne(ctx, bson.M{"_id": "node-compensate"}).Decode(&gate); err != nil {
-		t.Fatal(err)
-	}
-	if gate.Status != string(domain.EnrollmentGateOpen) || gate.PendingOperationID != "" {
-		t.Fatalf("compensated gate=%+v", gate)
-	}
-}
-
 func TestInstallationLookupsAreSecretFreeAndReflectRevocation(t *testing.T) {
 	ctx, database := newMigrationTestDatabase(t)
 	if err := InitializeSchema(ctx, database); err != nil {
@@ -88,7 +27,7 @@ func TestInstallationLookupsAreSecretFreeAndReflectRevocation(t *testing.T) {
 	}
 	useCases := newTestEnrollmentUseCases(store, store.credentials, usecase.EnrollmentLifetimes{DefaultInviteTTL: 10 * time.Minute, MaximumInviteTTL: time.Hour, RecoveryTTL: 24 * time.Hour}, "wss://fleet.example.test/v1/opamp")
 	invitation, err := useCases.Create.Execute(ctx, usecase.CreateInvitationCommand{
-		OperationID: "operation-installation-read", CorePrincipalID: "core-service", IdempotencyKey: "idempotency-installation-read",
+		CorePrincipalID: "core-service", IdempotencyKey: "idempotency-installation-read",
 		ActorID: "core-service", NodeID: "node-installation-read",
 	})
 	if err != nil {
@@ -149,7 +88,7 @@ func TestRevokedAgentCanReEnrollWithoutLosingCredentialHistory(t *testing.T) {
 	const agentID = "550e8400-e29b-41d4-a716-446655440001"
 	const nodeID = "node-reenroll"
 	firstInvite, err := useCases.Create.Execute(ctx, usecase.CreateInvitationCommand{
-		OperationID: "operation-reenroll-1", CorePrincipalID: "core", IdempotencyKey: "key-reenroll-1",
+		CorePrincipalID: "core", IdempotencyKey: "key-reenroll-1",
 		ActorID: "operator", NodeID: nodeID,
 	})
 	if err != nil {
@@ -183,7 +122,7 @@ func TestRevokedAgentCanReEnrollWithoutLosingCredentialHistory(t *testing.T) {
 		t.Fatalf("old OTLP credential after revoke = %v", err)
 	}
 	secondInvite, err := useCases.Create.Execute(ctx, usecase.CreateInvitationCommand{
-		OperationID: "operation-reenroll-2", CorePrincipalID: "core", IdempotencyKey: "key-reenroll-2",
+		CorePrincipalID: "core", IdempotencyKey: "key-reenroll-2",
 		ActorID: "operator", NodeID: nodeID, TargetAgentID: agentID,
 	})
 	if err != nil {
@@ -264,19 +203,19 @@ func TestEnrollmentCancellationAndAgentCredentialRevocation(t *testing.T) {
 	}
 	useCases := newTestEnrollmentUseCases(store, store.credentials, usecase.EnrollmentLifetimes{DefaultInviteTTL: time.Minute, MaximumInviteTTL: time.Hour, RecoveryTTL: time.Hour}, "wss://fleet.example.test/v1/opamp")
 
-	invitation, err := useCases.Create.Execute(ctx, usecase.CreateInvitationCommand{OperationID: "cancel-op", CorePrincipalID: "core", IdempotencyKey: "cancel-key", ActorID: "operator", NodeID: "node-cancel"})
+	invitation, err := useCases.Create.Execute(ctx, usecase.CreateInvitationCommand{CorePrincipalID: "core", IdempotencyKey: "cancel-key", ActorID: "operator", NodeID: "node-cancel"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := useCases.Cancel.Execute(ctx, invitation.InvitationID, "cancel-op"); err != nil {
+	if err := useCases.Cancel.Execute(ctx, invitation.InvitationID); err != nil {
 		t.Fatal(err)
 	}
-	if err := useCases.Cancel.Execute(ctx, invitation.InvitationID, "cancel-op"); err != nil {
+	if err := useCases.Cancel.Execute(ctx, invitation.InvitationID); err != nil {
 		t.Fatalf("cancel replay: %v", err)
 	}
-	status, err := useCases.Queries.GetStatus(ctx, "cancel-op")
-	if err != nil || status.Status != string(domain.InvitationCancelled) {
-		t.Fatalf("cancelled status=%+v err=%v", status, err)
+	var cancelledRecord invitationRecord
+	if err := database.Collection(invitationsCollectionName).FindOne(ctx, bson.M{"_id": invitation.InvitationID}).Decode(&cancelledRecord); err != nil || cancelledRecord.Status != string(domain.InvitationCancelled) {
+		t.Fatalf("cancelled status=%+v err=%v", cancelledRecord, err)
 	}
 	if _, err := useCases.Exchange.Execute(ctx, usecase.ExchangeInvitationCommand{
 		AttemptID: "cancel-attempt", AgentID: uuid.NewString(), InvitationToken: invitation.Secret,
@@ -286,7 +225,7 @@ func TestEnrollmentCancellationAndAgentCredentialRevocation(t *testing.T) {
 	}
 
 	revokeInvite, err := useCases.Create.Execute(ctx, usecase.CreateInvitationCommand{
-		OperationID: "revoke-op", CorePrincipalID: "core", IdempotencyKey: "revoke-key", ActorID: "operator", NodeID: "node-revoke",
+		CorePrincipalID: "core", IdempotencyKey: "revoke-key", ActorID: "operator", NodeID: "node-revoke",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -342,7 +281,7 @@ func TestRegistryReadsRepresentNodeLessAndRevokedOnlyAgents(t *testing.T) {
 	enrollAgent := func(suffix, nodeID, agentID string) domain.EnrollmentResult {
 		t.Helper()
 		inv, err := useCases.Create.Execute(ctx, usecase.CreateInvitationCommand{
-			OperationID: "op-reg-" + suffix, CorePrincipalID: "core", IdempotencyKey: "key-reg-" + suffix,
+			CorePrincipalID: "core", IdempotencyKey: "key-reg-" + suffix,
 			ActorID: "operator", NodeID: nodeID,
 		})
 		if err != nil {

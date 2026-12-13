@@ -67,6 +67,7 @@ func (h *Handler) AssignAgent(ctx context.Context, req *fleetrolloutv1.AssignAge
 		ManagedBy:      domain.ManagedByManual,
 		OwnerID:        caller.ActorID,
 		ActorID:        caller.ActorID,
+		ForceOverride:  true,
 		IdempotencyKey: caller.IdempotencyKey,
 	})
 	if err != nil {
@@ -242,10 +243,6 @@ func toProtoAssignment(a domain.Assignment) *fleetrolloutv1.Assignment {
 	if !a.EffectiveAt.IsZero() {
 		effAt = timestamppb.New(a.EffectiveAt)
 	}
-	var lastDriftAt *timestamppb.Timestamp
-	if !a.LastDriftAt.IsZero() {
-		lastDriftAt = timestamppb.New(a.LastDriftAt)
-	}
 	return &fleetrolloutv1.Assignment{
 		AgentId:            a.AgentID,
 		EnrollmentId:       a.EnrollmentID,
@@ -256,13 +253,11 @@ func toProtoAssignment(a domain.Assignment) *fleetrolloutv1.Assignment {
 		PreviousRevisionId: a.PreviousRevisionID,
 		ReportedHash:       a.ReportedHash,
 		EffectiveHash:      a.EffectiveHash,
-		State:              toProtoState(a.State),
+		State:              toProtoState(a.DeriveState()),
 		LastError:          a.LastError,
 		UpdatedBy:          a.UpdatedBy,
 		UpdatedAt:          timestamppb.New(a.UpdatedAt),
 		EffectiveAt:        effAt,
-		DriftFailures:      uint32(a.DriftFailures),
-		LastDriftAt:        lastDriftAt,
 	}
 }
 
@@ -270,8 +265,6 @@ func toProtoManagedBy(m domain.ManagedBy) fleetrolloutv1.ManagedBy {
 	switch m {
 	case domain.ManagedByManual:
 		return fleetrolloutv1.ManagedBy_MANAGED_BY_MANUAL
-	case domain.ManagedByDeployment:
-		return fleetrolloutv1.ManagedBy_MANAGED_BY_DEPLOYMENT
 	case domain.ManagedByPolicy:
 		return fleetrolloutv1.ManagedBy_MANAGED_BY_POLICY
 	default:
@@ -281,22 +274,12 @@ func toProtoManagedBy(m domain.ManagedBy) fleetrolloutv1.ManagedBy {
 
 func toProtoState(s domain.AssignmentState) fleetrolloutv1.AssignmentState {
 	switch s {
-	case domain.AssignmentStateDesired:
-		return fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_DESIRED
-	case domain.AssignmentStateReceived:
-		return fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_RECEIVED
-	case domain.AssignmentStateApplying:
-		return fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_APPLYING
-	case domain.AssignmentStateApplied:
-		return fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_APPLIED
-	case domain.AssignmentStateEffective:
-		return fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_EFFECTIVE
-	case domain.AssignmentStateFailed:
-		return fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_FAILED
-	case domain.AssignmentStateConflict:
-		return fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_CONFLICT
-	case domain.AssignmentStateDriftReconcileHalted:
-		return fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_DRIFT_RECONCILE_HALTED
+	case domain.AssignmentStatePending:
+		return fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_PENDING
+	case domain.AssignmentStateConverged:
+		return fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_CONVERGED
+	case domain.AssignmentStateError:
+		return fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_ERROR
 	default:
 		return fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_UNSPECIFIED
 	}
@@ -309,6 +292,7 @@ func toProtoDeployment(d domain.Deployment) *fleetrolloutv1.Deployment {
 			AgentId:            t.AgentID,
 			ManagedBy:          toProtoManagedBy(t.ManagedBy),
 			State:              toProtoTargetState(t.State),
+			AssignmentState:    toProtoState(t.AssignmentState),
 			SkipReason:         t.SkipReason,
 			PreviousRevisionId: t.PreviousRevisionID,
 			LastError:          t.LastError,
@@ -345,12 +329,13 @@ func toProtoDeploymentSummaryItem(d domain.Deployment) *fleetrolloutv1.Deploymen
 
 func toProtoDeploymentSummary(s domain.DeploymentSummary) *fleetrolloutv1.DeploymentSummary {
 	return &fleetrolloutv1.DeploymentSummary{
-		Total:          uint32(s.Total),
-		PendingOffline: uint32(s.PendingOffline),
-		InProgress:     uint32(s.InProgress),
-		Effective:      uint32(s.Effective),
-		Failed:         uint32(s.Failed),
-		Skipped:        uint32(s.Skipped),
+		Total:      uint32(s.Total),
+		Queued:     uint32(s.Queued),
+		Dispatched: uint32(s.Dispatched),
+		Skipped:    uint32(s.Skipped),
+		Pending:    uint32(s.Pending),
+		Converged:  uint32(s.Converged),
+		Error:      uint32(s.Error),
 	}
 }
 
@@ -384,14 +369,10 @@ func fromProtoDeploymentStatus(s fleetrolloutv1.DeploymentStatus) (domain.Deploy
 
 func toProtoTargetState(s domain.TargetState) fleetrolloutv1.DeploymentTargetState {
 	switch s {
-	case domain.TargetStatePendingOffline:
-		return fleetrolloutv1.DeploymentTargetState_DEPLOYMENT_TARGET_STATE_PENDING_OFFLINE
-	case domain.TargetStateInProgress:
-		return fleetrolloutv1.DeploymentTargetState_DEPLOYMENT_TARGET_STATE_IN_PROGRESS
-	case domain.TargetStateEffective:
-		return fleetrolloutv1.DeploymentTargetState_DEPLOYMENT_TARGET_STATE_EFFECTIVE
-	case domain.TargetStateFailed:
-		return fleetrolloutv1.DeploymentTargetState_DEPLOYMENT_TARGET_STATE_FAILED
+	case domain.TargetStateQueued:
+		return fleetrolloutv1.DeploymentTargetState_DEPLOYMENT_TARGET_STATE_QUEUED
+	case domain.TargetStateDispatched:
+		return fleetrolloutv1.DeploymentTargetState_DEPLOYMENT_TARGET_STATE_DISPATCHED
 	case domain.TargetStateSkipped:
 		return fleetrolloutv1.DeploymentTargetState_DEPLOYMENT_TARGET_STATE_SKIPPED
 	default:

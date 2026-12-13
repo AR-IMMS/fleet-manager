@@ -46,8 +46,7 @@ func mapError(err error) error {
 		errors.Is(err, domain.ErrIncompatibleRuntime),
 		errors.Is(err, domain.ErrNoPreviousRevision),
 		errors.Is(err, domain.ErrOwnedByManual),
-		errors.Is(err, domain.ErrDeploymentOwnershipChanged),
-		errors.Is(err, domain.ErrPolicyConflict):
+		errors.Is(err, domain.ErrDeploymentOwnershipChanged):
 		return status.Error(codes.FailedPrecondition, err.Error())
 	case errors.Is(err, domain.ErrDeliveryFailed), errors.Is(err, domain.ErrStoreUnavailable):
 		return status.Error(codes.Unavailable, err.Error())

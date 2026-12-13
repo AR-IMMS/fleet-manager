@@ -40,18 +40,6 @@ func (d *blockingObserverDispatcher) ReleaseManual(context.Context, rolloutport.
 	return rolloutdomain.Assignment{}, nil
 }
 
-func (d *blockingObserverDispatcher) MarkConflict(context.Context, rolloutport.MarkConflictCommand) (rolloutdomain.Assignment, error) {
-	return rolloutdomain.Assignment{}, nil
-}
-
-func (d *blockingObserverDispatcher) RecordDriftFailure(context.Context, rolloutport.RecordDriftFailureCommand) (rolloutdomain.Assignment, error) {
-	return rolloutdomain.Assignment{}, nil
-}
-
-func (d *blockingObserverDispatcher) ResetDriftFailures(context.Context, rolloutport.ResetDriftFailuresCommand) (rolloutdomain.Assignment, error) {
-	return rolloutdomain.Assignment{}, nil
-}
-
 func (d *blockingObserverDispatcher) GetAssignment(context.Context, string) (rolloutdomain.Assignment, error) {
 	return rolloutdomain.Assignment{}, nil
 }

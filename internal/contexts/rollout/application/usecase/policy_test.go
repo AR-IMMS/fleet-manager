@@ -3,7 +3,6 @@ package usecase
 import (
 	"context"
 	"errors"
-	"maps"
 	"strings"
 	"sync"
 	"testing"
@@ -117,18 +116,6 @@ func (d *stubPolicyDispatcher) ReleaseManual(ctx context.Context, cmd port.Relea
 	return d.uc.ReleaseManual(ctx, cmd)
 }
 
-func (d *stubPolicyDispatcher) MarkConflict(ctx context.Context, cmd port.MarkConflictCommand) (domain.Assignment, error) {
-	return d.uc.MarkConflict(ctx, cmd)
-}
-
-func (d *stubPolicyDispatcher) RecordDriftFailure(ctx context.Context, cmd port.RecordDriftFailureCommand) (domain.Assignment, error) {
-	return d.uc.RecordDriftFailure(ctx, cmd)
-}
-
-func (d *stubPolicyDispatcher) ResetDriftFailures(ctx context.Context, cmd port.ResetDriftFailuresCommand) (domain.Assignment, error) {
-	return d.uc.ResetDriftFailures(ctx, cmd)
-}
-
 func (d *stubPolicyDispatcher) GetAssignment(ctx context.Context, id string) (domain.Assignment, error) {
 	return d.uc.GetAssignment(ctx, id)
 }
@@ -143,7 +130,7 @@ func (d *stubPolicyDispatcher) NotifyAgentConnected(ctx context.Context, n port.
 	return err
 }
 
-func TestPolicyEngineManualPrecedenceConflictAndDriftCircuitBreaker(t *testing.T) {
+func TestPolicyEngineManualPrecedenceSpecificityAndDriftSweep(t *testing.T) {
 	agentID := "99999999-9999-4999-8999-999999999999"
 	manualAgentID := "88888888-8888-4888-8888-888888888888"
 	rev1 := "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1"
@@ -164,16 +151,19 @@ func TestPolicyEngineManualPrecedenceConflictAndDriftCircuitBreaker(t *testing.T
 			OwnerID:           "admin-0",
 			DesiredRevisionID: rev1,
 			DesiredHash:       hash1,
+			ReportedHash:      hash1,
 			EffectiveHash:     effHash1,
-			State:             domain.AssignmentStateEffective,
+			ReportedStatus:    "APPLIED",
+			ReportedHealthy:   true,
+			State:             domain.AssignmentStateConverged,
 		},
 	}}
 	delivery := &fakeDelivery{compat: port.CompatibilityCheck{EnrollmentID: "enroll-1", Live: true, OS: "linux", Compatible: true}}
-	uc := AgentReconcilerUseCase{Revisions: revs, Delivery: delivery, Store: assignStore, MaxConsecutiveDriftFailures: 3}
+	uc := AgentReconcilerUseCase{Revisions: revs, Delivery: delivery, Store: assignStore}
 	disp := &stubPolicyDispatcher{store: assignStore, uc: uc}
 	agents := &memAgentDir{agents: map[string]port.LiveAgent{
-		agentID:       {AgentID: agentID, EnrollmentID: "enroll-1", OS: "linux", Env: "prod", ComponentsComplete: true},
-		manualAgentID: {AgentID: manualAgentID, EnrollmentID: "enroll-manual", OS: "linux", Env: "prod", ComponentsComplete: true},
+		agentID:       {AgentID: agentID, EnrollmentID: "enroll-1", OS: "linux", Env: "prod", Online: true, ComponentsComplete: true},
+		manualAgentID: {AgentID: manualAgentID, EnrollmentID: "enroll-manual", OS: "linux", Env: "prod", Online: true, ComponentsComplete: true},
 	}}
 	policyStore := newMemPolicyStore()
 	policyUC := PolicyUseCase{Policies: policyStore, Revisions: revs, Agents: agents, Store: assignStore, Reconciler: disp}
@@ -205,8 +195,8 @@ func TestPolicyEngineManualPrecedenceConflictAndDriftCircuitBreaker(t *testing.T
 		t.Fatalf("unexpected Policy A summary: %+v", resA)
 	}
 	a1, _ := assignStore.GetByAgentID(context.Background(), agentID)
-	if a1.ManagedBy != domain.ManagedByPolicy || a1.State != domain.AssignmentStateReceived || a1.DesiredRevisionID != rev1 {
-		t.Fatalf("expected POLICY/RECEIVED rev1, got %+v", a1)
+	if a1.ManagedBy != domain.ManagedByPolicy || a1.State != domain.AssignmentStatePending || a1.DesiredRevisionID != rev1 {
+		t.Fatalf("expected POLICY/PENDING rev1, got %+v", a1)
 	}
 	// MANUAL stays untouched.
 	m1, _ := assignStore.GetByAgentID(context.Background(), manualAgentID)
@@ -214,14 +204,16 @@ func TestPolicyEngineManualPrecedenceConflictAndDriftCircuitBreaker(t *testing.T
 		t.Fatalf("MANUAL assignment was illegally overwritten: %+v", m1)
 	}
 
-	// Simulate convergence of agentID to EFFECTIVE with effHash1.
-	a1.State = domain.AssignmentStateEffective
-	a1.EffectiveHash = effHash1
+	// Simulate convergence of agentID to CONVERGED with effHash1.
 	a1.ReportedHash = hash1
+	a1.EffectiveHash = effHash1
+	a1.ReportedStatus = "APPLIED"
+	a1.ReportedHealthy = true
+	a1.State = a1.DeriveState()
 	_ = assignStore.Upsert(context.Background(), a1)
 
-	// Create overlapping Policy B targeting rev2 -> fail-safe CONFLICT without pushing rev2.
-	pushesBeforeConflict := delivery.pushedCount
+	// Create less-specific Policy B targeting rev2 -> Policy A (2 keys > 1 key) keeps ownership cleanly.
+	pushesBeforeB := delivery.pushedCount
 	resB, err := policyUC.Create(context.Background(), CreatePolicyRequest{
 		Name:              "prod-linux-b",
 		Selector:          map[string]string{"env": "prod"},
@@ -232,75 +224,33 @@ func TestPolicyEngineManualPrecedenceConflictAndDriftCircuitBreaker(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(resB.ConflictAgents) != 1 || resB.ConflictAgents[0] != agentID {
-		t.Fatalf("expected agentID in ConflictAgents, got %+v", resB)
+	if len(resB.MatchedAgents) != 0 || len(resB.OverriddenWarnings) != 1 || resB.OverriddenWarnings[0].AgentID != agentID || resB.OverriddenWarnings[0].WinningPolicyID != resA.Policy.PolicyID {
+		t.Fatalf("expected OverriddenWarnings naming Policy A, got %+v", resB)
 	}
-	if delivery.pushedCount != pushesBeforeConflict {
-		t.Fatalf("CONFLICT must not push config over OpAMP; before=%d after=%d", pushesBeforeConflict, delivery.pushedCount)
+	if delivery.pushedCount != pushesBeforeB {
+		t.Fatalf("overridden Policy B must not push config over OpAMP; before=%d after=%d", pushesBeforeB, delivery.pushedCount)
 	}
-	aConflict, _ := assignStore.GetByAgentID(context.Background(), agentID)
-	if aConflict.State != domain.AssignmentStateConflict || aConflict.DesiredRevisionID != rev1 {
-		t.Fatalf("expected CONFLICT retaining rev1, got %+v", aConflict)
+	aKeep, _ := assignStore.GetByAgentID(context.Background(), agentID)
+	if aKeep.OwnerID != resA.Policy.PolicyID || aKeep.DesiredRevisionID != rev1 || aKeep.DeriveState() != domain.AssignmentStateConverged {
+		t.Fatalf("expected Policy A retaining CONVERGED rev1, got %+v", aKeep)
 	}
 
-	// Delete Policy B -> conflict resolves cleanly on next evaluation / sweep -> restore EFFECTIVE baseline.
+	// Deleting Policy A promotes Policy B (rev2); deleting Policy B instead leaves Policy A active for drift sweep.
 	_ = policyUC.Delete(context.Background(), resB.Policy.PolicyID, "admin-1")
-	aRestored, _ := assignStore.GetByAgentID(context.Background(), agentID)
-	aRestored.State = domain.AssignmentStateEffective
-	aRestored.EffectiveHash = effHash1
-	aRestored.ReportedHash = hash1
-	_ = assignStore.Upsert(context.Background(), aRestored)
 
-	// RunPeriodicSweep must skip in-flight (DESIRED/RECEIVED/APPLYING/APPLIED), CONFLICT, and DRIFT_RECONCILE_HALTED.
 	driftUC := DriftReconcilerUseCase{
-		Store:                  assignStore,
-		Agents:                 agents,
-		Reconciler:             disp,
-		Policies:               policyUC,
-		MaxConsecutiveFailures: 3,
-		RetryBackoff:           0,
+		Store:      assignStore,
+		Agents:     agents,
+		Reconciler: disp,
+		Policies:   policyUC,
 	}
-	inflight := maps.Clone(map[string]domain.AssignmentState{
-		"in-flight-desired":  domain.AssignmentStateDesired,
-		"in-flight-received": domain.AssignmentStateReceived,
-		"in-flight-applying": domain.AssignmentStateApplying,
-		"in-flight-applied":  domain.AssignmentStateApplied,
-		"halted":             domain.AssignmentStateDriftReconcileHalted,
-	})
-	_ = inflight
-	aRestored.State = domain.AssignmentStateApplying
-	_ = assignStore.Upsert(context.Background(), aRestored)
 	liveCopy := agents.agents[agentID]
 	liveCopy.EffectiveConfigHashHex = strings.Repeat("d", 64)
 	agents.agents[agentID] = liveCopy
 	beforeSweepCnt := disp.assignCnt
-	if count, sErr := driftUC.RunPeriodicSweep(context.Background()); sErr != nil || count != 0 || disp.assignCnt != beforeSweepCnt {
-		t.Fatalf("periodic sweep must skip APPLYING in-flight state, count=%d err=%v", count, sErr)
-	}
-
-	// Restore EFFECTIVE with divergent hash -> sweep triggers drift heal; 3 rejections trip circuit-breaker.
-	aRestored.State = domain.AssignmentStateEffective
-	_ = assignStore.Upsert(context.Background(), aRestored)
-	disp.assignErr = errors.New("collector rejected")
-	fakeNow := time.Date(2026, 12, 9, 2, 0, 0, 0, time.UTC)
-	driftUC.Now = func() time.Time { return fakeNow }
-	driftUC.RetryBackoff = 5 * time.Second
-	for i := 0; i < 3; i++ {
-		_, _ = driftUC.RunPeriodicSweep(context.Background())
-		nowAssign, _ := assignStore.GetByAgentID(context.Background(), agentID)
-		if i < 2 && nowAssign.State != domain.AssignmentStateFailed {
-			t.Fatalf("expected FAILED during retry #%d, got %+v", i+1, nowAssign)
-		}
-		if i == 2 && nowAssign.State != domain.AssignmentStateDriftReconcileHalted {
-			t.Fatalf("expected DRIFT_RECONCILE_HALTED after 3 rejections, got %+v", nowAssign)
-		}
-		fakeNow = fakeNow.Add(10 * time.Second)
-	}
-	// Further sweeps skip DRIFT_RECONCILE_HALTED completely.
-	cntAtHalt := disp.assignCnt
-	_, _ = driftUC.RunPeriodicSweep(context.Background())
-	if disp.assignCnt != cntAtHalt {
-		t.Fatalf("expected halted assignment skipped on sweep, before=%d after=%d", cntAtHalt, disp.assignCnt)
+	count, sErr := driftUC.RunPeriodicSweep(context.Background())
+	if sErr != nil || count != 1 || disp.assignCnt != beforeSweepCnt+1 {
+		t.Fatalf("expected periodic sweep to heal drifted assignment, count=%d err=%v", count, sErr)
 	}
 }
 
@@ -323,8 +273,9 @@ func TestSameHashLiveReassignAndWipedStateDriftDetection(t *testing.T) {
 			DesiredHash:       hash1,
 			ReportedHash:      hash1,
 			EffectiveHash:     effHash1,
-			State:             domain.AssignmentStateConflict,
-			LastError:         "conflicting policies",
+			ReportedStatus:    "FAILED",
+			State:             domain.AssignmentStateError,
+			LastError:         "previous failure",
 		},
 	}}
 	delivery := &fakeDelivery{compat: port.CompatibilityCheck{
@@ -339,22 +290,23 @@ func TestSameHashLiveReassignAndWipedStateDriftDetection(t *testing.T) {
 	}}
 	uc := AgentReconcilerUseCase{Revisions: revs, Delivery: delivery, Store: assignStore}
 
-	// Same-hash live re-assign (CONFLICT -> MANUAL) converges immediately without pushing duplicate OpAMP config.
+	// Same-hash live re-assign (ERROR -> MANUAL) converges immediately without pushing duplicate OpAMP config.
 	assigned, err := uc.Assign(context.Background(), port.AssignCommand{
-		AgentID:    agentID,
-		RevisionID: rev1,
-		ManagedBy:  domain.ManagedByManual,
-		OwnerID:    "admin-lock",
-		ActorID:    "admin-lock",
+		AgentID:       agentID,
+		RevisionID:    rev1,
+		ManagedBy:     domain.ManagedByManual,
+		OwnerID:       "admin-lock",
+		ActorID:       "admin-lock",
+		ForceOverride: true,
 	})
 	if err != nil {
 		t.Fatalf("Assign failed: %v", err)
 	}
-	if assigned.State != domain.AssignmentStateEffective || assigned.ManagedBy != domain.ManagedByManual || assigned.EffectiveHash != effHash1 || delivery.pushedCount != 0 {
-		t.Fatalf("expected immediate MANUAL/EFFECTIVE without OpAMP re-push, got assigned=%+v pushedCount=%d", assigned, delivery.pushedCount)
+	if assigned.DeriveState() != domain.AssignmentStateConverged || assigned.ManagedBy != domain.ManagedByManual || assigned.EffectiveHash != effHash1 || delivery.pushedCount != 0 {
+		t.Fatalf("expected immediate MANUAL/CONVERGED without OpAMP re-push, got assigned=%+v pushedCount=%d", assigned, delivery.pushedCount)
 	}
 
-	// Wiped-stateDir live session (ComponentsComplete=true, empty live hashes) triggers drift heal in RunPeriodicSweep.
+	// Wiped-stateDir live session (Online=true, ComponentsComplete=true, empty live hashes) triggers drift heal in RunPeriodicSweep.
 	_ = assignStore.Upsert(context.Background(), domain.Assignment{
 		AgentID:           agentID,
 		EnrollmentID:      "enroll-2",
@@ -364,7 +316,9 @@ func TestSameHashLiveReassignAndWipedStateDriftDetection(t *testing.T) {
 		DesiredHash:       hash1,
 		ReportedHash:      hash1,
 		EffectiveHash:     effHash1,
-		State:             domain.AssignmentStateEffective,
+		ReportedStatus:    "APPLIED",
+		ReportedHealthy:   true,
+		State:             domain.AssignmentStateConverged,
 	})
 	delivery.compat.EnrollmentID = "enroll-2"
 	delivery.compat.LiveReportedHashHex = ""
@@ -372,7 +326,7 @@ func TestSameHashLiveReassignAndWipedStateDriftDetection(t *testing.T) {
 	delivery.compat.LiveRemoteConfigStatus = ""
 	disp := &stubPolicyDispatcher{store: assignStore, uc: uc}
 	agents := &memAgentDir{agents: map[string]port.LiveAgent{
-		agentID: {AgentID: agentID, EnrollmentID: "enroll-2", OS: "linux", Env: "prod", ComponentsComplete: true},
+		agentID: {AgentID: agentID, EnrollmentID: "enroll-2", OS: "linux", Env: "prod", Online: true, ComponentsComplete: true},
 	}}
 	driftUC := DriftReconcilerUseCase{
 		Store:      assignStore,
@@ -424,6 +378,30 @@ func (s *syncCASAssignmentStore) ListPolicyManaged(context.Context) ([]domain.As
 	return out, nil
 }
 
+func (s *syncCASAssignmentStore) ListPending(context.Context) ([]domain.Assignment, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []domain.Assignment
+	for _, a := range s.byAgent {
+		if a.DeriveState() == domain.AssignmentStatePending {
+			out = append(out, a)
+		}
+	}
+	return out, nil
+}
+
+func (s *syncCASAssignmentStore) FindByAgentIDs(_ context.Context, agentIDs []string) (map[string]domain.Assignment, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make(map[string]domain.Assignment, len(agentIDs))
+	for _, id := range agentIDs {
+		if a, ok := s.byAgent[id]; ok {
+			out[id] = a
+		}
+	}
+	return out, nil
+}
+
 type serializedTestDispatcher struct {
 	mu sync.Mutex
 	uc AgentReconcilerUseCase
@@ -445,24 +423,6 @@ func (d *serializedTestDispatcher) ReleaseManual(ctx context.Context, cmd port.R
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.uc.ReleaseManual(ctx, cmd)
-}
-
-func (d *serializedTestDispatcher) MarkConflict(ctx context.Context, cmd port.MarkConflictCommand) (domain.Assignment, error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.uc.MarkConflict(ctx, cmd)
-}
-
-func (d *serializedTestDispatcher) RecordDriftFailure(ctx context.Context, cmd port.RecordDriftFailureCommand) (domain.Assignment, error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.uc.RecordDriftFailure(ctx, cmd)
-}
-
-func (d *serializedTestDispatcher) ResetDriftFailures(ctx context.Context, cmd port.ResetDriftFailuresCommand) (domain.Assignment, error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.uc.ResetDriftFailures(ctx, cmd)
 }
 
 func (d *serializedTestDispatcher) GetAssignment(ctx context.Context, id string) (domain.Assignment, error) {
@@ -521,9 +481,11 @@ func TestConcurrentDriftAndResetCannotOverwriteManualOwnership(t *testing.T) {
 		OwnerID:           policyID,
 		DesiredRevisionID: rev1,
 		DesiredHash:       hash1,
+		ReportedHash:      hash1,
 		EffectiveHash:     hash1,
-		State:             domain.AssignmentStateEffective,
-		DriftFailures:     2,
+		ReportedStatus:    "APPLIED",
+		ReportedHealthy:   true,
+		State:             domain.AssignmentStateConverged,
 		UpdatedBy:         "policy-engine",
 		UpdatedAt:         time.Now().UTC(),
 	}
@@ -534,15 +496,10 @@ func TestConcurrentDriftAndResetCannotOverwriteManualOwnership(t *testing.T) {
 	delivery := &syncFakeDelivery{
 		compat: port.CompatibilityCheck{EnrollmentID: "enroll-race", Live: true, OS: "linux", Compatible: true},
 	}
-	uc := AgentReconcilerUseCase{Revisions: revs, Delivery: delivery, Store: store, MaxConsecutiveDriftFailures: 3}
+	uc := AgentReconcilerUseCase{Revisions: revs, Delivery: delivery, Store: store}
 	disp := &serializedTestDispatcher{uc: uc}
 
 	driftUC := DriftReconcilerUseCase{
-		Store:                  store,
-		Reconciler:             disp,
-		MaxConsecutiveFailures: 3,
-	}
-	policyUC := PolicyUseCase{
 		Store:      store,
 		Reconciler: disp,
 	}
@@ -553,34 +510,24 @@ func TestConcurrentDriftAndResetCannotOverwriteManualOwnership(t *testing.T) {
 		t.Fatalf("GetByAgentID failed: %v", err)
 	}
 
-	// Assign MANUAL ownership, then race reconcileDrifted (both circuit-breaker & delivery failure)
-	// and resetHaltedForPolicy against MANUAL ownership.
+	// Assign MANUAL ownership, then race reconcileDrifted against MANUAL ownership.
 	if _, err := disp.Assign(context.Background(), port.AssignCommand{
-		AgentID:    agentID,
-		RevisionID: rev2,
-		ManagedBy:  domain.ManagedByManual,
-		OwnerID:    "operator-manual",
-		ActorID:    "operator-manual",
+		AgentID:       agentID,
+		RevisionID:    rev2,
+		ManagedBy:     domain.ManagedByManual,
+		OwnerID:       "operator-manual",
+		ActorID:       "operator-manual",
+		ForceOverride: true,
 	}); err != nil {
 		t.Fatalf("MANUAL Assign failed: %v", err)
 	}
 
 	var wg sync.WaitGroup
 	for i := 0; i < 8; i++ {
-		wg.Add(3)
-		go func() {
-			defer wg.Done()
-			staleHalted := stalePolicySnapshot
-			staleHalted.DriftFailures = 3
-			_, _ = driftUC.reconcileDrifted(context.Background(), staleHalted, "race-circuit-breaker")
-		}()
+		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			_, _ = driftUC.reconcileDrifted(context.Background(), stalePolicySnapshot, "race-drift")
-		}()
-		go func() {
-			defer wg.Done()
-			_ = policyUC.resetHaltedForPolicy(context.Background(), policyID)
 		}()
 	}
 	wg.Wait()

@@ -3,52 +3,71 @@ package mongodb
 import (
 	"context"
 	"errors"
+	"time"
 
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
-const observationsCollectionName = "identity_latest_observations"
-
-type observationRecord struct {
-	EnrollmentID string             `bson:"_id"`
-	AgentID      string             `bson:"agent_id"`
-	Generation   uint64             `bson:"generation"`
-	Evidence     domain.Observation `bson:"evidence"`
-}
-
-// MongoObservationStore owns bounded, normalized latest facts. It never stores
-// raw messages, config bodies, errors, or credentials. No session is persisted.
+// MongoObservationStore persists bounded runtime observations directly on identity_agents.
+// It never stores raw messages, config bodies, errors, or credentials.
 type MongoObservationStore struct{ database *mongo.Database }
+
+var (
+	_ port.ObservationStore     = (*MongoObservationStore)(nil)
+	_ port.BulkObservationStore = (*MongoObservationStore)(nil)
+	_ port.AgentRuntimeReader   = (*MongoObservationStore)(nil)
+)
 
 func NewMongoObservationStore(database *mongo.Database) *MongoObservationStore {
 	return &MongoObservationStore{database: database}
+}
+
+func normalizePersistedObservation(obs domain.Observation) (domain.Observation, time.Time) {
+	// Sequence numbers are connection-local; avoid BSON uint64 overflow. Persist
+	// only the known relevant capability bits, never arbitrary client bits.
+	obs.Sequence = 0
+	obs.AdvertisedCapabilities &= 0x6802
+	lastSeen := obs.ReceivedAt.UTC()
+	if lastSeen.IsZero() {
+		lastSeen = time.Now().UTC()
+	}
+	return obs, lastSeen
+}
+
+func buildObservationUpdateModel(id domain.AgentID, enrollment string, generation uint64, observation domain.Observation) (bson.M, bson.M) {
+	normalized, lastSeen := normalizePersistedObservation(observation)
+	filter := bson.M{
+		"_id": id.String(),
+		"$or": bson.A{
+			bson.M{"enrollment_id": bson.M{"$ne": enrollment}},
+			bson.M{"observation_generation": bson.M{"$lt": generation}},
+			bson.M{"observation_generation": bson.M{"$exists": false}},
+		},
+	}
+	update := bson.M{
+		"$set": bson.M{
+			"last_seen_at":           lastSeen,
+			"enrollment_id":          enrollment,
+			"observation_generation": generation,
+			"observation":            normalized,
+		},
+		"$setOnInsert": bson.M{
+			"registered_at": lastSeen,
+		},
+	}
+	return filter, update
 }
 
 func (s *MongoObservationStore) SaveObservation(ctx context.Context, id domain.AgentID, enrollment string, generation uint64, observation domain.Observation) (bool, error) {
 	if !id.Valid() || !domain.IsValidUUIDv4(enrollment) || generation == 0 {
 		return false, domain.ErrEnrollmentConflict
 	}
-	// Sequence numbers are connection-local; avoid BSON uint64 overflow. Persist
-	// only the known relevant capability bits, never arbitrary client bits.
-	observation.Sequence = 0
-	observation.AdvertisedCapabilities &= 0x6802
-	filter := bson.M{
-		"_id":      enrollment,
-		"agent_id": id.String(),
-		"$or": bson.A{
-			bson.M{"generation": bson.M{"$lt": generation}},
-			bson.M{"generation": bson.M{"$exists": false}},
-		},
-	}
-	update := bson.M{"$set": bson.M{
-		"agent_id":   id.String(),
-		"generation": generation,
-		"evidence":   observation,
-	}}
-	result, err := s.database.Collection(observationsCollectionName).UpdateOne(ctx, filter, update, options.UpdateOne().SetUpsert(true))
+	filter, update := buildObservationUpdateModel(id, enrollment, generation, observation)
+	result, err := s.database.Collection(agentsCollectionName).UpdateOne(ctx, filter, update, options.UpdateOne().SetUpsert(true))
 	if err != nil {
 		if mongo.IsDuplicateKeyError(err) {
 			_, currentGeneration, found, loadErr := s.LoadObservation(ctx, id, enrollment)
@@ -67,14 +86,152 @@ func (s *MongoObservationStore) SaveObservation(ctx context.Context, id domain.A
 	return result.MatchedCount > 0 || result.UpsertedCount > 0, nil
 }
 
+// SaveObservationsBulk persists coalesced agent observation updates in a single unordered BulkWrite.
+func (s *MongoObservationStore) SaveObservationsBulk(ctx context.Context, items []port.AgentObservationBatchItem) error {
+	if len(items) == 0 {
+		return nil
+	}
+	models := make([]mongo.WriteModel, 0, len(items))
+	for _, item := range items {
+		if !item.AgentID.Valid() || !domain.IsValidUUIDv4(item.EnrollmentID) || item.Generation == 0 {
+			continue
+		}
+		filter, update := buildObservationUpdateModel(item.AgentID, item.EnrollmentID, item.Generation, item.Observation)
+		models = append(models, mongo.NewUpdateOneModel().SetFilter(filter).SetUpdate(update).SetUpsert(true))
+	}
+	if len(models) == 0 {
+		return nil
+	}
+	if _, err := s.database.Collection(agentsCollectionName).BulkWrite(ctx, models, options.BulkWrite().SetOrdered(false)); err != nil {
+		var bwe mongo.BulkWriteException
+		if errors.As(err, &bwe) {
+			// Ignore duplicate key errors caused by stale generation races against concurrent writers.
+			onlyDup := len(bwe.WriteErrors) > 0
+			for _, we := range bwe.WriteErrors {
+				if we.Code != 11000 {
+					onlyDup = false
+					break
+				}
+			}
+			if onlyDup {
+				return nil
+			}
+		}
+		return domain.ErrEnrollmentUnavailable
+	}
+	return nil
+}
+
 func (s *MongoObservationStore) LoadObservation(ctx context.Context, id domain.AgentID, enrollment string) (domain.Observation, uint64, bool, error) {
-	var record observationRecord
-	err := s.database.Collection(observationsCollectionName).FindOne(ctx, bson.M{"_id": enrollment, "agent_id": id.String()}).Decode(&record)
+	var record agentRecord
+	err := s.database.Collection(agentsCollectionName).FindOne(ctx, bson.M{
+		"_id":           id.String(),
+		"enrollment_id": enrollment,
+	}).Decode(&record)
 	if errors.Is(err, mongo.ErrNoDocuments) {
 		return domain.Observation{}, 0, false, nil
 	}
 	if err != nil {
 		return domain.Observation{}, 0, false, domain.ErrEnrollmentUnavailable
 	}
-	return record.Evidence, record.Generation, true, nil
+	if record.Observation == nil {
+		return domain.Observation{}, 0, false, nil
+	}
+	return record.Observation.Clone(), record.ObservationGeneration, true, nil
+}
+
+// LoadAgentRuntime reads the persisted identity + observation snapshot for one Agent.
+func (s *MongoObservationStore) LoadAgentRuntime(ctx context.Context, id domain.AgentID) (domain.AgentRuntimeSnapshot, bool, error) {
+	if !id.Valid() {
+		return domain.AgentRuntimeSnapshot{}, false, domain.ErrInvalidAgentID
+	}
+	var agent agentRecord
+	err := s.database.Collection(agentsCollectionName).FindOne(ctx, bson.M{"_id": id.String()}).Decode(&agent)
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		return domain.AgentRuntimeSnapshot{}, false, nil
+	}
+	if err != nil {
+		return domain.AgentRuntimeSnapshot{}, false, domain.ErrEnrollmentUnavailable
+	}
+
+	var activeEnrollment enrollmentRecord
+	enrErr := s.database.Collection(enrollmentsCollectionName).FindOne(ctx, bson.M{
+		"agent_id": id.String(),
+		"status":   string(domain.EnrollmentActive),
+	}).Decode(&activeEnrollment)
+	if enrErr != nil && !errors.Is(enrErr, mongo.ErrNoDocuments) {
+		return domain.AgentRuntimeSnapshot{}, false, domain.ErrEnrollmentUnavailable
+	}
+
+	snap := domain.AgentRuntimeSnapshot{
+		AgentID: id,
+		Active:  enrErr == nil,
+	}
+	if enrErr == nil {
+		snap.EnrollmentID = activeEnrollment.ID
+		if agent.EnrollmentID == activeEnrollment.ID {
+			if agent.LastSeenAt != nil {
+				snap.LastSeenAt = agent.LastSeenAt.UTC()
+			}
+			if agent.Observation != nil {
+				snap.Observation = agent.Observation.Clone()
+			}
+		}
+	}
+	return snap, true, nil
+}
+
+// ListActiveAgentRuntimes reads all ACTIVE enrollments joined with persisted identity_agents observations.
+func (s *MongoObservationStore) ListActiveAgentRuntimes(ctx context.Context) ([]domain.AgentRuntimeSnapshot, error) {
+	pipeline := mongo.Pipeline{
+		{{Key: "$match", Value: bson.M{"status": string(domain.EnrollmentActive)}}},
+		{{Key: "$lookup", Value: bson.D{
+			{Key: "from", Value: agentsCollectionName},
+			{Key: "localField", Value: "agent_id"},
+			{Key: "foreignField", Value: "_id"},
+			{Key: "as", Value: "agent"},
+		}}},
+		{{Key: "$project", Value: bson.M{
+			"enrollment_id": "$_id",
+			"agent_id":      1,
+			"agent":         bson.M{"$arrayElemAt": bson.A{"$agent", 0}},
+		}}},
+	}
+	cursor, err := s.database.Collection(enrollmentsCollectionName).Aggregate(ctx, pipeline)
+	if err != nil {
+		return nil, domain.ErrEnrollmentUnavailable
+	}
+	defer func() { _ = cursor.Close(ctx) }()
+
+	var rows []struct {
+		EnrollmentID string       `bson:"enrollment_id"`
+		AgentID      string       `bson:"agent_id"`
+		Agent        *agentRecord `bson:"agent"`
+	}
+	if err := cursor.All(ctx, &rows); err != nil {
+		return nil, domain.ErrEnrollmentUnavailable
+	}
+
+	out := make([]domain.AgentRuntimeSnapshot, 0, len(rows))
+	for _, row := range rows {
+		id, err := domain.ParseAgentID(row.AgentID)
+		if err != nil {
+			continue
+		}
+		snap := domain.AgentRuntimeSnapshot{
+			AgentID:      id,
+			EnrollmentID: row.EnrollmentID,
+			Active:       true,
+		}
+		if row.Agent != nil && row.Agent.EnrollmentID == row.EnrollmentID {
+			if row.Agent.LastSeenAt != nil {
+				snap.LastSeenAt = row.Agent.LastSeenAt.UTC()
+			}
+			if row.Agent.Observation != nil {
+				snap.Observation = row.Agent.Observation.Clone()
+			}
+		}
+		out = append(out, snap)
+	}
+	return out, nil
 }

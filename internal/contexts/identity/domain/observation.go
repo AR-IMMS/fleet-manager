@@ -10,8 +10,29 @@ type Description struct {
 	Hostname       string
 	OS             string
 	Architecture   string
-	Env            string            `bson:"-"`
-	HostTags       map[string]string `bson:"-"`
+	Env            string
+	HostTags       map[string]string
+}
+
+// OnlineConnectivityWindow is the freshness window used to derive ONLINE vs OFFLINE
+// connectivity from persisted identity_agents.last_seen_at timestamps.
+const OnlineConnectivityWindow = 90 * time.Second
+
+// IsOnlineAt computes derived connectivity from last_seen_at against now.
+func IsOnlineAt(lastSeenAt, now time.Time) bool {
+	if lastSeenAt.IsZero() {
+		return false
+	}
+	return now.UTC().Sub(lastSeenAt.UTC()) < OnlineConnectivityWindow
+}
+
+// AgentRuntimeSnapshot carries persisted identity + observation state for an Agent.
+type AgentRuntimeSnapshot struct {
+	AgentID      AgentID
+	EnrollmentID string
+	Active       bool
+	LastSeenAt   time.Time
+	Observation  Observation
 }
 
 // LiveAgentDescriptor captures bounded live session attributes and config hashes for downstream evaluation.
@@ -55,10 +76,12 @@ type Observation struct {
 	Components             ComponentInventory
 	Health                 string
 	HealthAt               time.Time
-	HealthDetail           ComponentHealthSummary `bson:"-"`
+	HealthDetail           ComponentHealthSummary
 	RemoteConfigStatus     string
 	RemoteConfigStatusAt   time.Time
 	EffectiveConfigSeenAt  time.Time
+	EffectiveConfigHashHex string
+	ReportedConfigHashHex  string
 	AdvertisedCapabilities uint64
 	CapabilitiesAt         time.Time
 	Sequence               uint64

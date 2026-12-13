@@ -49,7 +49,6 @@ func TestApplicationRunStartsAuthenticatedOpAMPAndShutsDown(t *testing.T) {
 	}
 	agentID := uuid.NewString()
 	invitation, err := (identityusecase.CreateInvitationUseCase{Store: store, Lifetimes: lifetimes}).Execute(ctx, identityusecase.CreateInvitationCommand{
-		OperationID:     "supervisor-enrollment-" + uuid.NewString(),
 		CorePrincipalID: "fleet-application-integration",
 		IdempotencyKey:  "supervisor-idempotency-" + uuid.NewString(),
 		ActorID:         "core-service", NodeID: "supervisor-node-" + uuid.NewString(),

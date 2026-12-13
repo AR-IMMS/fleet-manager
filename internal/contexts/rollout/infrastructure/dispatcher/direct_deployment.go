@@ -1,51 +1,18 @@
-package restateclient
+package dispatcher
 
 import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/application/port"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/application/usecase"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/domain"
-	"github.com/restatedev/sdk-go/ingress"
 )
 
-// RestateDeploymentDispatcher submits BulkDeploymentWorkflow runs to Restate Ingress.
-type RestateDeploymentDispatcher struct {
-	client *ingress.Client
-}
-
-// NewRestateDeploymentDispatcher builds an async Restate Workflow dispatcher for bulk rollouts.
-func NewRestateDeploymentDispatcher(ingressURL, authKey string) (*RestateDeploymentDispatcher, error) {
-	if strings.TrimSpace(ingressURL) == "" {
-		return nil, errors.New("restate ingress URL is required")
-	}
-	var opts []ingress.ClientOption
-	if strings.TrimSpace(authKey) != "" {
-		opts = append(opts, ingress.WithAuthKey(strings.TrimSpace(authKey)))
-	}
-	return &RestateDeploymentDispatcher{
-		client: ingress.NewClient(strings.TrimRight(ingressURL, "/"), opts...),
-	}, nil
-}
-
-// StartDeployment asynchronously triggers BulkDeploymentWorkflow.Run for DeploymentID.
-func (d *RestateDeploymentDispatcher) StartDeployment(ctx context.Context, cmd port.RunDeploymentCommand) error {
-	if !domain.IsValidUUID(cmd.DeploymentID) {
-		return fmt.Errorf("%w: deployment_id must be a canonical lowercase UUID", domain.ErrInvalidRequest)
-	}
-	wf := ingress.Workflow[port.RunDeploymentCommand, struct {
-		DeploymentID string `json:"deployment_id"`
-	}](d.client, "BulkDeploymentWorkflow", cmd.DeploymentID, "Run")
-	_, err := wf.Send(ctx, cmd)
-	return err
-}
-
-// DirectDeploymentDispatcher runs bounded concurrent bulk fan-out in-process when Restate is disabled.
+// DirectDeploymentDispatcher runs bounded concurrent bulk fan-out in-process when NATS is disabled.
 type DirectDeploymentDispatcher struct {
 	reconciler port.ReconcilerDispatcher
 	store      port.DeploymentStore
@@ -88,7 +55,7 @@ func (d *DirectDeploymentDispatcher) StartDeployment(_ context.Context, cmd port
 				assignment, err := d.reconciler.Assign(runCtx, port.AssignCommand{
 					AgentID:        id,
 					RevisionID:     cmd.RevisionID,
-					ManagedBy:      domain.ManagedByDeployment,
+					ManagedBy:      domain.ManagedByManual,
 					OwnerID:        cmd.DeploymentID,
 					ActorID:        cmd.ActorID,
 					ForceOverride:  cmd.ForceOverride,

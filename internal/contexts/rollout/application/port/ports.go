@@ -27,7 +27,7 @@ type RevisionReader interface {
 	GetValidatedRevision(ctx context.Context, revisionID string) (RevisionSnapshot, error)
 }
 
-// CompatibilityCheck captures live-lease eligibility before pushing remote config.
+// CompatibilityCheck captures Agent runtime eligibility before pushing remote config.
 type CompatibilityCheck struct {
 	EnrollmentID           string
 	Live                   bool
@@ -41,7 +41,7 @@ type CompatibilityCheck struct {
 	LiveHealthy            bool
 }
 
-// AgentDeliveryPort checks live lease compatibility and delivers OpAMP RemoteConfig.
+// AgentDeliveryPort checks Agent runtime compatibility and delivers OpAMP RemoteConfig.
 type AgentDeliveryPort interface {
 	CheckLiveCompatibility(ctx context.Context, agentID string, required []RevisionComponent) (CompatibilityCheck, error)
 	PushRemoteConfig(ctx context.Context, agentID, enrollmentID string, cfgHash []byte, rawYAML []byte) error
@@ -52,6 +52,8 @@ type AssignmentStore interface {
 	GetByAgentID(ctx context.Context, agentID string) (domain.Assignment, error)
 	Upsert(ctx context.Context, assignment domain.Assignment) error
 	ListPolicyManaged(ctx context.Context) ([]domain.Assignment, error)
+	ListPending(ctx context.Context) ([]domain.Assignment, error)
+	FindByAgentIDs(ctx context.Context, agentIDs []string) (map[string]domain.Assignment, error)
 }
 
 // AssignCommand instructs AgentReconciler to assign a revision to an Agent.
@@ -89,7 +91,7 @@ type StatusNotification struct {
 }
 
 // AgentConnectedNotification notifies AgentReconciler that an Agent came online or
-// completed its AvailableComponents inventory so deferred PENDING_OFFLINE deployments can resume.
+// completed its AvailableComponents inventory.
 type AgentConnectedNotification struct {
 	AgentID            string
 	EnrollmentID       string
@@ -98,38 +100,11 @@ type AgentConnectedNotification struct {
 	ConnectedAt        time.Time
 }
 
-// MarkConflictCommand transitions a non-MANUAL Agent into CONFLICT fail-safe without pushing config.
-type MarkConflictCommand struct {
-	AgentID       string
-	EnrollmentID  string
-	OwnerID       string
-	ConflictError string
-	ActorID       string
-}
-
-// RecordDriftFailureCommand records a POLICY drift reconciliation failure inside AgentReconciler.
-type RecordDriftFailureCommand struct {
-	AgentID      string
-	OwnerID      string
-	MaxFailures  int
-	ErrorMessage string
-	FailedAt     time.Time
-}
-
-// ResetDriftFailuresCommand clears drift failure counters for a POLICY-owned Assignment inside AgentReconciler.
-type ResetDriftFailuresCommand struct {
-	AgentID  string
-	PolicyID string
-}
-
-// ReconcilerDispatcher serializes AgentReconciler commands per agent_id via Restate or Direct lock.
+// ReconcilerDispatcher serializes AgentReconciler commands per agent_id.
 type ReconcilerDispatcher interface {
 	Assign(ctx context.Context, cmd AssignCommand) (domain.Assignment, error)
 	Rollback(ctx context.Context, cmd RollbackCommand) (domain.Assignment, error)
 	ReleaseManual(ctx context.Context, cmd ReleaseManualCommand) (domain.Assignment, error)
-	MarkConflict(ctx context.Context, cmd MarkConflictCommand) (domain.Assignment, error)
-	RecordDriftFailure(ctx context.Context, cmd RecordDriftFailureCommand) (domain.Assignment, error)
-	ResetDriftFailures(ctx context.Context, cmd ResetDriftFailuresCommand) (domain.Assignment, error)
 	GetAssignment(ctx context.Context, agentID string) (domain.Assignment, error)
 	NotifyStatus(ctx context.Context, notification StatusNotification) error
 	NotifyAgentConnected(ctx context.Context, notification AgentConnectedNotification) error
@@ -143,7 +118,6 @@ type DeploymentTargetUpdate struct {
 	PreviousRevisionID string
 	LastError          string
 	UpdatedAt          time.Time
-	OnlyIfRevisionHash string
 	OnlyIfCurrentState domain.TargetState
 }
 
@@ -160,13 +134,12 @@ type DeploymentPage struct {
 	NextCursor string
 }
 
-// DeploymentStore persists immutable target snapshot deployments and per-target state transitions.
+// DeploymentStore persists immutable target snapshot deployments and per-target dispatch transitions.
 type DeploymentStore interface {
 	CreateOrGetByIdempotencyKey(ctx context.Context, dep domain.Deployment) (stored domain.Deployment, deduplicated bool, err error)
 	GetByID(ctx context.Context, deploymentID string) (domain.Deployment, error)
 	List(ctx context.Context, query DeploymentListQuery) (DeploymentPage, error)
 	UpdateTarget(ctx context.Context, deploymentID, agentID string, update DeploymentTargetUpdate) (domain.Deployment, bool, error)
-	FindPendingOfflineByAgentID(ctx context.Context, agentID string) ([]domain.Deployment, error)
 }
 
 // RunDeploymentCommand triggers bounded concurrent fan-out of a persisted Deployment.
@@ -179,15 +152,16 @@ type RunDeploymentCommand struct {
 	MaxConcurrency int      `json:"max_concurrency"`
 }
 
-// DeploymentDispatcher starts async bulk rollout fan-out via Restate Workflow or bounded direct pool.
+// DeploymentDispatcher starts async bulk rollout fan-out.
 type DeploymentDispatcher interface {
 	StartDeployment(ctx context.Context, cmd RunDeploymentCommand) error
 }
 
-// LiveAgent describes an online Agent's selector attributes and observed config hashes.
+// LiveAgent describes an active Agent's selector attributes, online state, and observed config hashes.
 type LiveAgent struct {
 	AgentID                string
 	EnrollmentID           string
+	Online                 bool
 	OS                     string
 	Env                    string
 	HostTags               map[string]string
@@ -206,7 +180,7 @@ func (a LiveAgent) Labels() domain.AgentLabels {
 	}
 }
 
-// AgentDirectoryPort lists currently live Agents from identity session state.
+// AgentDirectoryPort lists active Agents (online and offline) from persisted identity state.
 type AgentDirectoryPort interface {
 	ListAgents() []LiveAgent
 	GetAgent(agentID string) (LiveAgent, bool)

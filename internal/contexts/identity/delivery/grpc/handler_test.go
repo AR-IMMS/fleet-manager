@@ -33,9 +33,6 @@ type stubStore struct {
 	lastCreate  domain.EnrollmentInvitation
 	cancelErr   error
 	cancelledID string
-	cancelledOp string
-	statusResp  domain.EnrollmentStatusSummary
-	statusErr   error
 	agentResp   domain.EnrollmentInstallation
 	agentErr    error
 	pageResp    port.InstallationPage
@@ -43,9 +40,8 @@ type stubStore struct {
 	lastQuery   port.InstallationListQuery
 	nodeResp    domain.EnrollmentInstallation
 	nodeErr     error
-	closeResp   port.EnrollmentGateTransition
-	closeErr    error
-	completeErr error
+	revokeCmds  []port.RevokeAgentCommand
+	revokeErr   error
 	summaryResp domain.InventorySummary
 	summaryErr  error
 }
@@ -54,8 +50,8 @@ func (s *stubStore) CreateInvitation(_ context.Context, inv domain.EnrollmentInv
 	s.lastCreate = inv
 	return s.createResp, s.createErr
 }
-func (s *stubStore) CancelInvitation(_ context.Context, id, op string) error {
-	s.cancelledID, s.cancelledOp = id, op
+func (s *stubStore) CancelInvitation(_ context.Context, id string) error {
+	s.cancelledID = id
 	return s.cancelErr
 }
 func (s *stubStore) Enroll(context.Context, domain.EnrollmentAttempt) (domain.EnrollmentResult, error) {
@@ -63,9 +59,6 @@ func (s *stubStore) Enroll(context.Context, domain.EnrollmentAttempt) (domain.En
 }
 func (s *stubStore) Recover(context.Context, string, string, string) (domain.EnrollmentResult, error) {
 	return domain.EnrollmentResult{}, nil
-}
-func (s *stubStore) GetStatus(context.Context, string) (domain.EnrollmentStatusSummary, error) {
-	return s.statusResp, s.statusErr
 }
 func (s *stubStore) GetInstallationByAgentID(context.Context, string) (domain.EnrollmentInstallation, error) {
 	return s.agentResp, s.agentErr
@@ -77,11 +70,9 @@ func (s *stubStore) ListInstallations(_ context.Context, q port.InstallationList
 	s.lastQuery = q
 	return s.pageResp, s.pageErr
 }
-func (s *stubStore) CloseGate(context.Context, string, string) (port.EnrollmentGateTransition, error) {
-	return s.closeResp, s.closeErr
-}
-func (s *stubStore) CompleteGate(context.Context, string, string, int64, domain.EnrollmentGateStatus) error {
-	return s.completeErr
+func (s *stubStore) RevokeAgent(_ context.Context, cmd port.RevokeAgentCommand) error {
+	s.revokeCmds = append(s.revokeCmds, cmd)
+	return s.revokeErr
 }
 func (s *stubStore) GetInventorySummary(_ context.Context, now, _ time.Time, _ port.InventorySummarySessionSnapshot) (domain.InventorySummary, error) {
 	if s.summaryErr != nil {
@@ -104,7 +95,7 @@ func newBufConnClient(t *testing.T, store *stubStore, coreCN string) fleetv1.Fle
 	handler, err := NewHandler(Dependencies{
 		Create:  usecase.CreateInvitationUseCase{Store: store, Lifetimes: lifetimes},
 		Cancel:  usecase.CancelInvitationUseCase{Store: store, Lifetimes: lifetimes},
-		Gate:    usecase.ManageEnrollmentGateUseCase{Store: store, Lifetimes: lifetimes},
+		Revoke:  usecase.RevokeAgentUseCase{Store: store},
 		Queries: usecase.QueryEnrollmentUseCase{Reader: store, Lifetimes: lifetimes},
 		Summary: usecase.GetInventorySummaryUseCase{Reader: store},
 	})
@@ -141,24 +132,15 @@ func newBufConnClient(t *testing.T, store *stubStore, coreCN string) fleetv1.Fle
 	return fleetv1.NewFleetServiceClient(conn)
 }
 
-func TestFleetServiceAllEightRPCsAndValidation(t *testing.T) {
+func TestFleetServiceAllRPCsAndValidation(t *testing.T) {
 	expires := time.Now().UTC().Add(15 * time.Minute).Truncate(time.Second)
 	store := &stubStore{
 		createResp: domain.EnrollmentInvitation{
-			OperationID:  "op-create-1",
 			InvitationID: "inv-1",
 			NodeID:       "node-1",
 			Status:       domain.InvitationPending,
 			Secret:       "secret-token-value",
 			ExpiresAt:    expires,
-		},
-		statusResp: domain.EnrollmentStatusSummary{
-			OperationID:  "op-create-1",
-			InvitationID: "inv-1",
-			NodeID:       "node-1",
-			Status:       "EXCHANGED",
-			AgentID:      testAgentID,
-			EnrollmentID: testEnrollmentID,
 		},
 		agentResp: domain.EnrollmentInstallation{
 			InstallationID: testAgentID,
@@ -179,14 +161,6 @@ func TestFleetServiceAllEightRPCsAndValidation(t *testing.T) {
 			Status:         "ACTIVE",
 			EnrollmentID:   testEnrollmentID,
 		},
-		closeResp: port.EnrollmentGateTransition{
-			NodeID:               "node-1",
-			OperationID:          "op-gate-1",
-			Version:              7,
-			PreviousState:        domain.EnrollmentGateOpen,
-			ActiveInstallationID: testAgentID,
-			ActiveBindingID:      testEnrollmentID,
-		},
 	}
 	client := newBufConnClient(t, store, "fleet-core")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -195,7 +169,6 @@ func TestFleetServiceAllEightRPCsAndValidation(t *testing.T) {
 	ttl := uint32(900)
 	target := testAgentID
 	createResp, err := client.CreateInvitation(ctx, &fleetv1.CreateInvitationRequest{
-		OperationId:         "op-create-1",
 		NodeId:              "node-1",
 		ActorId:             "operator-1",
 		IdempotencyKey:      "idempotency-key-1234",
@@ -215,22 +188,11 @@ func TestFleetServiceAllEightRPCsAndValidation(t *testing.T) {
 
 	if _, err := client.CancelInvitation(ctx, &fleetv1.CancelInvitationRequest{
 		InvitationId: "inv-1",
-		OperationId:  "op-cancel-1",
 	}); err != nil {
 		t.Fatalf("CancelInvitation error: %v", err)
 	}
-	if store.cancelledID != "inv-1" || store.cancelledOp != "op-cancel-1" {
-		t.Fatalf("CancelInvitation captured (%q, %q)", store.cancelledID, store.cancelledOp)
-	}
-
-	opResp, err := client.GetEnrollmentOperation(ctx, &fleetv1.GetEnrollmentOperationRequest{OperationId: "op-create-1"})
-	if err != nil {
-		t.Fatalf("GetEnrollmentOperation error: %v", err)
-	}
-	if opResp.GetOperation().GetStatus() != fleetv1.EnrollmentOperationStatus_ENROLLMENT_OPERATION_STATUS_EXCHANGED ||
-		opResp.GetOperation().GetAgentId() != testAgentID ||
-		opResp.GetOperation().GetEnrollmentId() != testEnrollmentID {
-		t.Fatalf("unexpected operation response: %+v", opResp)
+	if store.cancelledID != "inv-1" {
+		t.Fatalf("CancelInvitation captured %q", store.cancelledID)
 	}
 
 	agentResp, err := client.GetAgent(ctx, &fleetv1.GetAgentRequest{AgentId: testAgentID})
@@ -265,21 +227,18 @@ func TestFleetServiceAllEightRPCsAndValidation(t *testing.T) {
 		t.Fatalf("unexpected GetActiveAgentByNode response: %+v", byNodeResp)
 	}
 
-	closeResp, err := client.CloseEnrollmentGate(ctx, &fleetv1.CloseEnrollmentGateRequest{
-		NodeId: "node-1", OperationId: "op-gate-1",
-	})
-	if err != nil {
-		t.Fatalf("CloseEnrollmentGate error: %v", err)
-	}
-	if closeResp.GateVersion != 7 || closeResp.PreviousState != fleetv1.GateState_GATE_STATE_OPEN ||
-		closeResp.GetActiveEnrollment().GetEnrollmentId() != testEnrollmentID {
-		t.Fatalf("unexpected CloseEnrollmentGate response: %+v", closeResp)
-	}
-
-	if _, err := client.CompleteEnrollmentGate(ctx, &fleetv1.CompleteEnrollmentGateRequest{
-		NodeId: "node-1", OperationId: "op-gate-1", GateVersion: 7, State: fleetv1.GateState_GATE_STATE_OPEN,
+	if _, err := client.RevokeAgent(ctx, &fleetv1.RevokeAgentRequest{
+		AgentId: testAgentID, EnrollmentId: testEnrollmentID, NodeId: "node-1", Reason: "MANUAL_UNLINK",
 	}); err != nil {
-		t.Fatalf("CompleteEnrollmentGate error: %v", err)
+		t.Fatalf("RevokeAgent (enrolled) error: %v", err)
+	}
+	if _, err := client.RevokeAgent(ctx, &fleetv1.RevokeAgentRequest{
+		NodeId: "node-pending", Reason: "ASSET_RETIRED",
+	}); err != nil {
+		t.Fatalf("RevokeAgent (pending-only empty agent/enrollment) error: %v", err)
+	}
+	if len(store.revokeCmds) != 2 || store.revokeCmds[0].AgentID != testAgentID || store.revokeCmds[1].NodeID != "node-pending" || store.revokeCmds[1].AgentID != "" {
+		t.Fatalf("unexpected RevokeAgent calls: %+v", store.revokeCmds)
 	}
 
 	store.summaryResp = domain.InventorySummary{
@@ -314,7 +273,7 @@ func TestFleetServiceAllEightRPCsAndValidation(t *testing.T) {
 	for _, call := range []error{
 		func() error {
 			_, err := client.CreateInvitation(ctx, &fleetv1.CreateInvitationRequest{
-				OperationId: "op-1", NodeId: "node-1", ActorId: "actor", IdempotencyKey: "1234567890123456", TargetAgentId: &empty,
+				NodeId: "node-1", ActorId: "actor", IdempotencyKey: "1234567890123456", TargetAgentId: &empty,
 			})
 			return err
 		}(),
@@ -327,9 +286,13 @@ func TestFleetServiceAllEightRPCsAndValidation(t *testing.T) {
 			return err
 		}(),
 		func() error {
-			_, err := client.CompleteEnrollmentGate(ctx, &fleetv1.CompleteEnrollmentGateRequest{
-				NodeId: "node-1", OperationId: "op-1", GateVersion: maxSafeJSInteger + 1, State: fleetv1.GateState_GATE_STATE_OPEN,
+			_, err := client.RevokeAgent(ctx, &fleetv1.RevokeAgentRequest{
+				AgentId: testAgentID, NodeId: "node-1",
 			})
+			return err
+		}(),
+		func() error {
+			_, err := client.RevokeAgent(ctx, &fleetv1.RevokeAgentRequest{})
 			return err
 		}(),
 	} {
@@ -381,7 +344,7 @@ func TestHandlerRejectsMissingTLSPrincipalWithoutInterceptor(t *testing.T) {
 	handler, err := NewHandler(Dependencies{
 		Create:  usecase.CreateInvitationUseCase{Store: store, Lifetimes: lifetimes},
 		Cancel:  usecase.CancelInvitationUseCase{Store: store, Lifetimes: lifetimes},
-		Gate:    usecase.ManageEnrollmentGateUseCase{Store: store, Lifetimes: lifetimes},
+		Revoke:  usecase.RevokeAgentUseCase{Store: store},
 		Queries: usecase.QueryEnrollmentUseCase{Reader: store, Lifetimes: lifetimes},
 		Summary: usecase.GetInventorySummaryUseCase{Reader: store},
 	})

@@ -47,10 +47,11 @@ type RollbackDeploymentTargetResult struct {
 	Assignment   domain.Assignment
 }
 
-// DeploymentUseCase manages bulk deployment snapshots, queries, outcomes, and target rollback.
+// DeploymentUseCase manages bulk deployment snapshots, dynamic assignment joins, and target rollback.
 type DeploymentUseCase struct {
 	Revisions      port.RevisionReader
 	Deployments    port.DeploymentStore
+	Assignments    port.AssignmentStore
 	Reconciler     port.ReconcilerDispatcher
 	Runner         port.DeploymentDispatcher
 	MaxConcurrency int
@@ -139,7 +140,7 @@ func (uc DeploymentUseCase) Create(ctx context.Context, req CreateDeploymentRequ
 	return CreateDeploymentResult{Deployment: stored, Deduplicated: deduplicated}, nil
 }
 
-// Get returns full details and per-target convergence breakdown for a Deployment.
+// Get returns full details and dynamically joined per-target assignment convergence for a Deployment.
 func (uc DeploymentUseCase) Get(ctx context.Context, deploymentID string) (domain.Deployment, error) {
 	if ctx == nil {
 		return domain.Deployment{}, fmt.Errorf("%w: context is required", domain.ErrInvalidRequest)
@@ -150,10 +151,27 @@ func (uc DeploymentUseCase) Get(ctx context.Context, deploymentID string) (domai
 	if !domain.IsValidUUID(deploymentID) {
 		return domain.Deployment{}, fmt.Errorf("%w: deployment_id must be a canonical lowercase UUID", domain.ErrInvalidRequest)
 	}
-	return uc.Deployments.GetByID(ctx, deploymentID)
+	dep, err := uc.Deployments.GetByID(ctx, deploymentID)
+	if err != nil {
+		return domain.Deployment{}, err
+	}
+	if uc.Assignments == nil {
+		return dep, nil
+	}
+	ids := collectDispatchedAgentIDs([]domain.Deployment{dep})
+	if len(ids) == 0 {
+		domain.EnrichDeploymentWithAssignments(&dep, nil)
+		return dep, nil
+	}
+	assignments, err := uc.Assignments.FindByAgentIDs(ctx, ids)
+	if err != nil {
+		return domain.Deployment{}, err
+	}
+	domain.EnrichDeploymentWithAssignments(&dep, assignments)
+	return dep, nil
 }
 
-// List returns descending cursor-paginated Deployment summaries.
+// List returns descending cursor-paginated Deployment summaries joined with live assignment states.
 func (uc DeploymentUseCase) List(ctx context.Context, query port.DeploymentListQuery) (port.DeploymentPage, error) {
 	if ctx == nil {
 		return port.DeploymentPage{}, fmt.Errorf("%w: context is required", domain.ErrInvalidRequest)
@@ -173,7 +191,36 @@ func (uc DeploymentUseCase) List(ctx context.Context, query port.DeploymentListQ
 		query.Limit = domain.MaxDeploymentListLimit
 	}
 	query.Cursor = strings.TrimSpace(query.Cursor)
-	return uc.Deployments.List(ctx, query)
+
+	storeQuery := port.DeploymentListQuery{
+		Cursor: query.Cursor,
+		Limit:  query.Limit,
+	}
+	if uc.Assignments == nil {
+		storeQuery.Status = query.Status
+	}
+	page, err := uc.Deployments.List(ctx, storeQuery)
+	if err != nil || uc.Assignments == nil {
+		return page, err
+	}
+
+	ids := collectDispatchedAgentIDs(page.Items)
+	var assignments map[string]domain.Assignment
+	if len(ids) > 0 {
+		assignments, err = uc.Assignments.FindByAgentIDs(ctx, ids)
+		if err != nil {
+			return port.DeploymentPage{}, err
+		}
+	}
+	filtered := make([]domain.Deployment, 0, len(page.Items))
+	for i := range page.Items {
+		domain.EnrichDeploymentWithAssignments(&page.Items[i], assignments)
+		if query.Status == "" || page.Items[i].Status == query.Status {
+			filtered = append(filtered, page.Items[i])
+		}
+	}
+	page.Items = filtered
+	return page, nil
 }
 
 // RollbackTarget rolls back one target agent belonging to deploymentID after verifying
@@ -217,7 +264,7 @@ func (uc DeploymentUseCase) RollbackTarget(ctx context.Context, req RollbackDepl
 		}
 		return RollbackDeploymentTargetResult{}, err
 	}
-	if active.ManagedBy != domain.ManagedByDeployment || active.OwnerID != req.DeploymentID {
+	if active.ManagedBy != domain.ManagedByManual || active.OwnerID != req.DeploymentID {
 		return RollbackDeploymentTargetResult{}, fmt.Errorf(
 			"%w: active assignment is managed_by=%s owner_id=%s",
 			domain.ErrDeploymentOwnershipChanged,
@@ -276,16 +323,9 @@ func (uc DeploymentUseCase) RecordTargetAssignOutcome(
 
 func classifyTargetAssignOutcome(assignment domain.Assignment, assignErr error, now time.Time) port.DeploymentTargetUpdate {
 	if assignErr == nil {
-		state := domain.TargetStateInProgress
-		switch assignment.State {
-		case domain.AssignmentStateEffective:
-			state = domain.TargetStateEffective
-		case domain.AssignmentStateFailed:
-			state = domain.TargetStateFailed
-		}
 		return port.DeploymentTargetUpdate{
-			State:              state,
-			ManagedBy:          domain.ManagedByDeployment,
+			State:              domain.TargetStateDispatched,
+			ManagedBy:          domain.ManagedByManual,
 			PreviousRevisionID: assignment.PreviousRevisionID,
 			LastError:          assignment.LastError,
 			UpdatedAt:          now,
@@ -301,15 +341,34 @@ func classifyTargetAssignOutcome(assignment domain.Assignment, assignErr error, 
 	}
 	if errors.Is(assignErr, domain.ErrAgentOffline) {
 		return port.DeploymentTargetUpdate{
-			State:     domain.TargetStatePendingOffline,
-			UpdatedAt: now,
+			State:      domain.TargetStateSkipped,
+			SkipReason: domain.SkipReasonAgentNotFoundOrRevoked,
+			LastError:  truncateTargetError(assignErr.Error()),
+			UpdatedAt:  now,
 		}
 	}
 	return port.DeploymentTargetUpdate{
-		State:     domain.TargetStateFailed,
-		LastError: truncateTargetError(assignErr.Error()),
-		UpdatedAt: now,
+		State:      domain.TargetStateSkipped,
+		SkipReason: domain.SkipReasonIncompatibleRuntime,
+		LastError:  truncateTargetError(assignErr.Error()),
+		UpdatedAt:  now,
 	}
+}
+
+func collectDispatchedAgentIDs(deps []domain.Deployment) []string {
+	seen := make(map[string]struct{})
+	var ids []string
+	for _, d := range deps {
+		for _, t := range d.Targets {
+			if t.State == domain.TargetStateDispatched {
+				if _, ok := seen[t.AgentID]; !ok {
+					seen[t.AgentID] = struct{}{}
+					ids = append(ids, t.AgentID)
+				}
+			}
+		}
+	}
+	return ids
 }
 
 func findDeploymentTarget(dep domain.Deployment, agentID string) (domain.DeploymentTarget, bool) {

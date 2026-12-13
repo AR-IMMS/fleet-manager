@@ -104,7 +104,6 @@ func (b *FleetGRPCBootstrapper) BootstrapNode(ctx context.Context, p profile.Age
 	}
 
 	resp, err := b.client.CreateInvitation(ctx, &fleetv1.CreateInvitationRequest{
-		OperationId:    uuid.NewString(),
 		NodeId:         nodeID,
 		ActorId:        "fleet-sim",
 		IdempotencyKey: uuid.NewString(),

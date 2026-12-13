@@ -23,15 +23,15 @@ func TestInitializeSchemaCreatesValidatorsAndIndexesIdempotently(t *testing.T) {
 	if err := InitializeSchema(ctx, database); err != nil {
 		t.Fatalf("InitializeSchema() failed: %v", err)
 	}
-	assertIndexNames(t, ctx, database.Collection(agentsCollectionName), []string{"_id_"})
+	assertIndexNames(t, ctx, database.Collection(agentsCollectionName), []string{"_id_", "last_seen_at_-1"})
 	assertIndexNames(t, ctx, database.Collection(enrollmentsCollectionName), []string{
-		"_id_", "invitation_id_1", "agent_id_active_1", "node_id_active_1", "agent_id_enrolled_at_1", "agent_id_status_enrolled_at_1", "enrolled_at_1",
+		"_id_", "invitation_id_1", "agent_id_active_1", "node_id_active_1", "agent_id_enrolled_at_1", "agent_id_status_enrolled_at_1", "enrolled_at_1", "event_published_at_1_enrolled_at_1",
 	})
 	assertIndexNames(t, ctx, database.Collection(credentialsCollectionName), []string{
 		"_id_", "credential_hash_1", "enrollment_id_1_scope_active_1", "instance_uid_active_opamp_1", "enrollment_id_1",
 	})
 	assertIndexNames(t, ctx, database.Collection(invitationsCollectionName), []string{
-		"_id_", "core_principal_id_1_idempotency_hash_1", "invitation_id_1", "operation_id_1", "token_hash_1",
+		"_id_", "core_principal_id_1_idempotency_hash_1", "invitation_id_1", "node_id_1_status_1", "token_hash_1",
 	})
 	assertIndexNames(t, ctx, database.Collection(invitationEscrowName), []string{"_id_", "expires_at_1"})
 	assertIndexNames(t, ctx, database.Collection(attemptsCollectionName), []string{
@@ -47,7 +47,7 @@ func TestInitializeSchemaCreatesValidatorsAndIndexesIdempotently(t *testing.T) {
 		t.Fatalf("restart InitializeSchema() failed: %v", err)
 	}
 	assertIndexNames(t, ctx, database.Collection(enrollmentsCollectionName), []string{
-		"_id_", "invitation_id_1", "agent_id_active_1", "node_id_active_1", "agent_id_enrolled_at_1", "agent_id_status_enrolled_at_1", "enrolled_at_1",
+		"_id_", "invitation_id_1", "agent_id_active_1", "node_id_active_1", "agent_id_enrolled_at_1", "agent_id_status_enrolled_at_1", "enrolled_at_1", "event_published_at_1_enrolled_at_1",
 	})
 }
 
@@ -235,9 +235,10 @@ func assertIdentityIndexOptions(t *testing.T, ctx context.Context, database *dri
 		nonUnique  map[string]bool
 	}{
 		{enrollmentsCollectionName, map[string]bool{
-			"agent_id_enrolled_at_1":        true,
-			"agent_id_status_enrolled_at_1": true,
-			"enrolled_at_1":                 true,
+			"agent_id_enrolled_at_1":             true,
+			"agent_id_status_enrolled_at_1":      true,
+			"enrolled_at_1":                      true,
+			"event_published_at_1_enrolled_at_1": true,
 		}},
 		{credentialsCollectionName, map[string]bool{"enrollment_id_1": true}},
 	} {

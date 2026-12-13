@@ -2,37 +2,11 @@ package mongodb
 
 import (
 	"context"
-	"errors"
 
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
-
-// GetStatus returns the invitation and exchange state without disclosing secrets.
-func (s *MongoEnrollmentStore) GetStatus(ctx context.Context, operationID string) (domain.EnrollmentStatusSummary, error) {
-	var invitation invitationRecord
-	err := s.database.Collection(invitationsCollectionName).FindOne(ctx, bson.M{"operation_id": operationID}).Decode(&invitation)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return domain.EnrollmentStatusSummary{}, domain.ErrEnrollmentNotFound
-	}
-	if err != nil {
-		return domain.EnrollmentStatusSummary{}, errEnrollmentStoreUnavailable
-	}
-	status := domain.EnrollmentStatusSummary{
-		OperationID: operationID, InvitationID: invitation.InvitationID, NodeID: invitation.NodeID, Status: invitation.Status,
-	}
-	if invitation.Status == string(domain.InvitationPending) && !invitation.ExpiresAt.After(s.clock()) {
-		status.Status = string(domain.InvitationExpired)
-	}
-	if invitation.Status == string(domain.InvitationRedeemed) {
-		status.Status = "EXCHANGED"
-		status.AgentID = invitation.AgentID
-		status.EnrollmentID = invitation.EnrollmentID
-	}
-	return status, nil
-}
 
 // GetInstallationByAgentID roots lookup in identity_agents and composes the
 // active or latest revoked enrollment and its OpAMP credential ID.

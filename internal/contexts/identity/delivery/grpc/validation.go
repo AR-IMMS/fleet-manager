@@ -9,8 +9,6 @@ import (
 	fleetv1 "github.com/AR-IMMS/fleet-manager/internal/gen/fleet/v1"
 )
 
-const maxSafeJSInteger = int64(9007199254740991)
-
 var safeIDPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]+$`)
 
 func validateBoundedID(value, field string) error {
@@ -30,13 +28,6 @@ func validateActorID(value string) error {
 func validateIdempotencyKey(value string) error {
 	if len(value) < 16 || len(value) > 128 || strings.TrimSpace(value) != value {
 		return fmt.Errorf("idempotency_key is invalid")
-	}
-	return nil
-}
-
-func validateGateVersion(version int64) error {
-	if version <= 0 || version > maxSafeJSInteger {
-		return fmt.Errorf("gate_version is invalid")
 	}
 	return nil
 }
@@ -74,16 +65,5 @@ func mapTrustStatus(raw string) (fleetv1.TrustStatus, error) {
 		return fleetv1.TrustStatus_TRUST_STATUS_UNKNOWN, nil
 	default:
 		return fleetv1.TrustStatus_TRUST_STATUS_UNSPECIFIED, domain.ErrEnrollmentConflict
-	}
-}
-
-func mapGateState(state domain.EnrollmentGateStatus) (fleetv1.GateState, error) {
-	switch state {
-	case domain.EnrollmentGateOpen:
-		return fleetv1.GateState_GATE_STATE_OPEN, nil
-	case domain.EnrollmentGateClosed:
-		return fleetv1.GateState_GATE_STATE_CLOSED, nil
-	default:
-		return fleetv1.GateState_GATE_STATE_UNSPECIFIED, domain.ErrEnrollmentConflict
 	}
 }

@@ -16,9 +16,9 @@ import (
 
 var (
 	// ErrAgentOffline indicates no live authenticated OpAMP lease for push delivery.
-	ErrAgentOffline = errors.New("agent does not have a live OpAMP session")
+	ErrAgentOffline = port.ErrAgentOffline
 	// ErrRemotePushFailed indicates the live OpAMP socket rejected the RemoteConfig send.
-	ErrRemotePushFailed = errors.New("failed to push RemoteConfig over OpAMP session")
+	ErrRemotePushFailed = port.ErrRemotePushFailed
 )
 
 // RemoteConfigSendFunc delivers an AgentRemoteConfig frame over an active connection.
@@ -30,7 +30,45 @@ type CustomMessageSendFunc func(ctx context.Context, capability, msgType string,
 // CommandSendFunc delivers a typed ServerToAgentCommand frame over an active connection.
 type CommandSendFunc func(ctx context.Context) error
 
-const maxTracked = 1024
+// LiveConnHub is the canonical alias for the live OpAMP connection hub (RAM-only socket registry).
+type LiveConnHub = Registry
+
+// LocalCommandRouter implements port.LiveCommandRouter directly over RAM LiveConnHub
+// for single-replica Phase 1; wrapped by NATS Core router in Phase 3.
+type LocalCommandRouter struct {
+	Hub *Registry
+}
+
+var _ port.LiveCommandRouter = LocalCommandRouter{}
+
+func (r LocalCommandRouter) PushRemoteConfig(ctx context.Context, agentID domain.AgentID, enrollmentID string, cfgHash []byte, rawYAML []byte) error {
+	if r.Hub == nil {
+		return ErrAgentOffline
+	}
+	return r.Hub.PushRemoteConfig(ctx, agentID, enrollmentID, cfgHash, rawYAML)
+}
+
+func (r LocalCommandRouter) SendCustomMessage(ctx context.Context, req port.CustomMessageRequest) (port.CustomMessageResponse, error) {
+	if r.Hub == nil {
+		return port.CustomMessageResponse{}, ErrAgentOffline
+	}
+	return r.Hub.SendCustomMessage(ctx, req)
+}
+
+func (r LocalCommandRouter) SendRestartCommand(ctx context.Context, agentID domain.AgentID) (uint64, error) {
+	if r.Hub == nil {
+		return 0, ErrAgentOffline
+	}
+	return r.Hub.SendRestartCommand(ctx, agentID)
+}
+
+func (r LocalCommandRouter) InvalidateEnrollment(_ context.Context, agentID domain.AgentID, enrollmentID string) error {
+	if r.Hub == nil {
+		return nil
+	}
+	r.Hub.InvalidateEnrollment(agentID, enrollmentID)
+	return nil
+}
 
 // Connectivity describes observed management connectivity, not host health.
 type Connectivity string
@@ -82,13 +120,16 @@ type Registry struct {
 	remoteObserver    port.RemoteConfigObserver
 	connectedObserver port.AgentConnectedObserver
 	healthObserver    port.HealthObserver
+	onAgentBound      func(domain.AgentID)
+	onAgentUnbound    func(domain.AgentID)
 	pending           map[*Lease]struct{}
 	latest            map[domain.AgentID]*Lease
 	customWaiters     map[customWaiterKey]chan port.CustomMessageResponse
 
 	persistenceMu      sync.Mutex
-	persistenceQueue   chan observationKey
-	persistencePending map[observationKey]*pendingObservation
+	persistenceDirty   map[domain.AgentID]pendingObservation
+	persistenceNotify  chan struct{}
+	persistenceFlush   time.Duration
 	persistenceCancel  context.CancelFunc
 	persistenceDone    chan struct{}
 	persistenceLogger  *slog.Logger
@@ -113,9 +154,6 @@ func (r *Registry) Open(p domain.Principal, disconnect func()) *Lease {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if len(r.pending) >= maxTracked {
-		return nil
-	}
 	r.serial++
 	l := &Lease{principal: p, serial: r.serial, openedAt: time.Now().UTC(), disconnect: disconnect, snapshot: Snapshot{AgentID: p.AgentID(), EnrollmentID: p.EnrollmentID(), Status: Unknown}}
 	r.pending[l] = struct{}{}
@@ -139,34 +177,21 @@ func (r *Registry) Accept(l *Lease, now time.Time) bool {
 	}
 	agentLock := r.agentLock(l.principal.AgentID())
 	agentLock.Lock()
-	defer agentLock.Unlock()
 	r.mu.Lock()
 	if _, ok := r.pending[l]; !ok {
 		r.mu.Unlock()
+		agentLock.Unlock()
 		return false
 	}
 	id := l.principal.AgentID()
 	old := r.latest[id]
 	if old != nil && old.serial > l.serial {
 		r.mu.Unlock()
+		agentLock.Unlock()
 		return false
 	}
 	if old != nil && old.principal.EnrollmentID() == l.principal.EnrollmentID() {
 		l.generation = old.generation
-	}
-	if old == nil && len(r.latest) >= maxTracked {
-		// Only discard ended evidence; never evict a live owner to admit another Agent.
-		var victim *Lease
-		for _, e := range r.latest {
-			if e.snapshot.Status == Offline && (victim == nil || e.serial < victim.serial) {
-				victim = e
-			}
-		}
-		if victim == nil {
-			r.mu.Unlock()
-			return false
-		}
-		delete(r.latest, victim.principal.AgentID())
 	}
 	// Fence older pending leases as well as the former owner. Otherwise an
 	// old first report could be admitted after historical evidence is evicted.
@@ -183,6 +208,7 @@ func (r *Registry) Accept(l *Lease, now time.Time) bool {
 	l.snapshot.Status = Online
 	l.snapshot.LastSeenAt = now
 	r.latest[id] = l
+	onBound := r.onAgentBound
 	var connObserver port.AgentConnectedObserver
 	var connEvent *port.AgentConnectedEvent
 	if !l.connectedNotified {
@@ -198,13 +224,40 @@ func (r *Registry) Accept(l *Lease, now time.Time) bool {
 		}
 	}
 	r.mu.Unlock()
+	agentLock.Unlock()
 	for _, closeConn := range closes {
 		closeConn()
+	}
+	if onBound != nil {
+		onBound(id)
 	}
 	if connObserver != nil && connEvent != nil {
 		connObserver.OnAgentConnected(context.Background(), *connEvent)
 	}
 	return true
+}
+
+// SetRouteHooks registers callbacks when a live local Agent lease becomes bound or unbound.
+func (r *Registry) SetRouteHooks(onBound, onUnbound func(domain.AgentID)) {
+	r.mu.Lock()
+	r.onAgentBound = onBound
+	r.onAgentUnbound = onUnbound
+	r.mu.Unlock()
+}
+
+// HasLiveSession reports whether agentID currently has an active online local lease.
+func (r *Registry) HasLiveSession(agentID domain.AgentID) bool {
+	agentLock := r.agentLock(agentID)
+	agentLock.Lock()
+	defer agentLock.Unlock()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	l := r.latest[agentID]
+	if l == nil || l.snapshot.Status != Online {
+		return false
+	}
+	_, ok := r.pending[l]
+	return ok
 }
 
 // SetAgentConnectedObserver registers an outbound observer invoked when an Agent
@@ -333,12 +386,26 @@ func (r *Registry) Close(l *Lease, now time.Time) {
 	if l == nil {
 		return
 	}
-	agentLock := r.agentLock(l.principal.AgentID())
+	id := l.principal.AgentID()
+	agentLock := r.agentLock(id)
 	agentLock.Lock()
-	defer agentLock.Unlock()
 	r.mu.Lock()
-	defer r.mu.Unlock()
+	wasOnlineOwner := r.latest[id] == l && l.snapshot.Status == Online
 	r.endLocked(l, now)
+	cur := r.latest[id]
+	stillOnline := false
+	if cur != nil && cur.snapshot.Status == Online {
+		_, stillOnline = r.pending[cur]
+	}
+	var onUnbound func(domain.AgentID)
+	if wasOnlineOwner && !stillOnline {
+		onUnbound = r.onAgentUnbound
+	}
+	r.mu.Unlock()
+	agentLock.Unlock()
+	if onUnbound != nil {
+		onUnbound(id)
+	}
 }
 
 func (r *Registry) endLocked(l *Lease, now time.Time) {
@@ -364,6 +431,7 @@ func (r *Registry) InvalidateEnrollment(agentID domain.AgentID, enrollmentID str
 			candidates = append(candidates, l)
 		}
 	}
+	onUnbound := r.onAgentUnbound
 	r.mu.Unlock()
 	var closes []func()
 	lock := r.agentLock(agentID)
@@ -379,6 +447,9 @@ func (r *Registry) InvalidateEnrollment(agentID domain.AgentID, enrollmentID str
 	}
 	for _, closeConn := range closes {
 		closeConn()
+	}
+	if len(closes) > 0 && onUnbound != nil && !r.HasLiveSession(agentID) {
+		onUnbound(agentID)
 	}
 }
 

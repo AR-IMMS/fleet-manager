@@ -38,20 +38,20 @@ type UpdatePolicyRequest struct {
 	RemediationScript string
 }
 
-// PolicyEvaluationSummary captures live Policy matching counts/IDs.
+// PolicyEvaluationSummary captures live Policy matching counts/IDs and override warnings.
 type PolicyEvaluationSummary struct {
 	Policy                 domain.Policy
 	MatchedAgents          []string
-	ConflictAgents         []string
+	OverriddenWarnings     []domain.PolicyOverrideWarning
 	OverriddenManualAgents []string
 }
 
 // PolicySummaryEntry provides counts per Policy for ListPolicies.
 type PolicySummaryEntry struct {
-	Policy                domain.Policy
-	MatchedCount          int
-	ConflictCount         int
-	OverriddenManualCount int
+	Policy                 domain.Policy
+	MatchedCount           int
+	OverriddenWarningCount int
+	OverriddenManualCount  int
 }
 
 // PolicyPageResult holds paginated PolicySummaryEntries.
@@ -60,7 +60,7 @@ type PolicyPageResult struct {
 	NextCursor string
 }
 
-// PolicyUseCase manages Policy CRUD, exact-match evaluation, MANUAL>POLICY guard, and CONFLICT fail-safe.
+// PolicyUseCase manages Policy CRUD, deterministic specificity resolution, and MANUAL>POLICY guard.
 type PolicyUseCase struct {
 	Policies   port.PolicyStore
 	Revisions  port.RevisionReader
@@ -77,7 +77,7 @@ func (uc PolicyUseCase) nowUTC() time.Time {
 	return time.Now().UTC()
 }
 
-// Create validates and saves a Policy, evaluates all live Agents, and marks overlaps as CONFLICT safely.
+// Create validates and saves a Policy, evaluates all live Agents, and applies winning Policies safely.
 func (uc PolicyUseCase) Create(ctx context.Context, req CreatePolicyRequest) (PolicyEvaluationSummary, error) {
 	if ctx == nil || uc.Policies == nil || uc.Revisions == nil {
 		return PolicyEvaluationSummary{}, fmt.Errorf("%w: policy use case dependencies are required", domain.ErrStoreUnavailable)
@@ -134,16 +134,16 @@ func (uc PolicyUseCase) List(ctx context.Context, query port.PolicyListQuery) (P
 	for _, p := range page.Items {
 		summary := uc.evaluatePolicySummaryOnly(ctx, p, enabledPolicies)
 		items = append(items, PolicySummaryEntry{
-			Policy:                p,
-			MatchedCount:          len(summary.MatchedAgents),
-			ConflictCount:         len(summary.ConflictAgents),
-			OverriddenManualCount: len(summary.OverriddenManualAgents),
+			Policy:                 p,
+			MatchedCount:           len(summary.MatchedAgents),
+			OverriddenWarningCount: len(summary.OverriddenWarnings),
+			OverriddenManualCount:  len(summary.OverriddenManualAgents),
 		})
 	}
 	return PolicyPageResult{Items: items, NextCursor: page.NextCursor}, nil
 }
 
-// Update modifies Policy fields, resets any prior drift circuit-breaker if revision changed, and re-evaluates Agents.
+// Update modifies Policy fields and re-evaluates matched Agents.
 func (uc PolicyUseCase) Update(ctx context.Context, req UpdatePolicyRequest) (PolicyEvaluationSummary, error) {
 	if ctx == nil || uc.Policies == nil || uc.Revisions == nil {
 		return PolicyEvaluationSummary{}, fmt.Errorf("%w: policy use case dependencies are required", domain.ErrStoreUnavailable)
@@ -176,7 +176,6 @@ func (uc PolicyUseCase) Update(ctx context.Context, req UpdatePolicyRequest) (Po
 		}
 		updated.Selector = sel
 	}
-	revChanged := false
 	if strings.TrimSpace(req.DesiredRevisionID) != "" {
 		if !domain.IsValidUUID(req.DesiredRevisionID) {
 			return PolicyEvaluationSummary{}, fmt.Errorf("%w: desired_revision_id must be a canonical lowercase UUID", domain.ErrInvalidRequest)
@@ -184,7 +183,6 @@ func (uc PolicyUseCase) Update(ctx context.Context, req UpdatePolicyRequest) (Po
 		if _, rErr := uc.Revisions.GetValidatedRevision(ctx, req.DesiredRevisionID); rErr != nil {
 			return PolicyEvaluationSummary{}, rErr
 		}
-		revChanged = updated.DesiredRevisionID != req.DesiredRevisionID
 		updated.DesiredRevisionID = req.DesiredRevisionID
 	}
 	if req.HasEnabled {
@@ -194,9 +192,6 @@ func (uc PolicyUseCase) Update(ctx context.Context, req UpdatePolicyRequest) (Po
 
 	if err := uc.Policies.Update(ctx, updated); err != nil {
 		return PolicyEvaluationSummary{}, err
-	}
-	if revChanged && uc.Store != nil && uc.Reconciler != nil {
-		_ = uc.resetHaltedForPolicy(ctx, updated.PolicyID)
 	}
 	return uc.summarizeAndReconcilePolicy(ctx, updated, req.ActorID, true)
 }
@@ -223,21 +218,21 @@ func (uc PolicyUseCase) Delete(ctx context.Context, policyID, actorID string) er
 	return nil
 }
 
-// EvaluateForAgent evaluates all enabled Policies against one live Agent and reconciles safely.
-func (uc PolicyUseCase) EvaluateForAgent(ctx context.Context, agent port.LiveAgent, actorID string) (domain.PolicyEvaluation, error) {
+// EvaluateForAgent evaluates all enabled Policies against one Agent and reconciles deterministically.
+func (uc PolicyUseCase) EvaluateForAgent(ctx context.Context, agent port.LiveAgent, actorID string) (domain.PolicyResolution, error) {
 	if ctx == nil || uc.Policies == nil {
-		return domain.PolicyEvaluation{}, fmt.Errorf("%w: policy store is required", domain.ErrStoreUnavailable)
+		return domain.PolicyResolution{}, fmt.Errorf("%w: policy store is required", domain.ErrStoreUnavailable)
 	}
 	if actorID == "" {
 		actorID = "policy-engine"
 	}
 	enabledPolicies, err := uc.Policies.ListEnabled(ctx)
 	if err != nil {
-		return domain.PolicyEvaluation{}, err
+		return domain.PolicyResolution{}, err
 	}
-	eval := domain.EvaluateAgentPolicies(agent.Labels(), enabledPolicies)
-	if eval.Kind == domain.PolicyEvalNone {
-		return eval, nil
+	res := domain.ResolveWinningPolicy(agent.Labels(), enabledPolicies)
+	if !res.Matched {
+		return res, nil
 	}
 
 	var existing *domain.Assignment
@@ -248,43 +243,30 @@ func (uc PolicyUseCase) EvaluateForAgent(ctx context.Context, agent port.LiveAge
 	}
 	if existing != nil && existing.ManagedBy == domain.ManagedByManual {
 		// Hard rule: MANUAL > POLICY.
-		return eval, domain.ErrOwnedByManual
+		return res, domain.ErrOwnedByManual
 	}
 	if uc.Reconciler == nil {
-		return eval, nil
+		return res, nil
 	}
 
-	if eval.Kind == domain.PolicyEvalConflict {
-		ids := make([]string, 0, len(eval.MatchedPolicies))
-		for _, p := range eval.MatchedPolicies {
-			ids = append(ids, p.PolicyID)
-		}
-		_, markErr := uc.Reconciler.MarkConflict(ctx, port.MarkConflictCommand{
-			AgentID:       agent.AgentID,
-			EnrollmentID:  agent.EnrollmentID,
-			OwnerID:       strings.Join(ids, ","),
-			ConflictError: fmt.Sprintf("conflicting policies [%s] require distinct revisions [%s]", strings.Join(ids, ","), strings.Join(eval.DistinctRevs, ",")),
-			ActorID:       actorID,
-		})
-		return eval, markErr
-	}
-
+	winning := res.WinningPolicy
 	if existing != nil &&
 		existing.ManagedBy == domain.ManagedByPolicy &&
-		existing.DesiredRevisionID == eval.RevisionID &&
-		(existing.State == domain.AssignmentStateEffective || existing.State == domain.AssignmentStateDriftReconcileHalted) {
-		return eval, nil
+		existing.OwnerID == winning.PolicyID &&
+		existing.DesiredRevisionID == winning.DesiredRevisionID &&
+		existing.DeriveState() == domain.AssignmentStateConverged {
+		return res, nil
 	}
 	_, assignErr := uc.Reconciler.Assign(ctx, port.AssignCommand{
 		AgentID:        agent.AgentID,
-		RevisionID:     eval.RevisionID,
+		RevisionID:     winning.DesiredRevisionID,
 		ManagedBy:      domain.ManagedByPolicy,
-		OwnerID:        eval.WinningPolicyID,
+		OwnerID:        winning.PolicyID,
 		ActorID:        actorID,
 		DeferIfOffline: true,
-		IdempotencyKey: fmt.Sprintf("policy-%s-%s-%s", eval.WinningPolicyID, agent.AgentID, eval.RevisionID),
+		IdempotencyKey: fmt.Sprintf("policy-%s-%s-%s", winning.PolicyID, agent.AgentID, winning.DesiredRevisionID),
 	})
-	return eval, assignErr
+	return res, assignErr
 }
 
 func (uc PolicyUseCase) summarizeAndReconcilePolicy(ctx context.Context, policy domain.Policy, actorID string, apply bool) (PolicyEvaluationSummary, error) {
@@ -341,30 +323,21 @@ func (uc PolicyUseCase) evaluatePolicySummaryOnly(ctx context.Context, policy do
 			res.OverriddenManualAgents = append(res.OverriddenManualAgents, agent.AgentID)
 			continue
 		}
-		eval := domain.EvaluateAgentPolicies(agent.Labels(), enabledPolicies)
-		if eval.Kind == domain.PolicyEvalConflict {
-			res.ConflictAgents = append(res.ConflictAgents, agent.AgentID)
+		resolved := domain.ResolveWinningPolicy(agent.Labels(), enabledPolicies)
+		if !resolved.Matched {
+			continue
+		}
+		if resolved.WinningPolicy.PolicyID != policy.PolicyID {
+			res.OverriddenWarnings = append(res.OverriddenWarnings, domain.PolicyOverrideWarning{
+				AgentID:           agent.AgentID,
+				WinningPolicyID:   resolved.WinningPolicy.PolicyID,
+				WinningPolicyName: resolved.WinningPolicy.Name,
+			})
 			continue
 		}
 		res.MatchedAgents = append(res.MatchedAgents, agent.AgentID)
 	}
 	return res
-}
-
-func (uc PolicyUseCase) resetHaltedForPolicy(ctx context.Context, policyID string) error {
-	assignments, err := uc.Store.ListPolicyManaged(ctx)
-	if err != nil {
-		return err
-	}
-	for _, a := range assignments {
-		if a.OwnerID == policyID && (a.State == domain.AssignmentStateDriftReconcileHalted || a.DriftFailures > 0) {
-			_, _ = uc.Reconciler.ResetDriftFailures(ctx, port.ResetDriftFailuresCommand{
-				AgentID:  a.AgentID,
-				PolicyID: policyID,
-			})
-		}
-	}
-	return nil
 }
 
 func checkPolicyBranches(cel string, priority int32, script string) error {

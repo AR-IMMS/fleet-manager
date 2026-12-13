@@ -21,9 +21,6 @@ func (h *Handler) CreateInvitation(ctx context.Context, req *fleetv1.CreateInvit
 	if !ok {
 		return nil, status.Error(codes.Unauthenticated, "core service identity is required")
 	}
-	if err := validateBoundedID(req.GetOperationId(), "operation_id"); err != nil {
-		return nil, invalidArgument(err.Error())
-	}
 	if err := validateBoundedID(req.GetNodeId(), "node_id"); err != nil {
 		return nil, invalidArgument(err.Error())
 	}
@@ -53,7 +50,6 @@ func (h *Handler) CreateInvitation(ctx context.Context, req *fleetv1.CreateInvit
 	}
 
 	result, err := h.create.Execute(ctx, usecase.CreateInvitationCommand{
-		OperationID:     req.GetOperationId(),
 		CorePrincipalID: corePrincipalID,
 		IdempotencyKey:  req.GetIdempotencyKey(),
 		ActorID:         req.GetActorId(),
@@ -69,7 +65,6 @@ func (h *Handler) CreateInvitation(ctx context.Context, req *fleetv1.CreateInvit
 		return nil, mapError(err)
 	}
 	return &fleetv1.CreateInvitationResponse{
-		OperationId:     result.OperationID,
 		InvitationId:    result.InvitationID,
 		NodeId:          result.NodeID,
 		Status:          mappedStatus,
@@ -89,47 +84,8 @@ func (h *Handler) CancelInvitation(ctx context.Context, req *fleetv1.CancelInvit
 	if err := validateBoundedID(req.GetInvitationId(), "invitation_id"); err != nil {
 		return nil, invalidArgument(err.Error())
 	}
-	if err := validateBoundedID(req.GetOperationId(), "operation_id"); err != nil {
-		return nil, invalidArgument(err.Error())
-	}
-	if err := h.cancel.Execute(ctx, req.GetInvitationId(), req.GetOperationId()); err != nil {
+	if err := h.cancel.Execute(ctx, req.GetInvitationId()); err != nil {
 		return nil, mapError(err)
 	}
 	return &fleetv1.CancelInvitationResponse{}, nil
-}
-
-// GetEnrollmentOperation returns secret-free historical operation status.
-func (h *Handler) GetEnrollmentOperation(ctx context.Context, req *fleetv1.GetEnrollmentOperationRequest) (*fleetv1.GetEnrollmentOperationResponse, error) {
-	if req == nil {
-		return nil, invalidArgument("request is required")
-	}
-	if _, ok := grpcapi.CorePrincipalFromContext(ctx); !ok {
-		return nil, status.Error(codes.Unauthenticated, "core service identity is required")
-	}
-	if err := validateBoundedID(req.GetOperationId(), "operation_id"); err != nil {
-		return nil, invalidArgument(err.Error())
-	}
-	summary, err := h.queries.GetStatus(ctx, req.GetOperationId())
-	if err != nil {
-		return nil, mapError(err)
-	}
-	mappedStatus, err := mapOperationStatus(summary.Status)
-	if err != nil {
-		return nil, mapError(err)
-	}
-	operation := &fleetv1.EnrollmentOperation{
-		OperationId:  summary.OperationID,
-		InvitationId: summary.InvitationID,
-		NodeId:       summary.NodeID,
-		Status:       mappedStatus,
-	}
-	if mappedStatus == fleetv1.EnrollmentOperationStatus_ENROLLMENT_OPERATION_STATUS_EXCHANGED {
-		enrollmentID := summary.EnrollmentID
-		if summary.AgentID == "" || enrollmentID == "" {
-			return nil, status.Error(codes.FailedPrecondition, "exchanged operation is missing agent or enrollment identity")
-		}
-		operation.AgentId = &summary.AgentID
-		operation.EnrollmentId = &enrollmentID
-	}
-	return &fleetv1.GetEnrollmentOperationResponse{Operation: operation}, nil
 }

@@ -116,6 +116,7 @@ func (s *controlledObservationStore) saveCount() int {
 func startPersistenceForTest(t *testing.T, r *Registry, store *controlledObservationStore, workers int) {
 	t.Helper()
 	r.SetObservationStore(store)
+	r.SetObservationFlushInterval(20 * time.Millisecond)
 	if err := r.StartObservationPersistence(workers, slog.New(slog.NewTextHandler(io.Discard, nil))); err != nil {
 		t.Fatal(err)
 	}
@@ -310,31 +311,34 @@ func TestObservationPersistenceForOtherAgentDoesNotWaitOnMongo(t *testing.T) {
 	store.unblockFirstSave()
 }
 
-func TestObservationPersistenceRejectsWhenBoundedQueueIsFull(t *testing.T) {
+func TestObservationPersistenceScalesBeyond1024WithoutDrops(t *testing.T) {
 	store := newControlledObservationStore()
 	store.blockFirst = true
 	defer store.unblockFirstSave()
 	r := NewRegistry()
 	startPersistenceForTest(t, r, store, 1)
 	now := time.Now().UTC()
-	var last *Lease
-	for i := 0; i <= maxTracked; i++ {
+	const totalAgents = 1200
+	for i := 0; i < totalAgents; i++ {
 		id := fmt.Sprintf("bfbfe8c8-%04x-4b77-86b0-29071c9ca1e5", i)
 		p, err := domain.NewPrincipal(id, "e1", "credential")
 		if err != nil {
 			t.Fatal(err)
 		}
-		last = r.Open(p, func() {})
-		if last == nil || !r.Accept(last, now) {
+		l := r.Open(p, func() {})
+		if l == nil || !r.Accept(l, now) {
 			t.Fatalf("admission failed for agent %d", i)
 		}
-		accepted, _ := r.Observe(last, Report{Sequence: 1}, now)
-		if i < maxTracked && !accepted {
-			t.Fatalf("observation %d was rejected before the queue limit", i)
+		accepted, _ := r.Observe(l, Report{Sequence: 1}, now)
+		if !accepted {
+			t.Fatalf("observation %d was rejected unexpectedly", i)
 		}
-		if i == maxTracked && accepted {
-			t.Fatal("observation was accepted without bounded persistence capacity")
-		}
-		r.Close(last, now)
+		r.Close(l, now)
 	}
+	store.unblockFirstSave()
+	waitFor(t, func() bool {
+		store.mu.Lock()
+		defer store.mu.Unlock()
+		return len(store.records) == totalAgents
+	})
 }

@@ -28,7 +28,7 @@ import (
 	rolloutusecase "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/application/usecase"
 	rolloutdomain "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/domain"
 	rolloutadapters "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/infrastructure/adapters"
-	rolloutrestate "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/infrastructure/restateclient"
+	rolloutrestate "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/infrastructure/dispatcher"
 	"github.com/AR-IMMS/fleet-manager/internal/shared/brancherr"
 )
 
@@ -145,7 +145,7 @@ service:
 	}); err != nil {
 		t.Fatalf("Assign snapshot config failed: %v", err)
 	}
-	waitAssignmentState(t, store, testAgentID, rolloutdomain.AssignmentStateEffective, 25*time.Second)
+	waitAssignmentState(t, store, testAgentID, rolloutdomain.AssignmentStateConverged, 25*time.Second)
 
 	captureUC := opsusecase.CaptureSnapshotUseCase{
 		Client: opsadapters.IdentityCustomMessageClient{Registry: h.registry},

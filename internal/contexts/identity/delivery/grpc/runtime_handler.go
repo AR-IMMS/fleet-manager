@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/session"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 	fleetidentityv1 "github.com/AR-IMMS/fleet-manager/internal/gen/fleet/identity/v1"
@@ -24,6 +25,7 @@ const (
 type RuntimeHandler struct {
 	fleetidentityv1.UnimplementedAgentRuntimeServiceServer
 	sessions *session.Registry
+	reader   port.AgentRuntimeReader
 	now      func() time.Time
 }
 
@@ -35,14 +37,69 @@ func NewRuntimeHandler(sessions *session.Registry) *RuntimeHandler {
 	}
 }
 
+// NewRuntimeHandlerWithReader constructs an AgentRuntimeService handler backed by persisted
+// MongoDB identity_agents observations with live hub fallback.
+func NewRuntimeHandlerWithReader(sessions *session.Registry, reader port.AgentRuntimeReader) *RuntimeHandler {
+	return &RuntimeHandler{
+		sessions: sessions,
+		reader:   reader,
+		now:      func() time.Time { return time.Now().UTC() },
+	}
+}
+
 // Register binds AgentRuntimeService onto registrar.
 func (h *RuntimeHandler) Register(registrar grpc.ServiceRegistrar) {
 	fleetidentityv1.RegisterAgentRuntimeServiceServer(registrar, h)
 }
 
-// GetAgentRuntime returns live process-local runtime metadata, capabilities, and AvailableComponents.
-func (h *RuntimeHandler) GetAgentRuntime(_ context.Context, req *fleetidentityv1.GetAgentRuntimeRequest) (*fleetidentityv1.GetAgentRuntimeResponse, error) {
+func (h *RuntimeHandler) currentNow() time.Time {
+	if h.now != nil {
+		return h.now().UTC()
+	}
+	return time.Now().UTC()
+}
+
+func (h *RuntimeHandler) loadRuntime(ctx context.Context, id domain.AgentID) (obs domain.Observation, live bool, ok bool, err error) {
+	now := h.currentNow()
+	if h.reader != nil {
+		snap, found, loadErr := h.reader.LoadAgentRuntime(ctx, id)
+		if loadErr != nil {
+			return domain.Observation{}, false, false, status.Error(codes.Unavailable, "runtime storage is unavailable")
+		}
+		if !found || !snap.Active {
+			return domain.Observation{}, false, false, nil
+		}
+		obs = snap.Observation
+		live = domain.IsOnlineAt(snap.LastSeenAt, now)
+		if h.sessions != nil {
+			if eid, online := h.sessions.CurrentEnrollmentID(id); online && eid == snap.EnrollmentID {
+				live = true
+				if ramObs, hasRAM := h.sessions.GetObservation(id, eid); hasRAM && ramObs.ReceivedAt.After(obs.ReceivedAt) {
+					obs = ramObs
+				}
+			}
+		}
+		return obs, live, true, nil
+	}
+
 	if h.sessions == nil {
+		return domain.Observation{}, false, false, status.Error(codes.Unavailable, "runtime session registry is unavailable")
+	}
+	enrollmentID, online := h.sessions.CurrentEnrollmentID(id)
+	if !online {
+		return domain.Observation{}, false, false, nil
+	}
+	ramObs, hasObs := h.sessions.GetObservation(id, enrollmentID)
+	if !hasObs {
+		return domain.Observation{}, false, false, nil
+	}
+	return ramObs, true, true, nil
+}
+
+// GetAgentRuntime returns persisted runtime metadata, capabilities, and AvailableComponents
+// along with derived ONLINE/OFFLINE connectivity (last_seen_at < 90s).
+func (h *RuntimeHandler) GetAgentRuntime(ctx context.Context, req *fleetidentityv1.GetAgentRuntimeRequest) (*fleetidentityv1.GetAgentRuntimeResponse, error) {
+	if h.reader == nil && h.sessions == nil {
 		return nil, status.Error(codes.Unavailable, "runtime session registry is unavailable")
 	}
 	if req == nil || strings.TrimSpace(req.GetAgentId()) == "" {
@@ -53,14 +110,10 @@ func (h *RuntimeHandler) GetAgentRuntime(_ context.Context, req *fleetidentityv1
 		return nil, invalidArgument("agent_id must be a canonical lowercase UUID")
 	}
 
-	enrollmentID, online := h.sessions.CurrentEnrollmentID(id)
-	if !online {
-		return &fleetidentityv1.GetAgentRuntimeResponse{
-			AgentId: id.String(),
-			Live:    false,
-		}, nil
+	obs, live, ok, err := h.loadRuntime(ctx, id)
+	if err != nil {
+		return nil, err
 	}
-	obs, ok := h.sessions.GetObservation(id, enrollmentID)
 	if !ok {
 		return &fleetidentityv1.GetAgentRuntimeResponse{
 			AgentId: id.String(),
@@ -81,7 +134,7 @@ func (h *RuntimeHandler) GetAgentRuntime(_ context.Context, req *fleetidentityv1
 	}
 	return &fleetidentityv1.GetAgentRuntimeResponse{
 		AgentId:                id.String(),
-		Live:                   true,
+		Live:                   live,
 		Os:                     obs.Description.OS,
 		Env:                    obs.Description.Env,
 		ServiceName:            obs.Description.ServiceName,
@@ -97,9 +150,9 @@ func (h *RuntimeHandler) GetAgentRuntime(_ context.Context, req *fleetidentityv1
 	}, nil
 }
 
-// CheckCompatibility verifies live Agent capabilities and AvailableComponents against required references.
-func (h *RuntimeHandler) CheckCompatibility(_ context.Context, req *fleetidentityv1.CheckCompatibilityRequest) (*fleetidentityv1.CheckCompatibilityResponse, error) {
-	if h.sessions == nil {
+// CheckCompatibility verifies Agent capabilities and AvailableComponents against required references.
+func (h *RuntimeHandler) CheckCompatibility(ctx context.Context, req *fleetidentityv1.CheckCompatibilityRequest) (*fleetidentityv1.CheckCompatibilityResponse, error) {
+	if h.reader == nil && h.sessions == nil {
 		return nil, status.Error(codes.Unavailable, "runtime session registry is unavailable")
 	}
 	if req == nil || strings.TrimSpace(req.GetAgentId()) == "" {
@@ -120,6 +173,37 @@ func (h *RuntimeHandler) CheckCompatibility(_ context.Context, req *fleetidentit
 		refs = append(refs, domain.ComponentRef{Kind: kind, Type: typ})
 	}
 
+	if h.reader != nil {
+		obs, live, ok, loadErr := h.loadRuntime(ctx, id)
+		if loadErr != nil {
+			return nil, loadErr
+		}
+		if !ok || !live ||
+			obs.Description.ServiceName == "" ||
+			obs.Description.ServiceVersion == "" ||
+			(obs.Description.OS != "linux" && obs.Description.OS != "windows") ||
+			obs.AdvertisedCapabilities&session.ReportsAvailableComponents == 0 ||
+			obs.AdvertisedCapabilities&session.AcceptsRemoteConfig == 0 {
+			return &fleetidentityv1.CheckCompatibilityResponse{
+				Compatible: false,
+				Reason:     "RUNTIME_NOT_ELIGIBLE",
+			}, nil
+		}
+		res := obs.Components.Check(refs)
+		missing := make([]*fleetidentityv1.RuntimeComponentRef, 0, len(res.Missing))
+		for _, m := range res.Missing {
+			missing = append(missing, &fleetidentityv1.RuntimeComponentRef{
+				Kind: m.Kind,
+				Type: m.Type,
+			})
+		}
+		return &fleetidentityv1.CheckCompatibilityResponse{
+			Compatible: res.Compatible,
+			Reason:     res.Reason,
+			Missing:    missing,
+		}, nil
+	}
+
 	enrollmentID, online := h.sessions.CurrentEnrollmentID(id)
 	if !online {
 		return &fleetidentityv1.CheckCompatibilityResponse{
@@ -128,11 +212,7 @@ func (h *RuntimeHandler) CheckCompatibility(_ context.Context, req *fleetidentit
 		}, nil
 	}
 
-	nowFn := h.now
-	if nowFn == nil {
-		nowFn = func() time.Time { return time.Now().UTC() }
-	}
-	res := h.sessions.CheckCompatibility(id, enrollmentID, refs, nowFn())
+	res := h.sessions.CheckCompatibility(id, enrollmentID, refs, h.currentNow())
 	missing := make([]*fleetidentityv1.RuntimeComponentRef, 0, len(res.Missing))
 	for _, m := range res.Missing {
 		missing = append(missing, &fleetidentityv1.RuntimeComponentRef{

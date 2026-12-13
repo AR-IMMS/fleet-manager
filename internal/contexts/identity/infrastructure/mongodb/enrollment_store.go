@@ -28,11 +28,11 @@ type MongoEnrollmentStore struct {
 	entropy     io.Reader
 }
 
-// Compile-time checks keep enrollment, query, and gate ports independent.
+// Compile-time checks keep enrollment, query, and revocation ports independent.
 var (
-	_ port.EnrollmentStore     = (*MongoEnrollmentStore)(nil)
-	_ port.EnrollmentReader    = (*MongoEnrollmentStore)(nil)
-	_ port.EnrollmentGateStore = (*MongoEnrollmentStore)(nil)
+	_ port.EnrollmentStore  = (*MongoEnrollmentStore)(nil)
+	_ port.EnrollmentReader = (*MongoEnrollmentStore)(nil)
+	_ port.RevokeAgentStore = (*MongoEnrollmentStore)(nil)
 )
 
 // NewMongoEnrollmentStore creates a transactional Mongo adapter. The encryption

@@ -32,7 +32,7 @@ func (s *MongoEnrollmentStore) CreateInvitation(ctx context.Context, invitation 
 		collection := s.database.Collection(invitationsCollectionName)
 		filter := bson.M{"core_principal_id": invitation.CorePrincipalID, "idempotency_hash": invitation.IdempotencyHash}
 		if findErr := collection.FindOne(txCtx, filter).Decode(&stored); findErr == nil {
-			if stored.OperationID != invitation.OperationID || stored.Fingerprint != invitation.Fingerprint {
+			if stored.Fingerprint != invitation.Fingerprint {
 				return nil, domain.ErrEnrollmentConflict
 			}
 			var escrow invitationEscrow
@@ -50,11 +50,8 @@ func (s *MongoEnrollmentStore) CreateInvitation(ctx context.Context, invitation 
 				return nil, err
 			}
 		}
-		if err := s.touchOpenGate(txCtx, invitation.NodeID, ""); err != nil {
-			return nil, err
-		}
 		stored = invitationRecord{
-			ID: invitation.OperationID, OperationID: invitation.OperationID,
+			ID:              invitation.InvitationID,
 			CorePrincipalID: invitation.CorePrincipalID,
 			IdempotencyHash: invitation.IdempotencyHash, Fingerprint: invitation.Fingerprint,
 			ActorID: invitation.ActorID, NodeID: invitation.NodeID, TargetAgentID: invitation.TargetAgentID.String(),
@@ -81,7 +78,7 @@ func (s *MongoEnrollmentStore) CreateInvitation(ctx context.Context, invitation 
 			collection := s.database.Collection(invitationsCollectionName)
 			filter := bson.M{"core_principal_id": invitation.CorePrincipalID, "idempotency_hash": invitation.IdempotencyHash}
 			if findErr := collection.FindOne(ctx, filter).Decode(&stored); findErr == nil {
-				if stored.OperationID != invitation.OperationID || stored.Fingerprint != invitation.Fingerprint {
+				if stored.Fingerprint != invitation.Fingerprint {
 					return domain.EnrollmentInvitation{}, domain.ErrEnrollmentConflict
 				}
 				var escrow invitationEscrow
@@ -107,7 +104,7 @@ func (s *MongoEnrollmentStore) CreateInvitation(ctx context.Context, invitation 
 			return domain.EnrollmentInvitation{}, errEnrollmentStoreUnavailable
 		}
 	}
-	if stored.OperationID != invitation.OperationID || stored.Fingerprint != invitation.Fingerprint {
+	if stored.Fingerprint != invitation.Fingerprint {
 		return domain.EnrollmentInvitation{}, domain.ErrEnrollmentConflict
 	}
 	if storedSecret == "" {
@@ -162,7 +159,7 @@ func (s *MongoEnrollmentStore) validateTargetedReenrollment(ctx context.Context,
 }
 
 // CancelInvitation atomically cancels an unconsumed invitation and erases its replay secret.
-func (s *MongoEnrollmentStore) CancelInvitation(ctx context.Context, invitationID, operationID string) error {
+func (s *MongoEnrollmentStore) CancelInvitation(ctx context.Context, invitationID string) error {
 	session, err := s.client.StartSession()
 	if err != nil {
 		return errEnrollmentStoreUnavailable
@@ -175,9 +172,6 @@ func (s *MongoEnrollmentStore) CancelInvitation(ctx context.Context, invitationI
 			return nil, domain.ErrEnrollmentNotFound
 		} else if findErr != nil {
 			return nil, findErr
-		}
-		if invitation.OperationID != operationID {
-			return nil, domain.ErrEnrollmentConflict
 		}
 		switch invitation.Status {
 		case string(domain.InvitationCancelled), string(domain.InvitationExpired):
