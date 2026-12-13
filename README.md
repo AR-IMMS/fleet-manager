@@ -1,6 +1,6 @@
 # AR-IMMS Fleet Management Server
 
-Go service for AR-IMMS fleet management. The accepted target architecture gives Fleet authority over installation registration and credentials, desired Collector configuration, revisions and publications, authenticated OpAMP sessions, observed outcomes, and fleet execution audit. **The enrollment and authenticated identity/session baseline is implemented; remote configuration and observations remain deferred. Production acceptance is tracked separately.**
+Go service for AR-IMMS fleet management. The accepted target architecture gives Fleet authority over installation registration and credentials, desired Collector configuration, revisions and publications, authenticated OpAMP sessions, observed outcomes, and fleet execution audit. **The V2 control plane is implemented across identity/enrollment, runtime capability inspection, configuration revisions & composer, rollout/policies/deployments, and operations (snapshot capture, isolated processor preview, diagnostics, and verified restarts).**
 
 ## System boundary
 
@@ -12,11 +12,11 @@ Go service for AR-IMMS fleet management. The accepted target architecture gives 
 | Official OpAMP Supervisor | Collector process and configuration execution in Fleet-managed native mode |
 | OTel Collector | Telemetry collection and OTLP export |
 
-Fleet receives authorized management requests from Core, Agent enrollment and observations over authenticated HTTPS, and native OpAMP traffic from the official Supervisor over WSS. Exact REST paths, schemas, authentication scopes, UID mapping, config composition and migration remain under review in the shared contracts. Do not implement their illustrative examples as final APIs.
+Fleet receives authorized management requests from Core over the private mTLS gRPC server (`FleetService`, `AgentRuntimeService`, `ConfigurationService`, `RolloutService`, and `OperationsService`), Agent enrollment exchange/recovery and OTLP credential introspection over HTTPS, and native OpAMP traffic from the official Supervisor over WSS.
 
 ## Current implementation
 
-The code provides runtime configuration and lifecycle wiring, a health/readiness listener, MongoDB connectivity, identity verification, an OpAMP callback/server adapter, and opt-in invitation/enrollment HTTP routes. Configuration publication, observation ingestion, and full production interoperability remain incomplete. Enrollment routes are disabled by default and their cross-repository wire details remain provisional. See the [implementation roadmap](docs/shared/integration/fleet-management/implementation-roadmap.md) for target checkpoints and decision gates.
+The code provides runtime configuration and lifecycle wiring, an HTTP listener (health/readiness, Agent enrollment exchange/recovery, OTLP credential introspection, and optional embedded OpenAPI/Swagger UI), a private mTLS gRPC server (`127.0.0.1:18083` by default), MongoDB persistence with transaction support, NATS JetStream event publishing/consumers and deployment workers, and a native OpAMP WebSocket/WSS server (`127.0.0.1:4320`, `/v1/opamp` by default). See the [implementation roadmap](docs/shared/integration/fleet-management/implementation-roadmap.md) for target checkpoints and decision gates.
 
 ## API documentation for local UAT
 
@@ -49,11 +49,13 @@ The [OpAMP server design](docs/local/architecture/opamp-server.md) describes the
 
 | Path | Responsibility |
 |---|---|
-| `internal/app` | Composition root, application lifecycle, HTTP route wiring, and aggregate config façade |
-| `internal/contexts/identity` | Principal and authentication use case, plus its OpAMP delivery adapter |
-| `internal/platform/config` and `internal/platform/env` | Runtime config parsing/defaults and reusable environment loading |
-| `internal/platform/httpserver`, `internal/platform/logging`, and `internal/platform/mongodb` | HTTP serving, structured logging, and database technical adapters |
-| `internal/shared` | Reserved for concrete cross-context mechanisms; no package until needed |
+| `internal/app` | Composition root, application lifecycle, HTTP route wiring, gRPC/OpAMP/NATS runtime wiring, and config façade |
+| `internal/contexts/identity` | Invitation/enrollment, credential verification, OpAMP session registry/callbacks, HTTP enrollment & OTLP introspection, and `FleetService` / `AgentRuntimeService` gRPC adapters |
+| `internal/contexts/configuration` | Immutable OTel YAML revisions, Secret/Path guards, `otelcol` validation, component catalog/templates/composer, and `ConfigurationService` gRPC adapter |
+| `internal/contexts/rollout` | Single-agent assignments, bulk deployments, exact-match policies, drift reconciliation, NATS deployment workers, and `RolloutService` gRPC adapter |
+| `internal/contexts/operations` | Bounded telemetry snapshot capture, isolated processor preview, diagnostics/redaction, verified restarts, and `OperationsService` gRPC adapter |
+| `internal/platform/*` | Config/env loading, HTTP/gRPC server infrastructure, embedded OpenAPI docs, logging, MongoDB, and NATS JetStream adapters |
+| `internal/shared` | Cross-context correlation IDs and structured branch errors |
 
 Domain and application dependencies point inward. Contexts remain isolated and communicate through consumer-owned ports wired by `app`. `platform` and `shared` do not depend on application contexts or `app`. Depguard enforces these import boundaries in `.golangci.yml`; see the [development guide](docs/local/development/DEVELOPMENT.md) before adding packages.
 
@@ -110,12 +112,11 @@ docker compose -f compose.yaml -f compose.core-integration.yaml up --build -d fl
 The integration overlay trusts Core's client CA and publishes OpAMP at
 `127.0.0.1:18082`. Stop this service with `docker compose down`.
 
-### Installation lookup generation (Core unlink components)
+### Binding identity (`enrollment_id` on `FleetService`)
 
-The internal installation-by-ID and active-installation-by-Node responses include
-`credential_id`, the non-secret OpAMP credential generation of the exact record
-selected by the query. Core must compare this with the enrollment operation's
-`credential_id` before creating or reconciling its business binding projection.
-An Agent ID alone is not a generation fence. This additive read contract does not
-change credential issuance, technical unlink, authorization, gate ownership or
-Restate handlers. Deploy it before the corresponding Core synchronization change.
+`FleetService.GetAgent` and `FleetService.GetActiveAgentByNode` return `AgentView`
+containing `agent_id`, `trust_status` (`ACTIVE`, `REVOKED`, `UNKNOWN`), optional
+`node_id`, and optional `enrollment_id` (UUIDv4, which serves as the Fleet binding
+identity for that enrollment generation; `RevokeAgent` fences on `(agent_id, enrollment_id)`).
+The legacy internal REST installation lookup routes have been removed in favor of
+the mTLS gRPC `FleetService` contract.
