@@ -46,6 +46,7 @@ func TestDurableEvidenceAndExpiry(t *testing.T) {
 	store := &memoryEvidence{records: map[string]Observation{}, versions: map[string]uint64{}}
 	r := NewRegistry()
 	r.SetObservationStore(store)
+	r.SetObservationFlushInterval(20 * time.Millisecond)
 	if err := r.StartObservationPersistence(1, nil); err != nil {
 		t.Fatal(err)
 	}

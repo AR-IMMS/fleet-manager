@@ -30,7 +30,45 @@ type CustomMessageSendFunc func(ctx context.Context, capability, msgType string,
 // CommandSendFunc delivers a typed ServerToAgentCommand frame over an active connection.
 type CommandSendFunc func(ctx context.Context) error
 
-const maxTracked = 1024
+// LiveConnHub is the canonical alias for the live OpAMP connection hub (RAM-only socket registry).
+type LiveConnHub = Registry
+
+// LocalCommandRouter implements port.LiveCommandRouter directly over RAM LiveConnHub
+// for single-replica Phase 1; wrapped by NATS Core router in Phase 3.
+type LocalCommandRouter struct {
+	Hub *Registry
+}
+
+var _ port.LiveCommandRouter = LocalCommandRouter{}
+
+func (r LocalCommandRouter) PushRemoteConfig(ctx context.Context, agentID domain.AgentID, enrollmentID string, cfgHash []byte, rawYAML []byte) error {
+	if r.Hub == nil {
+		return ErrAgentOffline
+	}
+	return r.Hub.PushRemoteConfig(ctx, agentID, enrollmentID, cfgHash, rawYAML)
+}
+
+func (r LocalCommandRouter) SendCustomMessage(ctx context.Context, req port.CustomMessageRequest) (port.CustomMessageResponse, error) {
+	if r.Hub == nil {
+		return port.CustomMessageResponse{}, ErrAgentOffline
+	}
+	return r.Hub.SendCustomMessage(ctx, req)
+}
+
+func (r LocalCommandRouter) SendRestartCommand(ctx context.Context, agentID domain.AgentID) (uint64, error) {
+	if r.Hub == nil {
+		return 0, ErrAgentOffline
+	}
+	return r.Hub.SendRestartCommand(ctx, agentID)
+}
+
+func (r LocalCommandRouter) InvalidateEnrollment(_ context.Context, agentID domain.AgentID, enrollmentID string) error {
+	if r.Hub == nil {
+		return nil
+	}
+	r.Hub.InvalidateEnrollment(agentID, enrollmentID)
+	return nil
+}
 
 // Connectivity describes observed management connectivity, not host health.
 type Connectivity string
@@ -87,8 +125,9 @@ type Registry struct {
 	customWaiters     map[customWaiterKey]chan port.CustomMessageResponse
 
 	persistenceMu      sync.Mutex
-	persistenceQueue   chan observationKey
-	persistencePending map[observationKey]*pendingObservation
+	persistenceDirty   map[domain.AgentID]pendingObservation
+	persistenceNotify  chan struct{}
+	persistenceFlush   time.Duration
 	persistenceCancel  context.CancelFunc
 	persistenceDone    chan struct{}
 	persistenceLogger  *slog.Logger
@@ -113,9 +152,6 @@ func (r *Registry) Open(p domain.Principal, disconnect func()) *Lease {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if len(r.pending) >= maxTracked {
-		return nil
-	}
 	r.serial++
 	l := &Lease{principal: p, serial: r.serial, openedAt: time.Now().UTC(), disconnect: disconnect, snapshot: Snapshot{AgentID: p.AgentID(), EnrollmentID: p.EnrollmentID(), Status: Unknown}}
 	r.pending[l] = struct{}{}
@@ -153,20 +189,6 @@ func (r *Registry) Accept(l *Lease, now time.Time) bool {
 	}
 	if old != nil && old.principal.EnrollmentID() == l.principal.EnrollmentID() {
 		l.generation = old.generation
-	}
-	if old == nil && len(r.latest) >= maxTracked {
-		// Only discard ended evidence; never evict a live owner to admit another Agent.
-		var victim *Lease
-		for _, e := range r.latest {
-			if e.snapshot.Status == Offline && (victim == nil || e.serial < victim.serial) {
-				victim = e
-			}
-		}
-		if victim == nil {
-			r.mu.Unlock()
-			return false
-		}
-		delete(r.latest, victim.principal.AgentID())
 	}
 	// Fence older pending leases as well as the former owner. Otherwise an
 	// old first report could be admitted after historical evidence is evicted.
