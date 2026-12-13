@@ -131,12 +131,17 @@ func (s *stubBootstrapper) CreateBulkDeployment(_ context.Context, revisionID st
 
 func TestRunSimulationStopsAndCleansUpOnCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
+	bs := &stubBootstrapper{}
 	go func() {
-		time.Sleep(50 * time.Millisecond)
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			if bs.nextIdx.Load() >= 3 {
+				break
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
 		cancel()
 	}()
-
-	bs := &stubBootstrapper{}
 	opts := options{
 		count:         3,
 		bootstrapMode: "core",

@@ -57,7 +57,6 @@ func TestSupervisorFleetUIDBindingAndFreshStateConflict(t *testing.T) {
 		DefaultInviteTTL: 10 * time.Minute, MaximumInviteTTL: time.Hour, RecoveryTTL: 24 * time.Hour,
 	}
 	invitation, err := (identityusecase.CreateInvitationUseCase{Store: store, Lifetimes: lifetimes}).Execute(ctx, identityusecase.CreateInvitationCommand{
-		OperationID:     "supervisor-binding-op-" + uuid.NewString(),
 		CorePrincipalID: "fleet-binding-integration",
 		IdempotencyKey:  "supervisor-binding-key-" + uuid.NewString(),
 		ActorID:         "core-service",

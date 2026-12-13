@@ -341,6 +341,7 @@ linters:
             - github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/application/port
             - github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/application/port
             - github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/domain
+            - github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port
             - github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/session
             - github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain
             - github.com/AR-IMMS/fleet-manager/internal/shared
