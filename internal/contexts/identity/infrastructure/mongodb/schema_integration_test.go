@@ -23,7 +23,7 @@ func TestInitializeSchemaCreatesValidatorsAndIndexesIdempotently(t *testing.T) {
 	if err := InitializeSchema(ctx, database); err != nil {
 		t.Fatalf("InitializeSchema() failed: %v", err)
 	}
-	assertIndexNames(t, ctx, database.Collection(agentsCollectionName), []string{"_id_"})
+	assertIndexNames(t, ctx, database.Collection(agentsCollectionName), []string{"_id_", "last_seen_at_-1"})
 	assertIndexNames(t, ctx, database.Collection(enrollmentsCollectionName), []string{
 		"_id_", "invitation_id_1", "agent_id_active_1", "node_id_active_1", "agent_id_enrolled_at_1", "agent_id_status_enrolled_at_1", "enrolled_at_1",
 	})

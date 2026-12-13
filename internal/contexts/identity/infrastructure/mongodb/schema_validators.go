@@ -24,7 +24,6 @@ func supportCollectionNames() []string {
 		gatesCollectionName,
 		gateOperationsName,
 		enrollmentOutboxName,
-		observationsCollectionName,
 	}
 }
 
@@ -38,8 +37,12 @@ func coreCollectionSpecs() []collectionValidatorSpec {
 					"required":             bson.A{"_id", "registered_at"},
 					"additionalProperties": false,
 					"properties": bson.M{
-						"_id":           bson.M{"bsonType": "string", "pattern": uuidPattern},
-						"registered_at": bson.M{"bsonType": "date"},
+						"_id":                    bson.M{"bsonType": "string", "pattern": uuidPattern},
+						"registered_at":          bson.M{"bsonType": "date"},
+						"last_seen_at":           bson.M{"bsonType": "date"},
+						"enrollment_id":          bson.M{"bsonType": "string", "minLength": int32(1)},
+						"observation_generation": bson.M{"bsonType": bson.A{"int", "long"}, "minimum": int32(0)},
+						"observation":            bson.M{"bsonType": "object"},
 					},
 				},
 			},

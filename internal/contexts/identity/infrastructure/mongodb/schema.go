@@ -147,6 +147,11 @@ func ensureCollection(ctx context.Context, database *mongo.Database, name string
 }
 
 func ensureAllIndexes(ctx context.Context, database *mongo.Database) error {
+	if _, err := database.Collection(agentsCollectionName).Indexes().CreateOne(ctx, mongo.IndexModel{
+		Keys: bson.D{{Key: "last_seen_at", Value: -1}}, Options: options.Index().SetName("last_seen_at_-1"),
+	}); err != nil {
+		return fmt.Errorf("reconcile agent indexes: %w", err)
+	}
 	if _, err := database.Collection(enrollmentsCollectionName).Indexes().CreateMany(ctx, enrollmentIndexes()); err != nil {
 		return fmt.Errorf("reconcile enrollment indexes: %w", err)
 	}

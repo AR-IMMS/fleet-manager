@@ -16,8 +16,12 @@ const (
 )
 
 type agentRecord struct {
-	ID           string    `bson:"_id"`
-	RegisteredAt time.Time `bson:"registered_at"`
+	ID                    string              `bson:"_id"`
+	RegisteredAt          time.Time           `bson:"registered_at"`
+	LastSeenAt            *time.Time          `bson:"last_seen_at,omitempty"`
+	EnrollmentID          string              `bson:"enrollment_id,omitempty"`
+	ObservationGeneration uint64              `bson:"observation_generation,omitempty"`
+	Observation           *domain.Observation `bson:"observation,omitempty"`
 }
 
 type enrollmentRecord struct {
