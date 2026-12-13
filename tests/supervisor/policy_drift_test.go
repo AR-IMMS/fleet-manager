@@ -132,10 +132,9 @@ func TestPolicyConflictManualOverrideAndDriftCircuitBreakerE2E(t *testing.T) {
 
 	assignStore := &memAssignmentStore{byAgent: map[string]rolloutdomain.Assignment{}}
 	reconcilerUC := rolloutusecase.AgentReconcilerUseCase{
-		Revisions:                   revs,
-		Delivery:                    rolloutadapters.IdentityAgentDelivery{Registry: h.registry},
-		Store:                       assignStore,
-		MaxConsecutiveDriftFailures: 3,
+		Revisions: revs,
+		Delivery:  rolloutadapters.IdentityAgentDelivery{Registry: h.registry},
+		Store:     assignStore,
 	}
 	dispatcher, err := rolloutrestate.NewDirectDispatcher(reconcilerUC)
 	if err != nil {
@@ -151,12 +150,10 @@ func TestPolicyConflictManualOverrideAndDriftCircuitBreakerE2E(t *testing.T) {
 		Reconciler: dispatcher,
 	}
 	driftUC := rolloutusecase.DriftReconcilerUseCase{
-		Store:                  assignStore,
-		Agents:                 agentDir,
-		Reconciler:             dispatcher,
-		Policies:               policyUC,
-		MaxConsecutiveFailures: 3,
-		RetryBackoff:           0,
+		Store:      assignStore,
+		Agents:     agentDir,
+		Reconciler: dispatcher,
+		Policies:   policyUC,
 	}
 
 	h.registry.SetRemoteConfigObserver(observerFunc(func(_ context.Context, report identityport.RemoteConfigReport) {
@@ -206,27 +203,27 @@ func TestPolicyConflictManualOverrideAndDriftCircuitBreakerE2E(t *testing.T) {
 	}
 
 	proc1 := h.start(t, h.endpoint(srv), filepath.Join(h.root, "policy-state-1"))
-	waitAssignmentState(t, assignStore, testAgentID, rolloutdomain.AssignmentStateEffective, 25*time.Second)
+	waitAssignmentState(t, assignStore, testAgentID, rolloutdomain.AssignmentStateConverged, 25*time.Second)
 	a1, _ := assignStore.GetByAgentID(context.Background(), testAgentID)
 	if a1.ManagedBy != rolloutdomain.ManagedByPolicy || a1.DesiredRevisionID != rev1 {
-		t.Fatalf("expected POLICY/EFFECTIVE rev1 on connect, got %+v", a1)
+		t.Fatalf("expected POLICY/CONVERGED rev1 on connect, got %+v", a1)
 	}
 	effHash1 := a1.EffectiveHash
 
-	// 2. Create Policy B matching same Agent with rev2 -> CONFLICT fail-safe; Collector stays on effHash1!
+	// 2. Create less-specific Policy B matching same Agent with rev2 -> Policy A keeps ownership; OverriddenWarnings names Policy A!
 	polB, err := policyUC.Create(context.Background(), rolloutusecase.CreatePolicyRequest{
-		Name:              "prod-conflict-rev2",
+		Name:              "prod-override-rev2",
 		Selector:          map[string]string{"env": "prod"},
 		DesiredRevisionID: rev2,
 		Enabled:           true,
 		ActorID:           "policy-e2e",
 	})
-	if err != nil || len(polB.ConflictAgents) != 1 || polB.ConflictAgents[0] != testAgentID {
-		t.Fatalf("expected CONFLICT on Policy B creation, got %+v err=%v", polB, err)
+	if err != nil || len(polB.OverriddenWarnings) != 1 || polB.OverriddenWarnings[0].AgentID != testAgentID || polB.OverriddenWarnings[0].WinningPolicyID != polA.Policy.PolicyID {
+		t.Fatalf("expected OverriddenWarnings on Policy B creation, got %+v err=%v", polB, err)
 	}
-	aConflict, _ := assignStore.GetByAgentID(context.Background(), testAgentID)
-	if aConflict.State != rolloutdomain.AssignmentStateConflict || aConflict.EffectiveHash != effHash1 {
-		t.Fatalf("expected CONFLICT preserving effHash1, got %+v", aConflict)
+	aKeep, _ := assignStore.GetByAgentID(context.Background(), testAgentID)
+	if aKeep.DeriveState() != rolloutdomain.AssignmentStateConverged || aKeep.EffectiveHash != effHash1 {
+		t.Fatalf("expected Policy A preserving effHash1, got %+v", aKeep)
 	}
 	if err := policyUC.Delete(context.Background(), polB.Policy.PolicyID, "policy-e2e"); err != nil {
 		t.Fatal(err)
@@ -242,7 +239,7 @@ func TestPolicyConflictManualOverrideAndDriftCircuitBreakerE2E(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	waitAssignmentState(t, assignStore, testAgentID, rolloutdomain.AssignmentStateEffective, 20*time.Second)
+	waitAssignmentState(t, assignStore, testAgentID, rolloutdomain.AssignmentStateConverged, 20*time.Second)
 
 	updA, err := policyUC.Update(context.Background(), rolloutusecase.UpdatePolicyRequest{
 		PolicyID:          polA.Policy.PolicyID,
@@ -266,10 +263,10 @@ func TestPolicyConflictManualOverrideAndDriftCircuitBreakerE2E(t *testing.T) {
 	if _, ok, rErr := policyUC.ReconcileAgentByID(context.Background(), testAgentID, "admin-lock"); rErr != nil || !ok {
 		t.Fatalf("expected Policy reconciliation after ReleaseManual, ok=%v err=%v", ok, rErr)
 	}
-	waitAssignmentState(t, assignStore, testAgentID, rolloutdomain.AssignmentStateEffective, 25*time.Second)
+	waitAssignmentState(t, assignStore, testAgentID, rolloutdomain.AssignmentStateConverged, 25*time.Second)
 	afterRelease, _ := assignStore.GetByAgentID(context.Background(), testAgentID)
 	if afterRelease.ManagedBy != rolloutdomain.ManagedByPolicy || afterRelease.DesiredRevisionID != rev2 {
-		t.Fatalf("expected POLICY/EFFECTIVE on rev2 after ReleaseManual, got %+v", afterRelease)
+		t.Fatalf("expected POLICY/CONVERGED on rev2 after ReleaseManual, got %+v", afterRelease)
 	}
 
 	// 4. Simulate Drift (G07-P02): restart Supervisor in fresh stateDir losing remote config -> periodic/event drift self-heals back to rev2.
@@ -282,7 +279,7 @@ func TestPolicyConflictManualOverrideAndDriftCircuitBreakerE2E(t *testing.T) {
 	for time.Now().Before(healedDeadline) {
 		_, _ = driftUC.RunPeriodicSweep(context.Background())
 		curr, gErr := assignStore.GetByAgentID(context.Background(), testAgentID)
-		if gErr == nil && curr.State == rolloutdomain.AssignmentStateEffective && curr.DesiredRevisionID == rev2 && curr.ReportedHash == curr.DesiredHash && curr.UpdatedAt.After(wipeAt) {
+		if gErr == nil && curr.DeriveState() == rolloutdomain.AssignmentStateConverged && curr.DesiredRevisionID == rev2 && curr.ReportedHash == curr.DesiredHash && curr.UpdatedAt.After(wipeAt) {
 			healed = true
 			break
 		}
@@ -290,28 +287,25 @@ func TestPolicyConflictManualOverrideAndDriftCircuitBreakerE2E(t *testing.T) {
 	}
 	if !healed {
 		curr, _ := assignStore.GetByAgentID(context.Background(), testAgentID)
-		t.Fatalf("expected self-healed POLICY/EFFECTIVE on rev2 after drift, got %+v", curr)
+		t.Fatalf("expected self-healed POLICY/CONVERGED on rev2 after drift, got %+v", curr)
 	}
 
-	// 5. Circuit-Breaker: 3 consecutive Collector rejections -> DRIFT_RECONCILE_HALTED stops infinite retries.
-	revs.Put(rev2, "invalid_yaml_key:\n  bad: true\n", nil)
-	for i := 0; i < 3; i++ {
-		if _, _, fErr := reconcilerUC.OnAgentStatus(context.Background(), rolloutport.StatusNotification{
-			AgentID:  testAgentID,
-			Sequence: uint64(900 + i),
-			Report: rolloutdomain.StatusReport{
-				HasRemoteConfigStatus: true,
-				ReportedHashHex:       afterRelease.DesiredHash,
-				Status:                "FAILED",
-				ErrorMessage:          fmt.Sprintf("simulated collector rejection #%d", i+1),
-				ReportedAt:            time.Now().UTC(),
-			},
-		}); fErr != nil {
-			t.Fatal(fErr)
-		}
+	// 5. Collector rejection transitions Assignment to ERROR without blocking subsequent recovery.
+	if _, _, fErr := reconcilerUC.OnAgentStatus(context.Background(), rolloutport.StatusNotification{
+		AgentID:  testAgentID,
+		Sequence: 901,
+		Report: rolloutdomain.StatusReport{
+			HasRemoteConfigStatus: true,
+			ReportedHashHex:       afterRelease.DesiredHash,
+			Status:                "FAILED",
+			ErrorMessage:          "simulated collector rejection",
+			ReportedAt:            time.Now().UTC(),
+		},
+	}); fErr != nil {
+		t.Fatal(fErr)
 	}
-	halted, _ := assignStore.GetByAgentID(context.Background(), testAgentID)
-	if halted.State != rolloutdomain.AssignmentStateDriftReconcileHalted || halted.DriftFailures != 3 {
-		t.Fatalf("expected DRIFT_RECONCILE_HALTED with DriftFailures=3, got %+v", halted)
+	errAssign, _ := assignStore.GetByAgentID(context.Background(), testAgentID)
+	if errAssign.DeriveState() != rolloutdomain.AssignmentStateError {
+		t.Fatalf("expected ERROR state on FAILED report, got %+v", errAssign)
 	}
 }

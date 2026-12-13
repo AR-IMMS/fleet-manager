@@ -92,6 +92,30 @@ func (m *memAssignmentStore) ListPolicyManaged(context.Context) ([]rolloutdomain
 	return out, nil
 }
 
+func (m *memAssignmentStore) ListPending(context.Context) ([]rolloutdomain.Assignment, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var out []rolloutdomain.Assignment
+	for _, a := range m.byAgent {
+		if a.DeriveState() == rolloutdomain.AssignmentStatePending {
+			out = append(out, a)
+		}
+	}
+	return out, nil
+}
+
+func (m *memAssignmentStore) FindByAgentIDs(_ context.Context, ids []string) (map[string]rolloutdomain.Assignment, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make(map[string]rolloutdomain.Assignment, len(ids))
+	for _, id := range ids {
+		if a, ok := m.byAgent[id]; ok {
+			out[id] = a
+		}
+	}
+	return out, nil
+}
+
 type observerFunc func(context.Context, identityport.RemoteConfigReport)
 
 func (f observerFunc) OnRemoteConfigReported(ctx context.Context, r identityport.RemoteConfigReport) {
@@ -212,11 +236,11 @@ service:
 	if err != nil {
 		t.Fatalf("Assign v1 failed: %v", err)
 	}
-	if assigned.State != rolloutdomain.AssignmentStateReceived {
-		t.Fatalf("expected RECEIVED immediately after Assign, got %s", assigned.State)
+	if assigned.State != rolloutdomain.AssignmentStatePending {
+		t.Fatalf("expected PENDING immediately after Assign, got %s", assigned.State)
 	}
 
-	converged := waitAssignmentState(t, store, testAgentID, rolloutdomain.AssignmentStateEffective, 25*time.Second)
+	converged := waitAssignmentState(t, store, testAgentID, rolloutdomain.AssignmentStateConverged, 25*time.Second)
 	if converged.ReportedHash != v1Snap.SHA256 || converged.EffectiveHash == "" {
 		t.Fatalf("unexpected converged v1 assignment: %+v", converged)
 	}
@@ -243,26 +267,27 @@ service:
 		{Kind: "exporter", Type: "nop"},
 	})
 	if _, err := dispatcher.Assign(context.Background(), rolloutport.AssignCommand{
-		AgentID:    testAgentID,
-		RevisionID: v2ID,
-		ManagedBy:  rolloutdomain.ManagedByManual,
-		ActorID:    "e2e-operator",
+		AgentID:       testAgentID,
+		RevisionID:    v2ID,
+		ManagedBy:     rolloutdomain.ManagedByManual,
+		ActorID:       "e2e-operator",
+		ForceOverride: true,
 	}); err != nil {
 		t.Fatalf("Assign v2 failed unexpectedly at push stage: %v", err)
 	}
-	failed := waitAssignmentState(t, store, testAgentID, rolloutdomain.AssignmentStateFailed, 25*time.Second)
+	failed := waitAssignmentState(t, store, testAgentID, rolloutdomain.AssignmentStateError, 25*time.Second)
 	if failed.PreviousRevisionID != v1ID || failed.LastError == "" {
-		t.Fatalf("expected FAILED preserving previous_revision_id=%s and error, got %+v", v1ID, failed)
+		t.Fatalf("expected ERROR preserving previous_revision_id=%s and error, got %+v", v1ID, failed)
 	}
 
-	// Rollback -> restores v1 -> EFFECTIVE + OTLP delivery continues.
+	// Rollback -> restores v1 -> CONVERGED + OTLP delivery continues.
 	if _, err := dispatcher.Rollback(context.Background(), rolloutport.RollbackCommand{
 		AgentID: testAgentID,
 		ActorID: "e2e-operator",
 	}); err != nil {
 		t.Fatalf("Rollback failed: %v", err)
 	}
-	restored := waitAssignmentState(t, store, testAgentID, rolloutdomain.AssignmentStateEffective, 25*time.Second)
+	restored := waitAssignmentState(t, store, testAgentID, rolloutdomain.AssignmentStateConverged, 25*time.Second)
 	if restored.DesiredRevisionID != v1ID || restored.ReportedHash != v1Snap.SHA256 {
 		t.Fatalf("unexpected rollback converged assignment: %+v", restored)
 	}

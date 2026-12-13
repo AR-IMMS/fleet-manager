@@ -145,7 +145,7 @@ service:
 	}); err != nil {
 		t.Fatalf("Assign snapshot config failed: %v", err)
 	}
-	waitAssignmentState(t, store, testAgentID, rolloutdomain.AssignmentStateEffective, 25*time.Second)
+	waitAssignmentState(t, store, testAgentID, rolloutdomain.AssignmentStateConverged, 25*time.Second)
 
 	captureUC := opsusecase.CaptureSnapshotUseCase{
 		Client: opsadapters.IdentityCustomMessageClient{Registry: h.registry},

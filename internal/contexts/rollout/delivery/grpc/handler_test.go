@@ -361,13 +361,13 @@ func TestRolloutServiceAssignConvergeFailAndRollback(t *testing.T) {
 
 	ctx := metadata.NewOutgoingContext(context.Background(), metadata.Pairs(metadataActorIDKey, "operator-1"))
 
-	// Assign v1 -> PENDING (mapped to legacy proto DESIRED until Commit 5 regenerates rollout.proto).
+	// Assign v1 -> PENDING.
 	res1, err := client.AssignAgent(ctx, &fleetrolloutv1.AssignAgentRequest{
 		AgentId:        grpcAgentID,
 		RevisionId:     grpcRev1ID,
 		IdempotencyKey: "idem-assign-v1-0001",
 	})
-	if err != nil || res1.GetAssignment().GetState() != fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_DESIRED {
+	if err != nil || res1.GetAssignment().GetState() != fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_PENDING {
 		t.Fatalf("Assign v1 unexpected: res=%+v err=%v", res1, err)
 	}
 
@@ -387,8 +387,8 @@ func TestRolloutServiceAssignConvergeFailAndRollback(t *testing.T) {
 	}
 
 	got1, err := client.GetAssignment(ctx, &fleetrolloutv1.GetAssignmentRequest{AgentId: grpcAgentID})
-	if err != nil || got1.GetAssignment().GetState() != fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_EFFECTIVE {
-		t.Fatalf("expected EFFECTIVE after split status+effective messages, got %+v err=%v", got1, err)
+	if err != nil || got1.GetAssignment().GetState() != fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_CONVERGED {
+		t.Fatalf("expected CONVERGED after split status+effective messages, got %+v err=%v", got1, err)
 	}
 
 	// Assign v2 -> FAIL -> Rollback -> ReleaseManual.
@@ -494,11 +494,11 @@ func TestRolloutServiceDeploymentsAndRollbackTargetE2E(t *testing.T) {
 		t.Fatalf("expected AlreadyExists on idempotency conflict, got %v", err)
 	}
 
-	// Wait for async DirectDeploymentDispatcher to transition target to IN_PROGRESS, then converge via NotifyStatus.
+	// Wait for async DirectDeploymentDispatcher to transition target to DISPATCHED, then verify summary & RollbackTarget.
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		got, err := client.GetDeployment(ctx, &fleetrolloutv1.GetDeploymentRequest{DeploymentId: depID})
-		if err == nil && got.GetDeployment().GetSummary().GetInProgress() == 1 && got.GetDeployment().GetTargets()[0].GetManagedBy() == fleetrolloutv1.ManagedBy_MANAGED_BY_MANUAL {
+		if err == nil && got.GetDeployment().GetSummary().GetDispatched() == 1 && got.GetDeployment().GetTargets()[0].GetManagedBy() == fleetrolloutv1.ManagedBy_MANAGED_BY_MANUAL {
 			break
 		}
 		time.Sleep(25 * time.Millisecond)
@@ -547,14 +547,14 @@ func TestRolloutPolicyCRUDConflictAndBranchesGRPC(t *testing.T) {
 		t.Fatalf("CreatePolicy p1 failed: %+v err=%v", p1, err)
 	}
 
-	// Overlapping less-specific policy targeting rev2 -> more-specific Policy 1 keeps ownership.
+	// Overlapping less-specific policy targeting rev2 -> more-specific Policy 1 keeps ownership and OverriddenWarnings names Policy 1.
 	p2, err := client.CreatePolicy(ctx, &fleetrolloutv1.CreatePolicyRequest{
 		Name:              "prod-policy-2",
 		Selector:          map[string]string{"env": "prod"},
 		DesiredRevisionId: grpcRev2ID,
 		Enabled:           true,
 	})
-	if err != nil || len(p2.GetMatchedAgents()) != 0 {
+	if err != nil || len(p2.GetMatchedAgents()) != 0 || len(p2.GetOverriddenWarnings()) != 1 || p2.GetOverriddenWarnings()[0].GetWinningPolicyId() != p1.GetPolicy().GetPolicyId() {
 		t.Fatalf("CreatePolicy p2 override unexpected: %+v err=%v", p2, err)
 	}
 
@@ -564,7 +564,7 @@ func TestRolloutPolicyCRUDConflictAndBranchesGRPC(t *testing.T) {
 	}
 
 	gotP1, err := client.GetPolicy(ctx, &fleetrolloutv1.GetPolicyRequest{PolicyId: p1.GetPolicy().GetPolicyId()})
-	if err != nil || len(gotP1.GetMatchedAgents()) != 1 || gotP1.GetMatchedAgents()[0] != grpcAgentID {
+	if err != nil || len(gotP1.GetMatchedAgents()) != 1 || gotP1.GetMatchedAgents()[0] != grpcAgentID || len(gotP1.GetOverriddenWarnings()) != 0 {
 		t.Fatalf("GetPolicy failed: %+v err=%v", gotP1, err)
 	}
 

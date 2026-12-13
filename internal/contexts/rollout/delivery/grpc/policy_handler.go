@@ -36,6 +36,7 @@ func (h *Handler) CreatePolicy(ctx context.Context, req *fleetrolloutv1.CreatePo
 	return &fleetrolloutv1.CreatePolicyResponse{
 		Policy:                 toProtoPolicy(res.Policy),
 		MatchedAgents:          res.MatchedAgents,
+		OverriddenWarnings:     toProtoPolicyWarnings(res.OverriddenWarnings),
 		OverriddenManualAgents: res.OverriddenManualAgents,
 	}, nil
 }
@@ -60,9 +61,10 @@ func (h *Handler) ListPolicies(ctx context.Context, req *fleetrolloutv1.ListPoli
 	items := make([]*fleetrolloutv1.PolicySummaryItem, 0, len(page.Items))
 	for _, it := range page.Items {
 		items = append(items, &fleetrolloutv1.PolicySummaryItem{
-			Policy:                toProtoPolicy(it.Policy),
-			MatchedCount:          uint32(it.MatchedCount),
-			OverriddenManualCount: uint32(it.OverriddenManualCount),
+			Policy:                 toProtoPolicy(it.Policy),
+			MatchedCount:           uint32(it.MatchedCount),
+			OverriddenWarningCount: uint32(it.OverriddenWarningCount),
+			OverriddenManualCount:  uint32(it.OverriddenManualCount),
 		})
 	}
 	return &fleetrolloutv1.ListPoliciesResponse{
@@ -83,6 +85,7 @@ func (h *Handler) GetPolicy(ctx context.Context, req *fleetrolloutv1.GetPolicyRe
 	return &fleetrolloutv1.GetPolicyResponse{
 		Policy:                 toProtoPolicy(res.Policy),
 		MatchedAgents:          res.MatchedAgents,
+		OverriddenWarnings:     toProtoPolicyWarnings(res.OverriddenWarnings),
 		OverriddenManualAgents: res.OverriddenManualAgents,
 	}, nil
 }
@@ -118,6 +121,7 @@ func (h *Handler) UpdatePolicy(ctx context.Context, req *fleetrolloutv1.UpdatePo
 	return &fleetrolloutv1.UpdatePolicyResponse{
 		Policy:                 toProtoPolicy(res.Policy),
 		MatchedAgents:          res.MatchedAgents,
+		OverriddenWarnings:     toProtoPolicyWarnings(res.OverriddenWarnings),
 		OverriddenManualAgents: res.OverriddenManualAgents,
 	}, nil
 }
@@ -135,6 +139,21 @@ func (h *Handler) DeletePolicy(ctx context.Context, req *fleetrolloutv1.DeletePo
 		return nil, mapError(err)
 	}
 	return &fleetrolloutv1.DeletePolicyResponse{}, nil
+}
+
+func toProtoPolicyWarnings(warnings []domain.PolicyOverrideWarning) []*fleetrolloutv1.PolicyOverrideWarning {
+	if len(warnings) == 0 {
+		return nil
+	}
+	out := make([]*fleetrolloutv1.PolicyOverrideWarning, 0, len(warnings))
+	for _, w := range warnings {
+		out = append(out, &fleetrolloutv1.PolicyOverrideWarning{
+			AgentId:           w.AgentID,
+			WinningPolicyId:   w.WinningPolicyID,
+			WinningPolicyName: w.WinningPolicyName,
+		})
+	}
+	return out
 }
 
 func toProtoPolicy(p domain.Policy) *fleetrolloutv1.Policy {

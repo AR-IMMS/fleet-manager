@@ -27,8 +27,7 @@ type ManagedBy int32
 const (
 	ManagedBy_MANAGED_BY_UNSPECIFIED ManagedBy = 0
 	ManagedBy_MANAGED_BY_MANUAL      ManagedBy = 1
-	ManagedBy_MANAGED_BY_DEPLOYMENT  ManagedBy = 2
-	ManagedBy_MANAGED_BY_POLICY      ManagedBy = 3
+	ManagedBy_MANAGED_BY_POLICY      ManagedBy = 2
 )
 
 // Enum value maps for ManagedBy.
@@ -36,14 +35,12 @@ var (
 	ManagedBy_name = map[int32]string{
 		0: "MANAGED_BY_UNSPECIFIED",
 		1: "MANAGED_BY_MANUAL",
-		2: "MANAGED_BY_DEPLOYMENT",
-		3: "MANAGED_BY_POLICY",
+		2: "MANAGED_BY_POLICY",
 	}
 	ManagedBy_value = map[string]int32{
 		"MANAGED_BY_UNSPECIFIED": 0,
 		"MANAGED_BY_MANUAL":      1,
-		"MANAGED_BY_DEPLOYMENT":  2,
-		"MANAGED_BY_POLICY":      3,
+		"MANAGED_BY_POLICY":      2,
 	}
 )
 
@@ -77,40 +74,25 @@ func (ManagedBy) EnumDescriptor() ([]byte, []int) {
 type AssignmentState int32
 
 const (
-	AssignmentState_ASSIGNMENT_STATE_UNSPECIFIED            AssignmentState = 0
-	AssignmentState_ASSIGNMENT_STATE_DESIRED                AssignmentState = 1
-	AssignmentState_ASSIGNMENT_STATE_RECEIVED               AssignmentState = 2
-	AssignmentState_ASSIGNMENT_STATE_APPLYING               AssignmentState = 3
-	AssignmentState_ASSIGNMENT_STATE_APPLIED                AssignmentState = 4
-	AssignmentState_ASSIGNMENT_STATE_EFFECTIVE              AssignmentState = 5
-	AssignmentState_ASSIGNMENT_STATE_FAILED                 AssignmentState = 6
-	AssignmentState_ASSIGNMENT_STATE_CONFLICT               AssignmentState = 7
-	AssignmentState_ASSIGNMENT_STATE_DRIFT_RECONCILE_HALTED AssignmentState = 8
+	AssignmentState_ASSIGNMENT_STATE_UNSPECIFIED AssignmentState = 0
+	AssignmentState_ASSIGNMENT_STATE_PENDING     AssignmentState = 1
+	AssignmentState_ASSIGNMENT_STATE_CONVERGED   AssignmentState = 2
+	AssignmentState_ASSIGNMENT_STATE_ERROR       AssignmentState = 3
 )
 
 // Enum value maps for AssignmentState.
 var (
 	AssignmentState_name = map[int32]string{
 		0: "ASSIGNMENT_STATE_UNSPECIFIED",
-		1: "ASSIGNMENT_STATE_DESIRED",
-		2: "ASSIGNMENT_STATE_RECEIVED",
-		3: "ASSIGNMENT_STATE_APPLYING",
-		4: "ASSIGNMENT_STATE_APPLIED",
-		5: "ASSIGNMENT_STATE_EFFECTIVE",
-		6: "ASSIGNMENT_STATE_FAILED",
-		7: "ASSIGNMENT_STATE_CONFLICT",
-		8: "ASSIGNMENT_STATE_DRIFT_RECONCILE_HALTED",
+		1: "ASSIGNMENT_STATE_PENDING",
+		2: "ASSIGNMENT_STATE_CONVERGED",
+		3: "ASSIGNMENT_STATE_ERROR",
 	}
 	AssignmentState_value = map[string]int32{
-		"ASSIGNMENT_STATE_UNSPECIFIED":            0,
-		"ASSIGNMENT_STATE_DESIRED":                1,
-		"ASSIGNMENT_STATE_RECEIVED":               2,
-		"ASSIGNMENT_STATE_APPLYING":               3,
-		"ASSIGNMENT_STATE_APPLIED":                4,
-		"ASSIGNMENT_STATE_EFFECTIVE":              5,
-		"ASSIGNMENT_STATE_FAILED":                 6,
-		"ASSIGNMENT_STATE_CONFLICT":               7,
-		"ASSIGNMENT_STATE_DRIFT_RECONCILE_HALTED": 8,
+		"ASSIGNMENT_STATE_UNSPECIFIED": 0,
+		"ASSIGNMENT_STATE_PENDING":     1,
+		"ASSIGNMENT_STATE_CONVERGED":   2,
+		"ASSIGNMENT_STATE_ERROR":       3,
 	}
 )
 
@@ -196,31 +178,25 @@ func (DeploymentStatus) EnumDescriptor() ([]byte, []int) {
 type DeploymentTargetState int32
 
 const (
-	DeploymentTargetState_DEPLOYMENT_TARGET_STATE_UNSPECIFIED     DeploymentTargetState = 0
-	DeploymentTargetState_DEPLOYMENT_TARGET_STATE_PENDING_OFFLINE DeploymentTargetState = 1
-	DeploymentTargetState_DEPLOYMENT_TARGET_STATE_IN_PROGRESS     DeploymentTargetState = 2
-	DeploymentTargetState_DEPLOYMENT_TARGET_STATE_EFFECTIVE       DeploymentTargetState = 3
-	DeploymentTargetState_DEPLOYMENT_TARGET_STATE_FAILED          DeploymentTargetState = 4
-	DeploymentTargetState_DEPLOYMENT_TARGET_STATE_SKIPPED         DeploymentTargetState = 5
+	DeploymentTargetState_DEPLOYMENT_TARGET_STATE_UNSPECIFIED DeploymentTargetState = 0
+	DeploymentTargetState_DEPLOYMENT_TARGET_STATE_QUEUED      DeploymentTargetState = 1
+	DeploymentTargetState_DEPLOYMENT_TARGET_STATE_DISPATCHED  DeploymentTargetState = 2
+	DeploymentTargetState_DEPLOYMENT_TARGET_STATE_SKIPPED     DeploymentTargetState = 3
 )
 
 // Enum value maps for DeploymentTargetState.
 var (
 	DeploymentTargetState_name = map[int32]string{
 		0: "DEPLOYMENT_TARGET_STATE_UNSPECIFIED",
-		1: "DEPLOYMENT_TARGET_STATE_PENDING_OFFLINE",
-		2: "DEPLOYMENT_TARGET_STATE_IN_PROGRESS",
-		3: "DEPLOYMENT_TARGET_STATE_EFFECTIVE",
-		4: "DEPLOYMENT_TARGET_STATE_FAILED",
-		5: "DEPLOYMENT_TARGET_STATE_SKIPPED",
+		1: "DEPLOYMENT_TARGET_STATE_QUEUED",
+		2: "DEPLOYMENT_TARGET_STATE_DISPATCHED",
+		3: "DEPLOYMENT_TARGET_STATE_SKIPPED",
 	}
 	DeploymentTargetState_value = map[string]int32{
-		"DEPLOYMENT_TARGET_STATE_UNSPECIFIED":     0,
-		"DEPLOYMENT_TARGET_STATE_PENDING_OFFLINE": 1,
-		"DEPLOYMENT_TARGET_STATE_IN_PROGRESS":     2,
-		"DEPLOYMENT_TARGET_STATE_EFFECTIVE":       3,
-		"DEPLOYMENT_TARGET_STATE_FAILED":          4,
-		"DEPLOYMENT_TARGET_STATE_SKIPPED":         5,
+		"DEPLOYMENT_TARGET_STATE_UNSPECIFIED": 0,
+		"DEPLOYMENT_TARGET_STATE_QUEUED":      1,
+		"DEPLOYMENT_TARGET_STATE_DISPATCHED":  2,
+		"DEPLOYMENT_TARGET_STATE_SKIPPED":     3,
 	}
 )
 
@@ -267,8 +243,6 @@ type Assignment struct {
 	UpdatedBy          string                 `protobuf:"bytes,12,opt,name=updated_by,json=updatedBy,proto3" json:"updated_by,omitempty"`
 	UpdatedAt          *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
 	EffectiveAt        *timestamppb.Timestamp `protobuf:"bytes,14,opt,name=effective_at,json=effectiveAt,proto3" json:"effective_at,omitempty"`
-	DriftFailures      uint32                 `protobuf:"varint,15,opt,name=drift_failures,json=driftFailures,proto3" json:"drift_failures,omitempty"`
-	LastDriftAt        *timestamppb.Timestamp `protobuf:"bytes,16,opt,name=last_drift_at,json=lastDriftAt,proto3" json:"last_drift_at,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -397,20 +371,6 @@ func (x *Assignment) GetUpdatedAt() *timestamppb.Timestamp {
 func (x *Assignment) GetEffectiveAt() *timestamppb.Timestamp {
 	if x != nil {
 		return x.EffectiveAt
-	}
-	return nil
-}
-
-func (x *Assignment) GetDriftFailures() uint32 {
-	if x != nil {
-		return x.DriftFailures
-	}
-	return 0
-}
-
-func (x *Assignment) GetLastDriftAt() *timestamppb.Timestamp {
-	if x != nil {
-		return x.LastDriftAt
 	}
 	return nil
 }
@@ -808,15 +768,16 @@ func (x *ReleaseManualOwnershipResponse) GetAssignment() *Assignment {
 }
 
 type DeploymentSummary struct {
-	state          protoimpl.MessageState `protogen:"open.v1"`
-	Total          uint32                 `protobuf:"varint,1,opt,name=total,proto3" json:"total,omitempty"`
-	PendingOffline uint32                 `protobuf:"varint,2,opt,name=pending_offline,json=pendingOffline,proto3" json:"pending_offline,omitempty"`
-	InProgress     uint32                 `protobuf:"varint,3,opt,name=in_progress,json=inProgress,proto3" json:"in_progress,omitempty"`
-	Effective      uint32                 `protobuf:"varint,4,opt,name=effective,proto3" json:"effective,omitempty"`
-	Failed         uint32                 `protobuf:"varint,5,opt,name=failed,proto3" json:"failed,omitempty"`
-	Skipped        uint32                 `protobuf:"varint,6,opt,name=skipped,proto3" json:"skipped,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Total         uint32                 `protobuf:"varint,1,opt,name=total,proto3" json:"total,omitempty"`
+	Queued        uint32                 `protobuf:"varint,2,opt,name=queued,proto3" json:"queued,omitempty"`
+	Dispatched    uint32                 `protobuf:"varint,3,opt,name=dispatched,proto3" json:"dispatched,omitempty"`
+	Skipped       uint32                 `protobuf:"varint,4,opt,name=skipped,proto3" json:"skipped,omitempty"`
+	Pending       uint32                 `protobuf:"varint,5,opt,name=pending,proto3" json:"pending,omitempty"`
+	Converged     uint32                 `protobuf:"varint,6,opt,name=converged,proto3" json:"converged,omitempty"`
+	Error         uint32                 `protobuf:"varint,7,opt,name=error,proto3" json:"error,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *DeploymentSummary) Reset() {
@@ -856,30 +817,16 @@ func (x *DeploymentSummary) GetTotal() uint32 {
 	return 0
 }
 
-func (x *DeploymentSummary) GetPendingOffline() uint32 {
+func (x *DeploymentSummary) GetQueued() uint32 {
 	if x != nil {
-		return x.PendingOffline
+		return x.Queued
 	}
 	return 0
 }
 
-func (x *DeploymentSummary) GetInProgress() uint32 {
+func (x *DeploymentSummary) GetDispatched() uint32 {
 	if x != nil {
-		return x.InProgress
-	}
-	return 0
-}
-
-func (x *DeploymentSummary) GetEffective() uint32 {
-	if x != nil {
-		return x.Effective
-	}
-	return 0
-}
-
-func (x *DeploymentSummary) GetFailed() uint32 {
-	if x != nil {
-		return x.Failed
+		return x.Dispatched
 	}
 	return 0
 }
@@ -887,6 +834,27 @@ func (x *DeploymentSummary) GetFailed() uint32 {
 func (x *DeploymentSummary) GetSkipped() uint32 {
 	if x != nil {
 		return x.Skipped
+	}
+	return 0
+}
+
+func (x *DeploymentSummary) GetPending() uint32 {
+	if x != nil {
+		return x.Pending
+	}
+	return 0
+}
+
+func (x *DeploymentSummary) GetConverged() uint32 {
+	if x != nil {
+		return x.Converged
+	}
+	return 0
+}
+
+func (x *DeploymentSummary) GetError() uint32 {
+	if x != nil {
+		return x.Error
 	}
 	return 0
 }
@@ -900,6 +868,7 @@ type DeploymentTarget struct {
 	PreviousRevisionId string                 `protobuf:"bytes,5,opt,name=previous_revision_id,json=previousRevisionId,proto3" json:"previous_revision_id,omitempty"`
 	LastError          string                 `protobuf:"bytes,6,opt,name=last_error,json=lastError,proto3" json:"last_error,omitempty"`
 	UpdatedAt          *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	AssignmentState    AssignmentState        `protobuf:"varint,8,opt,name=assignment_state,json=assignmentState,proto3,enum=arimms.fleet.rollout.v1.AssignmentState" json:"assignment_state,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -981,6 +950,13 @@ func (x *DeploymentTarget) GetUpdatedAt() *timestamppb.Timestamp {
 		return x.UpdatedAt
 	}
 	return nil
+}
+
+func (x *DeploymentTarget) GetAssignmentState() AssignmentState {
+	if x != nil {
+		return x.AssignmentState
+	}
+	return AssignmentState_ASSIGNMENT_STATE_UNSPECIFIED
 }
 
 type Deployment struct {
@@ -1795,19 +1771,79 @@ func (x *Policy) GetUpdatedAt() *timestamppb.Timestamp {
 	return nil
 }
 
+type PolicyOverrideWarning struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	AgentId           string                 `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	WinningPolicyId   string                 `protobuf:"bytes,2,opt,name=winning_policy_id,json=winningPolicyId,proto3" json:"winning_policy_id,omitempty"`
+	WinningPolicyName string                 `protobuf:"bytes,3,opt,name=winning_policy_name,json=winningPolicyName,proto3" json:"winning_policy_name,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *PolicyOverrideWarning) Reset() {
+	*x = PolicyOverrideWarning{}
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PolicyOverrideWarning) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PolicyOverrideWarning) ProtoMessage() {}
+
+func (x *PolicyOverrideWarning) ProtoReflect() protoreflect.Message {
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PolicyOverrideWarning.ProtoReflect.Descriptor instead.
+func (*PolicyOverrideWarning) Descriptor() ([]byte, []int) {
+	return file_fleet_rollout_v1_rollout_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *PolicyOverrideWarning) GetAgentId() string {
+	if x != nil {
+		return x.AgentId
+	}
+	return ""
+}
+
+func (x *PolicyOverrideWarning) GetWinningPolicyId() string {
+	if x != nil {
+		return x.WinningPolicyId
+	}
+	return ""
+}
+
+func (x *PolicyOverrideWarning) GetWinningPolicyName() string {
+	if x != nil {
+		return x.WinningPolicyName
+	}
+	return ""
+}
+
 type PolicySummaryItem struct {
-	state                 protoimpl.MessageState `protogen:"open.v1"`
-	Policy                *Policy                `protobuf:"bytes,1,opt,name=policy,proto3" json:"policy,omitempty"`
-	MatchedCount          uint32                 `protobuf:"varint,2,opt,name=matched_count,json=matchedCount,proto3" json:"matched_count,omitempty"`
-	ConflictCount         uint32                 `protobuf:"varint,3,opt,name=conflict_count,json=conflictCount,proto3" json:"conflict_count,omitempty"`
-	OverriddenManualCount uint32                 `protobuf:"varint,4,opt,name=overridden_manual_count,json=overriddenManualCount,proto3" json:"overridden_manual_count,omitempty"`
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	state                  protoimpl.MessageState `protogen:"open.v1"`
+	Policy                 *Policy                `protobuf:"bytes,1,opt,name=policy,proto3" json:"policy,omitempty"`
+	MatchedCount           uint32                 `protobuf:"varint,2,opt,name=matched_count,json=matchedCount,proto3" json:"matched_count,omitempty"`
+	OverriddenWarningCount uint32                 `protobuf:"varint,3,opt,name=overridden_warning_count,json=overriddenWarningCount,proto3" json:"overridden_warning_count,omitempty"`
+	OverriddenManualCount  uint32                 `protobuf:"varint,4,opt,name=overridden_manual_count,json=overriddenManualCount,proto3" json:"overridden_manual_count,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *PolicySummaryItem) Reset() {
 	*x = PolicySummaryItem{}
-	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[22]
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1819,7 +1855,7 @@ func (x *PolicySummaryItem) String() string {
 func (*PolicySummaryItem) ProtoMessage() {}
 
 func (x *PolicySummaryItem) ProtoReflect() protoreflect.Message {
-	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[22]
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1832,7 +1868,7 @@ func (x *PolicySummaryItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PolicySummaryItem.ProtoReflect.Descriptor instead.
 func (*PolicySummaryItem) Descriptor() ([]byte, []int) {
-	return file_fleet_rollout_v1_rollout_proto_rawDescGZIP(), []int{22}
+	return file_fleet_rollout_v1_rollout_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *PolicySummaryItem) GetPolicy() *Policy {
@@ -1849,9 +1885,9 @@ func (x *PolicySummaryItem) GetMatchedCount() uint32 {
 	return 0
 }
 
-func (x *PolicySummaryItem) GetConflictCount() uint32 {
+func (x *PolicySummaryItem) GetOverriddenWarningCount() uint32 {
 	if x != nil {
-		return x.ConflictCount
+		return x.OverriddenWarningCount
 	}
 	return 0
 }
@@ -1879,7 +1915,7 @@ type CreatePolicyRequest struct {
 
 func (x *CreatePolicyRequest) Reset() {
 	*x = CreatePolicyRequest{}
-	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[23]
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1891,7 +1927,7 @@ func (x *CreatePolicyRequest) String() string {
 func (*CreatePolicyRequest) ProtoMessage() {}
 
 func (x *CreatePolicyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[23]
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1904,7 +1940,7 @@ func (x *CreatePolicyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreatePolicyRequest.ProtoReflect.Descriptor instead.
 func (*CreatePolicyRequest) Descriptor() ([]byte, []int) {
-	return file_fleet_rollout_v1_rollout_proto_rawDescGZIP(), []int{23}
+	return file_fleet_rollout_v1_rollout_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *CreatePolicyRequest) GetName() string {
@@ -1964,18 +2000,18 @@ func (x *CreatePolicyRequest) GetRemediationScript() string {
 }
 
 type CreatePolicyResponse struct {
-	state                  protoimpl.MessageState `protogen:"open.v1"`
-	Policy                 *Policy                `protobuf:"bytes,1,opt,name=policy,proto3" json:"policy,omitempty"`
-	MatchedAgents          []string               `protobuf:"bytes,2,rep,name=matched_agents,json=matchedAgents,proto3" json:"matched_agents,omitempty"`
-	ConflictAgents         []string               `protobuf:"bytes,3,rep,name=conflict_agents,json=conflictAgents,proto3" json:"conflict_agents,omitempty"`
-	OverriddenManualAgents []string               `protobuf:"bytes,4,rep,name=overridden_manual_agents,json=overriddenManualAgents,proto3" json:"overridden_manual_agents,omitempty"`
+	state                  protoimpl.MessageState   `protogen:"open.v1"`
+	Policy                 *Policy                  `protobuf:"bytes,1,opt,name=policy,proto3" json:"policy,omitempty"`
+	MatchedAgents          []string                 `protobuf:"bytes,2,rep,name=matched_agents,json=matchedAgents,proto3" json:"matched_agents,omitempty"`
+	OverriddenWarnings     []*PolicyOverrideWarning `protobuf:"bytes,3,rep,name=overridden_warnings,json=overriddenWarnings,proto3" json:"overridden_warnings,omitempty"`
+	OverriddenManualAgents []string                 `protobuf:"bytes,4,rep,name=overridden_manual_agents,json=overriddenManualAgents,proto3" json:"overridden_manual_agents,omitempty"`
 	unknownFields          protoimpl.UnknownFields
 	sizeCache              protoimpl.SizeCache
 }
 
 func (x *CreatePolicyResponse) Reset() {
 	*x = CreatePolicyResponse{}
-	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[24]
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1987,7 +2023,7 @@ func (x *CreatePolicyResponse) String() string {
 func (*CreatePolicyResponse) ProtoMessage() {}
 
 func (x *CreatePolicyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[24]
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2000,7 +2036,7 @@ func (x *CreatePolicyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreatePolicyResponse.ProtoReflect.Descriptor instead.
 func (*CreatePolicyResponse) Descriptor() ([]byte, []int) {
-	return file_fleet_rollout_v1_rollout_proto_rawDescGZIP(), []int{24}
+	return file_fleet_rollout_v1_rollout_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *CreatePolicyResponse) GetPolicy() *Policy {
@@ -2017,9 +2053,9 @@ func (x *CreatePolicyResponse) GetMatchedAgents() []string {
 	return nil
 }
 
-func (x *CreatePolicyResponse) GetConflictAgents() []string {
+func (x *CreatePolicyResponse) GetOverriddenWarnings() []*PolicyOverrideWarning {
 	if x != nil {
-		return x.ConflictAgents
+		return x.OverriddenWarnings
 	}
 	return nil
 }
@@ -2042,7 +2078,7 @@ type ListPoliciesRequest struct {
 
 func (x *ListPoliciesRequest) Reset() {
 	*x = ListPoliciesRequest{}
-	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[25]
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2054,7 +2090,7 @@ func (x *ListPoliciesRequest) String() string {
 func (*ListPoliciesRequest) ProtoMessage() {}
 
 func (x *ListPoliciesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[25]
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2067,7 +2103,7 @@ func (x *ListPoliciesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPoliciesRequest.ProtoReflect.Descriptor instead.
 func (*ListPoliciesRequest) Descriptor() ([]byte, []int) {
-	return file_fleet_rollout_v1_rollout_proto_rawDescGZIP(), []int{25}
+	return file_fleet_rollout_v1_rollout_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *ListPoliciesRequest) GetCursor() string {
@@ -2101,7 +2137,7 @@ type ListPoliciesResponse struct {
 
 func (x *ListPoliciesResponse) Reset() {
 	*x = ListPoliciesResponse{}
-	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[26]
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2113,7 +2149,7 @@ func (x *ListPoliciesResponse) String() string {
 func (*ListPoliciesResponse) ProtoMessage() {}
 
 func (x *ListPoliciesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[26]
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2126,7 +2162,7 @@ func (x *ListPoliciesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPoliciesResponse.ProtoReflect.Descriptor instead.
 func (*ListPoliciesResponse) Descriptor() ([]byte, []int) {
-	return file_fleet_rollout_v1_rollout_proto_rawDescGZIP(), []int{26}
+	return file_fleet_rollout_v1_rollout_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *ListPoliciesResponse) GetItems() []*PolicySummaryItem {
@@ -2152,7 +2188,7 @@ type GetPolicyRequest struct {
 
 func (x *GetPolicyRequest) Reset() {
 	*x = GetPolicyRequest{}
-	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[27]
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2164,7 +2200,7 @@ func (x *GetPolicyRequest) String() string {
 func (*GetPolicyRequest) ProtoMessage() {}
 
 func (x *GetPolicyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[27]
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2177,7 +2213,7 @@ func (x *GetPolicyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPolicyRequest.ProtoReflect.Descriptor instead.
 func (*GetPolicyRequest) Descriptor() ([]byte, []int) {
-	return file_fleet_rollout_v1_rollout_proto_rawDescGZIP(), []int{27}
+	return file_fleet_rollout_v1_rollout_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *GetPolicyRequest) GetPolicyId() string {
@@ -2188,18 +2224,18 @@ func (x *GetPolicyRequest) GetPolicyId() string {
 }
 
 type GetPolicyResponse struct {
-	state                  protoimpl.MessageState `protogen:"open.v1"`
-	Policy                 *Policy                `protobuf:"bytes,1,opt,name=policy,proto3" json:"policy,omitempty"`
-	MatchedAgents          []string               `protobuf:"bytes,2,rep,name=matched_agents,json=matchedAgents,proto3" json:"matched_agents,omitempty"`
-	ConflictAgents         []string               `protobuf:"bytes,3,rep,name=conflict_agents,json=conflictAgents,proto3" json:"conflict_agents,omitempty"`
-	OverriddenManualAgents []string               `protobuf:"bytes,4,rep,name=overridden_manual_agents,json=overriddenManualAgents,proto3" json:"overridden_manual_agents,omitempty"`
+	state                  protoimpl.MessageState   `protogen:"open.v1"`
+	Policy                 *Policy                  `protobuf:"bytes,1,opt,name=policy,proto3" json:"policy,omitempty"`
+	MatchedAgents          []string                 `protobuf:"bytes,2,rep,name=matched_agents,json=matchedAgents,proto3" json:"matched_agents,omitempty"`
+	OverriddenWarnings     []*PolicyOverrideWarning `protobuf:"bytes,3,rep,name=overridden_warnings,json=overriddenWarnings,proto3" json:"overridden_warnings,omitempty"`
+	OverriddenManualAgents []string                 `protobuf:"bytes,4,rep,name=overridden_manual_agents,json=overriddenManualAgents,proto3" json:"overridden_manual_agents,omitempty"`
 	unknownFields          protoimpl.UnknownFields
 	sizeCache              protoimpl.SizeCache
 }
 
 func (x *GetPolicyResponse) Reset() {
 	*x = GetPolicyResponse{}
-	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[28]
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2211,7 +2247,7 @@ func (x *GetPolicyResponse) String() string {
 func (*GetPolicyResponse) ProtoMessage() {}
 
 func (x *GetPolicyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[28]
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2224,7 +2260,7 @@ func (x *GetPolicyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPolicyResponse.ProtoReflect.Descriptor instead.
 func (*GetPolicyResponse) Descriptor() ([]byte, []int) {
-	return file_fleet_rollout_v1_rollout_proto_rawDescGZIP(), []int{28}
+	return file_fleet_rollout_v1_rollout_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *GetPolicyResponse) GetPolicy() *Policy {
@@ -2241,9 +2277,9 @@ func (x *GetPolicyResponse) GetMatchedAgents() []string {
 	return nil
 }
 
-func (x *GetPolicyResponse) GetConflictAgents() []string {
+func (x *GetPolicyResponse) GetOverriddenWarnings() []*PolicyOverrideWarning {
 	if x != nil {
-		return x.ConflictAgents
+		return x.OverriddenWarnings
 	}
 	return nil
 }
@@ -2272,7 +2308,7 @@ type UpdatePolicyRequest struct {
 
 func (x *UpdatePolicyRequest) Reset() {
 	*x = UpdatePolicyRequest{}
-	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[29]
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2284,7 +2320,7 @@ func (x *UpdatePolicyRequest) String() string {
 func (*UpdatePolicyRequest) ProtoMessage() {}
 
 func (x *UpdatePolicyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[29]
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2297,7 +2333,7 @@ func (x *UpdatePolicyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdatePolicyRequest.ProtoReflect.Descriptor instead.
 func (*UpdatePolicyRequest) Descriptor() ([]byte, []int) {
-	return file_fleet_rollout_v1_rollout_proto_rawDescGZIP(), []int{29}
+	return file_fleet_rollout_v1_rollout_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *UpdatePolicyRequest) GetPolicyId() string {
@@ -2364,18 +2400,18 @@ func (x *UpdatePolicyRequest) GetRemediationScript() string {
 }
 
 type UpdatePolicyResponse struct {
-	state                  protoimpl.MessageState `protogen:"open.v1"`
-	Policy                 *Policy                `protobuf:"bytes,1,opt,name=policy,proto3" json:"policy,omitempty"`
-	MatchedAgents          []string               `protobuf:"bytes,2,rep,name=matched_agents,json=matchedAgents,proto3" json:"matched_agents,omitempty"`
-	ConflictAgents         []string               `protobuf:"bytes,3,rep,name=conflict_agents,json=conflictAgents,proto3" json:"conflict_agents,omitempty"`
-	OverriddenManualAgents []string               `protobuf:"bytes,4,rep,name=overridden_manual_agents,json=overriddenManualAgents,proto3" json:"overridden_manual_agents,omitempty"`
+	state                  protoimpl.MessageState   `protogen:"open.v1"`
+	Policy                 *Policy                  `protobuf:"bytes,1,opt,name=policy,proto3" json:"policy,omitempty"`
+	MatchedAgents          []string                 `protobuf:"bytes,2,rep,name=matched_agents,json=matchedAgents,proto3" json:"matched_agents,omitempty"`
+	OverriddenWarnings     []*PolicyOverrideWarning `protobuf:"bytes,3,rep,name=overridden_warnings,json=overriddenWarnings,proto3" json:"overridden_warnings,omitempty"`
+	OverriddenManualAgents []string                 `protobuf:"bytes,4,rep,name=overridden_manual_agents,json=overriddenManualAgents,proto3" json:"overridden_manual_agents,omitempty"`
 	unknownFields          protoimpl.UnknownFields
 	sizeCache              protoimpl.SizeCache
 }
 
 func (x *UpdatePolicyResponse) Reset() {
 	*x = UpdatePolicyResponse{}
-	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[30]
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2387,7 +2423,7 @@ func (x *UpdatePolicyResponse) String() string {
 func (*UpdatePolicyResponse) ProtoMessage() {}
 
 func (x *UpdatePolicyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[30]
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2400,7 +2436,7 @@ func (x *UpdatePolicyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdatePolicyResponse.ProtoReflect.Descriptor instead.
 func (*UpdatePolicyResponse) Descriptor() ([]byte, []int) {
-	return file_fleet_rollout_v1_rollout_proto_rawDescGZIP(), []int{30}
+	return file_fleet_rollout_v1_rollout_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *UpdatePolicyResponse) GetPolicy() *Policy {
@@ -2417,9 +2453,9 @@ func (x *UpdatePolicyResponse) GetMatchedAgents() []string {
 	return nil
 }
 
-func (x *UpdatePolicyResponse) GetConflictAgents() []string {
+func (x *UpdatePolicyResponse) GetOverriddenWarnings() []*PolicyOverrideWarning {
 	if x != nil {
-		return x.ConflictAgents
+		return x.OverriddenWarnings
 	}
 	return nil
 }
@@ -2440,7 +2476,7 @@ type DeletePolicyRequest struct {
 
 func (x *DeletePolicyRequest) Reset() {
 	*x = DeletePolicyRequest{}
-	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[31]
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2452,7 +2488,7 @@ func (x *DeletePolicyRequest) String() string {
 func (*DeletePolicyRequest) ProtoMessage() {}
 
 func (x *DeletePolicyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[31]
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2465,7 +2501,7 @@ func (x *DeletePolicyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeletePolicyRequest.ProtoReflect.Descriptor instead.
 func (*DeletePolicyRequest) Descriptor() ([]byte, []int) {
-	return file_fleet_rollout_v1_rollout_proto_rawDescGZIP(), []int{31}
+	return file_fleet_rollout_v1_rollout_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *DeletePolicyRequest) GetPolicyId() string {
@@ -2483,7 +2519,7 @@ type DeletePolicyResponse struct {
 
 func (x *DeletePolicyResponse) Reset() {
 	*x = DeletePolicyResponse{}
-	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[32]
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2495,7 +2531,7 @@ func (x *DeletePolicyResponse) String() string {
 func (*DeletePolicyResponse) ProtoMessage() {}
 
 func (x *DeletePolicyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[32]
+	mi := &file_fleet_rollout_v1_rollout_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2508,14 +2544,14 @@ func (x *DeletePolicyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeletePolicyResponse.ProtoReflect.Descriptor instead.
 func (*DeletePolicyResponse) Descriptor() ([]byte, []int) {
-	return file_fleet_rollout_v1_rollout_proto_rawDescGZIP(), []int{32}
+	return file_fleet_rollout_v1_rollout_proto_rawDescGZIP(), []int{33}
 }
 
 var File_fleet_rollout_v1_rollout_proto protoreflect.FileDescriptor
 
 const file_fleet_rollout_v1_rollout_proto_rawDesc = "" +
 	"\n" +
-	"\x1efleet/rollout/v1/rollout.proto\x12\x17arimms.fleet.rollout.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xda\x05\n" +
+	"\x1efleet/rollout/v1/rollout.proto\x12\x17arimms.fleet.rollout.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xf3\x04\n" +
 	"\n" +
 	"Assignment\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12#\n" +
@@ -2536,9 +2572,7 @@ const file_fleet_rollout_v1_rollout_proto_rawDesc = "" +
 	"updated_by\x18\f \x01(\tR\tupdatedBy\x129\n" +
 	"\n" +
 	"updated_at\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12=\n" +
-	"\feffective_at\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampR\veffectiveAt\x12%\n" +
-	"\x0edrift_failures\x18\x0f \x01(\rR\rdriftFailures\x12>\n" +
-	"\rlast_drift_at\x18\x10 \x01(\v2\x1a.google.protobuf.TimestampR\vlastDriftAt\"y\n" +
+	"\feffective_at\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampR\veffectiveAt\"y\n" +
 	"\x12AssignAgentRequest\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x1f\n" +
 	"\vrevision_id\x18\x02 \x01(\tR\n" +
@@ -2568,15 +2602,17 @@ const file_fleet_rollout_v1_rollout_proto_rawDesc = "" +
 	"\x1eReleaseManualOwnershipResponse\x12C\n" +
 	"\n" +
 	"assignment\x18\x01 \x01(\v2#.arimms.fleet.rollout.v1.AssignmentR\n" +
-	"assignment\"\xc3\x01\n" +
+	"assignment\"\xc9\x01\n" +
 	"\x11DeploymentSummary\x12\x14\n" +
-	"\x05total\x18\x01 \x01(\rR\x05total\x12'\n" +
-	"\x0fpending_offline\x18\x02 \x01(\rR\x0ependingOffline\x12\x1f\n" +
-	"\vin_progress\x18\x03 \x01(\rR\n" +
-	"inProgress\x12\x1c\n" +
-	"\teffective\x18\x04 \x01(\rR\teffective\x12\x16\n" +
-	"\x06failed\x18\x05 \x01(\rR\x06failed\x12\x18\n" +
-	"\askipped\x18\x06 \x01(\rR\askipped\"\xe3\x02\n" +
+	"\x05total\x18\x01 \x01(\rR\x05total\x12\x16\n" +
+	"\x06queued\x18\x02 \x01(\rR\x06queued\x12\x1e\n" +
+	"\n" +
+	"dispatched\x18\x03 \x01(\rR\n" +
+	"dispatched\x12\x18\n" +
+	"\askipped\x18\x04 \x01(\rR\askipped\x12\x18\n" +
+	"\apending\x18\x05 \x01(\rR\apending\x12\x1c\n" +
+	"\tconverged\x18\x06 \x01(\rR\tconverged\x12\x14\n" +
+	"\x05error\x18\a \x01(\rR\x05error\"\xb8\x03\n" +
 	"\x10DeploymentTarget\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12A\n" +
 	"\n" +
@@ -2588,7 +2624,8 @@ const file_fleet_rollout_v1_rollout_proto_rawDesc = "" +
 	"\n" +
 	"last_error\x18\x06 \x01(\tR\tlastError\x129\n" +
 	"\n" +
-	"updated_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\"\x81\x04\n" +
+	"updated_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12S\n" +
+	"\x10assignment_state\x18\b \x01(\x0e2(.arimms.fleet.rollout.v1.AssignmentStateR\x0fassignmentState\"\x81\x04\n" +
 	"\n" +
 	"Deployment\x12#\n" +
 	"\rdeployment_id\x18\x01 \x01(\tR\fdeploymentId\x12\x1f\n" +
@@ -2676,11 +2713,15 @@ const file_fleet_rollout_v1_rollout_proto_rawDesc = "" +
 	"updated_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x1a;\n" +
 	"\rSelectorEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xd0\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x8e\x01\n" +
+	"\x15PolicyOverrideWarning\x12\x19\n" +
+	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12*\n" +
+	"\x11winning_policy_id\x18\x02 \x01(\tR\x0fwinningPolicyId\x12.\n" +
+	"\x13winning_policy_name\x18\x03 \x01(\tR\x11winningPolicyName\"\xe3\x01\n" +
 	"\x11PolicySummaryItem\x127\n" +
 	"\x06policy\x18\x01 \x01(\v2\x1f.arimms.fleet.rollout.v1.PolicyR\x06policy\x12#\n" +
-	"\rmatched_count\x18\x02 \x01(\rR\fmatchedCount\x12%\n" +
-	"\x0econflict_count\x18\x03 \x01(\rR\rconflictCount\x126\n" +
+	"\rmatched_count\x18\x02 \x01(\rR\fmatchedCount\x128\n" +
+	"\x18overridden_warning_count\x18\x03 \x01(\rR\x16overriddenWarningCount\x126\n" +
 	"\x17overridden_manual_count\x18\x04 \x01(\rR\x15overriddenManualCount\"\x9f\x03\n" +
 	"\x13CreatePolicyRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12V\n" +
@@ -2693,11 +2734,11 @@ const file_fleet_rollout_v1_rollout_proto_rawDesc = "" +
 	"\x12remediation_script\x18\b \x01(\tR\x11remediationScript\x1a;\n" +
 	"\rSelectorEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xd9\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x91\x02\n" +
 	"\x14CreatePolicyResponse\x127\n" +
 	"\x06policy\x18\x01 \x01(\v2\x1f.arimms.fleet.rollout.v1.PolicyR\x06policy\x12%\n" +
-	"\x0ematched_agents\x18\x02 \x03(\tR\rmatchedAgents\x12'\n" +
-	"\x0fconflict_agents\x18\x03 \x03(\tR\x0econflictAgents\x128\n" +
+	"\x0ematched_agents\x18\x02 \x03(\tR\rmatchedAgents\x12_\n" +
+	"\x13overridden_warnings\x18\x03 \x03(\v2..arimms.fleet.rollout.v1.PolicyOverrideWarningR\x12overriddenWarnings\x128\n" +
 	"\x18overridden_manual_agents\x18\x04 \x03(\tR\x16overriddenManualAgents\"n\n" +
 	"\x13ListPoliciesRequest\x12\x16\n" +
 	"\x06cursor\x18\x01 \x01(\tR\x06cursor\x12\x14\n" +
@@ -2710,11 +2751,11 @@ const file_fleet_rollout_v1_rollout_proto_rawDesc = "" +
 	"\vnext_cursor\x18\x02 \x01(\tR\n" +
 	"nextCursor\"/\n" +
 	"\x10GetPolicyRequest\x12\x1b\n" +
-	"\tpolicy_id\x18\x01 \x01(\tR\bpolicyId\"\xd6\x01\n" +
+	"\tpolicy_id\x18\x01 \x01(\tR\bpolicyId\"\x8e\x02\n" +
 	"\x11GetPolicyResponse\x127\n" +
 	"\x06policy\x18\x01 \x01(\v2\x1f.arimms.fleet.rollout.v1.PolicyR\x06policy\x12%\n" +
-	"\x0ematched_agents\x18\x02 \x03(\tR\rmatchedAgents\x12'\n" +
-	"\x0fconflict_agents\x18\x03 \x03(\tR\x0econflictAgents\x128\n" +
+	"\x0ematched_agents\x18\x02 \x03(\tR\rmatchedAgents\x12_\n" +
+	"\x13overridden_warnings\x18\x03 \x03(\v2..arimms.fleet.rollout.v1.PolicyOverrideWarningR\x12overriddenWarnings\x128\n" +
 	"\x18overridden_manual_agents\x18\x04 \x03(\tR\x16overriddenManualAgents\"\xcb\x03\n" +
 	"\x13UpdatePolicyRequest\x12\x1b\n" +
 	"\tpolicy_id\x18\x01 \x01(\tR\bpolicyId\x12\x12\n" +
@@ -2730,42 +2771,34 @@ const file_fleet_rollout_v1_rollout_proto_rawDesc = "" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\n" +
 	"\n" +
-	"\b_enabled\"\xd9\x01\n" +
+	"\b_enabled\"\x91\x02\n" +
 	"\x14UpdatePolicyResponse\x127\n" +
 	"\x06policy\x18\x01 \x01(\v2\x1f.arimms.fleet.rollout.v1.PolicyR\x06policy\x12%\n" +
-	"\x0ematched_agents\x18\x02 \x03(\tR\rmatchedAgents\x12'\n" +
-	"\x0fconflict_agents\x18\x03 \x03(\tR\x0econflictAgents\x128\n" +
+	"\x0ematched_agents\x18\x02 \x03(\tR\rmatchedAgents\x12_\n" +
+	"\x13overridden_warnings\x18\x03 \x03(\v2..arimms.fleet.rollout.v1.PolicyOverrideWarningR\x12overriddenWarnings\x128\n" +
 	"\x18overridden_manual_agents\x18\x04 \x03(\tR\x16overriddenManualAgents\"2\n" +
 	"\x13DeletePolicyRequest\x12\x1b\n" +
 	"\tpolicy_id\x18\x01 \x01(\tR\bpolicyId\"\x16\n" +
-	"\x14DeletePolicyResponse*p\n" +
+	"\x14DeletePolicyResponse*U\n" +
 	"\tManagedBy\x12\x1a\n" +
 	"\x16MANAGED_BY_UNSPECIFIED\x10\x00\x12\x15\n" +
-	"\x11MANAGED_BY_MANUAL\x10\x01\x12\x19\n" +
-	"\x15MANAGED_BY_DEPLOYMENT\x10\x02\x12\x15\n" +
-	"\x11MANAGED_BY_POLICY\x10\x03*\xb6\x02\n" +
+	"\x11MANAGED_BY_MANUAL\x10\x01\x12\x15\n" +
+	"\x11MANAGED_BY_POLICY\x10\x02*\x8d\x01\n" +
 	"\x0fAssignmentState\x12 \n" +
 	"\x1cASSIGNMENT_STATE_UNSPECIFIED\x10\x00\x12\x1c\n" +
-	"\x18ASSIGNMENT_STATE_DESIRED\x10\x01\x12\x1d\n" +
-	"\x19ASSIGNMENT_STATE_RECEIVED\x10\x02\x12\x1d\n" +
-	"\x19ASSIGNMENT_STATE_APPLYING\x10\x03\x12\x1c\n" +
-	"\x18ASSIGNMENT_STATE_APPLIED\x10\x04\x12\x1e\n" +
-	"\x1aASSIGNMENT_STATE_EFFECTIVE\x10\x05\x12\x1b\n" +
-	"\x17ASSIGNMENT_STATE_FAILED\x10\x06\x12\x1d\n" +
-	"\x19ASSIGNMENT_STATE_CONFLICT\x10\a\x12+\n" +
-	"'ASSIGNMENT_STATE_DRIFT_RECONCILE_HALTED\x10\b*\xa8\x01\n" +
+	"\x18ASSIGNMENT_STATE_PENDING\x10\x01\x12\x1e\n" +
+	"\x1aASSIGNMENT_STATE_CONVERGED\x10\x02\x12\x1a\n" +
+	"\x16ASSIGNMENT_STATE_ERROR\x10\x03*\xa8\x01\n" +
 	"\x10DeploymentStatus\x12!\n" +
 	"\x1dDEPLOYMENT_STATUS_UNSPECIFIED\x10\x00\x12!\n" +
 	"\x1dDEPLOYMENT_STATUS_IN_PROGRESS\x10\x01\x12\x1f\n" +
 	"\x1bDEPLOYMENT_STATUS_COMPLETED\x10\x02\x12-\n" +
-	")DEPLOYMENT_STATUS_COMPLETED_WITH_FAILURES\x10\x03*\x86\x02\n" +
+	")DEPLOYMENT_STATUS_COMPLETED_WITH_FAILURES\x10\x03*\xb1\x01\n" +
 	"\x15DeploymentTargetState\x12'\n" +
-	"#DEPLOYMENT_TARGET_STATE_UNSPECIFIED\x10\x00\x12+\n" +
-	"'DEPLOYMENT_TARGET_STATE_PENDING_OFFLINE\x10\x01\x12'\n" +
-	"#DEPLOYMENT_TARGET_STATE_IN_PROGRESS\x10\x02\x12%\n" +
-	"!DEPLOYMENT_TARGET_STATE_EFFECTIVE\x10\x03\x12\"\n" +
-	"\x1eDEPLOYMENT_TARGET_STATE_FAILED\x10\x04\x12#\n" +
-	"\x1fDEPLOYMENT_TARGET_STATE_SKIPPED\x10\x052\xef\v\n" +
+	"#DEPLOYMENT_TARGET_STATE_UNSPECIFIED\x10\x00\x12\"\n" +
+	"\x1eDEPLOYMENT_TARGET_STATE_QUEUED\x10\x01\x12&\n" +
+	"\"DEPLOYMENT_TARGET_STATE_DISPATCHED\x10\x02\x12#\n" +
+	"\x1fDEPLOYMENT_TARGET_STATE_SKIPPED\x10\x032\xef\v\n" +
 	"\x0eRolloutService\x12h\n" +
 	"\vAssignAgent\x12+.arimms.fleet.rollout.v1.AssignAgentRequest\x1a,.arimms.fleet.rollout.v1.AssignAgentResponse\x12n\n" +
 	"\rGetAssignment\x12-.arimms.fleet.rollout.v1.GetAssignmentRequest\x1a..arimms.fleet.rollout.v1.GetAssignmentResponse\x12n\n" +
@@ -2794,7 +2827,7 @@ func file_fleet_rollout_v1_rollout_proto_rawDescGZIP() []byte {
 }
 
 var file_fleet_rollout_v1_rollout_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_fleet_rollout_v1_rollout_proto_msgTypes = make([]protoimpl.MessageInfo, 36)
+var file_fleet_rollout_v1_rollout_proto_msgTypes = make([]protoimpl.MessageInfo, 37)
 var file_fleet_rollout_v1_rollout_proto_goTypes = []any{
 	(ManagedBy)(0),                           // 0: arimms.fleet.rollout.v1.ManagedBy
 	(AssignmentState)(0),                     // 1: arimms.fleet.rollout.v1.AssignmentState
@@ -2822,92 +2855,96 @@ var file_fleet_rollout_v1_rollout_proto_goTypes = []any{
 	(*RollbackDeploymentTargetRequest)(nil),  // 23: arimms.fleet.rollout.v1.RollbackDeploymentTargetRequest
 	(*RollbackDeploymentTargetResponse)(nil), // 24: arimms.fleet.rollout.v1.RollbackDeploymentTargetResponse
 	(*Policy)(nil),                           // 25: arimms.fleet.rollout.v1.Policy
-	(*PolicySummaryItem)(nil),                // 26: arimms.fleet.rollout.v1.PolicySummaryItem
-	(*CreatePolicyRequest)(nil),              // 27: arimms.fleet.rollout.v1.CreatePolicyRequest
-	(*CreatePolicyResponse)(nil),             // 28: arimms.fleet.rollout.v1.CreatePolicyResponse
-	(*ListPoliciesRequest)(nil),              // 29: arimms.fleet.rollout.v1.ListPoliciesRequest
-	(*ListPoliciesResponse)(nil),             // 30: arimms.fleet.rollout.v1.ListPoliciesResponse
-	(*GetPolicyRequest)(nil),                 // 31: arimms.fleet.rollout.v1.GetPolicyRequest
-	(*GetPolicyResponse)(nil),                // 32: arimms.fleet.rollout.v1.GetPolicyResponse
-	(*UpdatePolicyRequest)(nil),              // 33: arimms.fleet.rollout.v1.UpdatePolicyRequest
-	(*UpdatePolicyResponse)(nil),             // 34: arimms.fleet.rollout.v1.UpdatePolicyResponse
-	(*DeletePolicyRequest)(nil),              // 35: arimms.fleet.rollout.v1.DeletePolicyRequest
-	(*DeletePolicyResponse)(nil),             // 36: arimms.fleet.rollout.v1.DeletePolicyResponse
-	nil,                                      // 37: arimms.fleet.rollout.v1.Policy.SelectorEntry
-	nil,                                      // 38: arimms.fleet.rollout.v1.CreatePolicyRequest.SelectorEntry
-	nil,                                      // 39: arimms.fleet.rollout.v1.UpdatePolicyRequest.SelectorEntry
-	(*timestamppb.Timestamp)(nil),            // 40: google.protobuf.Timestamp
+	(*PolicyOverrideWarning)(nil),            // 26: arimms.fleet.rollout.v1.PolicyOverrideWarning
+	(*PolicySummaryItem)(nil),                // 27: arimms.fleet.rollout.v1.PolicySummaryItem
+	(*CreatePolicyRequest)(nil),              // 28: arimms.fleet.rollout.v1.CreatePolicyRequest
+	(*CreatePolicyResponse)(nil),             // 29: arimms.fleet.rollout.v1.CreatePolicyResponse
+	(*ListPoliciesRequest)(nil),              // 30: arimms.fleet.rollout.v1.ListPoliciesRequest
+	(*ListPoliciesResponse)(nil),             // 31: arimms.fleet.rollout.v1.ListPoliciesResponse
+	(*GetPolicyRequest)(nil),                 // 32: arimms.fleet.rollout.v1.GetPolicyRequest
+	(*GetPolicyResponse)(nil),                // 33: arimms.fleet.rollout.v1.GetPolicyResponse
+	(*UpdatePolicyRequest)(nil),              // 34: arimms.fleet.rollout.v1.UpdatePolicyRequest
+	(*UpdatePolicyResponse)(nil),             // 35: arimms.fleet.rollout.v1.UpdatePolicyResponse
+	(*DeletePolicyRequest)(nil),              // 36: arimms.fleet.rollout.v1.DeletePolicyRequest
+	(*DeletePolicyResponse)(nil),             // 37: arimms.fleet.rollout.v1.DeletePolicyResponse
+	nil,                                      // 38: arimms.fleet.rollout.v1.Policy.SelectorEntry
+	nil,                                      // 39: arimms.fleet.rollout.v1.CreatePolicyRequest.SelectorEntry
+	nil,                                      // 40: arimms.fleet.rollout.v1.UpdatePolicyRequest.SelectorEntry
+	(*timestamppb.Timestamp)(nil),            // 41: google.protobuf.Timestamp
 }
 var file_fleet_rollout_v1_rollout_proto_depIdxs = []int32{
 	0,  // 0: arimms.fleet.rollout.v1.Assignment.managed_by:type_name -> arimms.fleet.rollout.v1.ManagedBy
 	1,  // 1: arimms.fleet.rollout.v1.Assignment.state:type_name -> arimms.fleet.rollout.v1.AssignmentState
-	40, // 2: arimms.fleet.rollout.v1.Assignment.updated_at:type_name -> google.protobuf.Timestamp
-	40, // 3: arimms.fleet.rollout.v1.Assignment.effective_at:type_name -> google.protobuf.Timestamp
-	40, // 4: arimms.fleet.rollout.v1.Assignment.last_drift_at:type_name -> google.protobuf.Timestamp
-	4,  // 5: arimms.fleet.rollout.v1.AssignAgentResponse.assignment:type_name -> arimms.fleet.rollout.v1.Assignment
-	4,  // 6: arimms.fleet.rollout.v1.GetAssignmentResponse.assignment:type_name -> arimms.fleet.rollout.v1.Assignment
-	4,  // 7: arimms.fleet.rollout.v1.RollbackAgentResponse.assignment:type_name -> arimms.fleet.rollout.v1.Assignment
-	4,  // 8: arimms.fleet.rollout.v1.ReleaseManualOwnershipResponse.assignment:type_name -> arimms.fleet.rollout.v1.Assignment
-	0,  // 9: arimms.fleet.rollout.v1.DeploymentTarget.managed_by:type_name -> arimms.fleet.rollout.v1.ManagedBy
-	3,  // 10: arimms.fleet.rollout.v1.DeploymentTarget.state:type_name -> arimms.fleet.rollout.v1.DeploymentTargetState
-	40, // 11: arimms.fleet.rollout.v1.DeploymentTarget.updated_at:type_name -> google.protobuf.Timestamp
+	41, // 2: arimms.fleet.rollout.v1.Assignment.updated_at:type_name -> google.protobuf.Timestamp
+	41, // 3: arimms.fleet.rollout.v1.Assignment.effective_at:type_name -> google.protobuf.Timestamp
+	4,  // 4: arimms.fleet.rollout.v1.AssignAgentResponse.assignment:type_name -> arimms.fleet.rollout.v1.Assignment
+	4,  // 5: arimms.fleet.rollout.v1.GetAssignmentResponse.assignment:type_name -> arimms.fleet.rollout.v1.Assignment
+	4,  // 6: arimms.fleet.rollout.v1.RollbackAgentResponse.assignment:type_name -> arimms.fleet.rollout.v1.Assignment
+	4,  // 7: arimms.fleet.rollout.v1.ReleaseManualOwnershipResponse.assignment:type_name -> arimms.fleet.rollout.v1.Assignment
+	0,  // 8: arimms.fleet.rollout.v1.DeploymentTarget.managed_by:type_name -> arimms.fleet.rollout.v1.ManagedBy
+	3,  // 9: arimms.fleet.rollout.v1.DeploymentTarget.state:type_name -> arimms.fleet.rollout.v1.DeploymentTargetState
+	41, // 10: arimms.fleet.rollout.v1.DeploymentTarget.updated_at:type_name -> google.protobuf.Timestamp
+	1,  // 11: arimms.fleet.rollout.v1.DeploymentTarget.assignment_state:type_name -> arimms.fleet.rollout.v1.AssignmentState
 	2,  // 12: arimms.fleet.rollout.v1.Deployment.status:type_name -> arimms.fleet.rollout.v1.DeploymentStatus
 	13, // 13: arimms.fleet.rollout.v1.Deployment.summary:type_name -> arimms.fleet.rollout.v1.DeploymentSummary
 	14, // 14: arimms.fleet.rollout.v1.Deployment.targets:type_name -> arimms.fleet.rollout.v1.DeploymentTarget
-	40, // 15: arimms.fleet.rollout.v1.Deployment.created_at:type_name -> google.protobuf.Timestamp
-	40, // 16: arimms.fleet.rollout.v1.Deployment.updated_at:type_name -> google.protobuf.Timestamp
+	41, // 15: arimms.fleet.rollout.v1.Deployment.created_at:type_name -> google.protobuf.Timestamp
+	41, // 16: arimms.fleet.rollout.v1.Deployment.updated_at:type_name -> google.protobuf.Timestamp
 	2,  // 17: arimms.fleet.rollout.v1.DeploymentSummaryItem.status:type_name -> arimms.fleet.rollout.v1.DeploymentStatus
 	13, // 18: arimms.fleet.rollout.v1.DeploymentSummaryItem.summary:type_name -> arimms.fleet.rollout.v1.DeploymentSummary
-	40, // 19: arimms.fleet.rollout.v1.DeploymentSummaryItem.created_at:type_name -> google.protobuf.Timestamp
-	40, // 20: arimms.fleet.rollout.v1.DeploymentSummaryItem.updated_at:type_name -> google.protobuf.Timestamp
-	40, // 21: arimms.fleet.rollout.v1.CreateDeploymentRequest.scheduled_at:type_name -> google.protobuf.Timestamp
+	41, // 19: arimms.fleet.rollout.v1.DeploymentSummaryItem.created_at:type_name -> google.protobuf.Timestamp
+	41, // 20: arimms.fleet.rollout.v1.DeploymentSummaryItem.updated_at:type_name -> google.protobuf.Timestamp
+	41, // 21: arimms.fleet.rollout.v1.CreateDeploymentRequest.scheduled_at:type_name -> google.protobuf.Timestamp
 	15, // 22: arimms.fleet.rollout.v1.CreateDeploymentResponse.deployment:type_name -> arimms.fleet.rollout.v1.Deployment
 	2,  // 23: arimms.fleet.rollout.v1.ListDeploymentsRequest.status:type_name -> arimms.fleet.rollout.v1.DeploymentStatus
 	16, // 24: arimms.fleet.rollout.v1.ListDeploymentsResponse.items:type_name -> arimms.fleet.rollout.v1.DeploymentSummaryItem
 	15, // 25: arimms.fleet.rollout.v1.GetDeploymentResponse.deployment:type_name -> arimms.fleet.rollout.v1.Deployment
 	3,  // 26: arimms.fleet.rollout.v1.RollbackDeploymentTargetResponse.target_state:type_name -> arimms.fleet.rollout.v1.DeploymentTargetState
 	4,  // 27: arimms.fleet.rollout.v1.RollbackDeploymentTargetResponse.assignment:type_name -> arimms.fleet.rollout.v1.Assignment
-	37, // 28: arimms.fleet.rollout.v1.Policy.selector:type_name -> arimms.fleet.rollout.v1.Policy.SelectorEntry
-	40, // 29: arimms.fleet.rollout.v1.Policy.created_at:type_name -> google.protobuf.Timestamp
-	40, // 30: arimms.fleet.rollout.v1.Policy.updated_at:type_name -> google.protobuf.Timestamp
+	38, // 28: arimms.fleet.rollout.v1.Policy.selector:type_name -> arimms.fleet.rollout.v1.Policy.SelectorEntry
+	41, // 29: arimms.fleet.rollout.v1.Policy.created_at:type_name -> google.protobuf.Timestamp
+	41, // 30: arimms.fleet.rollout.v1.Policy.updated_at:type_name -> google.protobuf.Timestamp
 	25, // 31: arimms.fleet.rollout.v1.PolicySummaryItem.policy:type_name -> arimms.fleet.rollout.v1.Policy
-	38, // 32: arimms.fleet.rollout.v1.CreatePolicyRequest.selector:type_name -> arimms.fleet.rollout.v1.CreatePolicyRequest.SelectorEntry
+	39, // 32: arimms.fleet.rollout.v1.CreatePolicyRequest.selector:type_name -> arimms.fleet.rollout.v1.CreatePolicyRequest.SelectorEntry
 	25, // 33: arimms.fleet.rollout.v1.CreatePolicyResponse.policy:type_name -> arimms.fleet.rollout.v1.Policy
-	26, // 34: arimms.fleet.rollout.v1.ListPoliciesResponse.items:type_name -> arimms.fleet.rollout.v1.PolicySummaryItem
-	25, // 35: arimms.fleet.rollout.v1.GetPolicyResponse.policy:type_name -> arimms.fleet.rollout.v1.Policy
-	39, // 36: arimms.fleet.rollout.v1.UpdatePolicyRequest.selector:type_name -> arimms.fleet.rollout.v1.UpdatePolicyRequest.SelectorEntry
-	25, // 37: arimms.fleet.rollout.v1.UpdatePolicyResponse.policy:type_name -> arimms.fleet.rollout.v1.Policy
-	5,  // 38: arimms.fleet.rollout.v1.RolloutService.AssignAgent:input_type -> arimms.fleet.rollout.v1.AssignAgentRequest
-	7,  // 39: arimms.fleet.rollout.v1.RolloutService.GetAssignment:input_type -> arimms.fleet.rollout.v1.GetAssignmentRequest
-	9,  // 40: arimms.fleet.rollout.v1.RolloutService.RollbackAgent:input_type -> arimms.fleet.rollout.v1.RollbackAgentRequest
-	11, // 41: arimms.fleet.rollout.v1.RolloutService.ReleaseManualOwnership:input_type -> arimms.fleet.rollout.v1.ReleaseManualOwnershipRequest
-	17, // 42: arimms.fleet.rollout.v1.RolloutService.CreateDeployment:input_type -> arimms.fleet.rollout.v1.CreateDeploymentRequest
-	19, // 43: arimms.fleet.rollout.v1.RolloutService.ListDeployments:input_type -> arimms.fleet.rollout.v1.ListDeploymentsRequest
-	21, // 44: arimms.fleet.rollout.v1.RolloutService.GetDeployment:input_type -> arimms.fleet.rollout.v1.GetDeploymentRequest
-	23, // 45: arimms.fleet.rollout.v1.RolloutService.RollbackDeploymentTarget:input_type -> arimms.fleet.rollout.v1.RollbackDeploymentTargetRequest
-	27, // 46: arimms.fleet.rollout.v1.RolloutService.CreatePolicy:input_type -> arimms.fleet.rollout.v1.CreatePolicyRequest
-	29, // 47: arimms.fleet.rollout.v1.RolloutService.ListPolicies:input_type -> arimms.fleet.rollout.v1.ListPoliciesRequest
-	31, // 48: arimms.fleet.rollout.v1.RolloutService.GetPolicy:input_type -> arimms.fleet.rollout.v1.GetPolicyRequest
-	33, // 49: arimms.fleet.rollout.v1.RolloutService.UpdatePolicy:input_type -> arimms.fleet.rollout.v1.UpdatePolicyRequest
-	35, // 50: arimms.fleet.rollout.v1.RolloutService.DeletePolicy:input_type -> arimms.fleet.rollout.v1.DeletePolicyRequest
-	6,  // 51: arimms.fleet.rollout.v1.RolloutService.AssignAgent:output_type -> arimms.fleet.rollout.v1.AssignAgentResponse
-	8,  // 52: arimms.fleet.rollout.v1.RolloutService.GetAssignment:output_type -> arimms.fleet.rollout.v1.GetAssignmentResponse
-	10, // 53: arimms.fleet.rollout.v1.RolloutService.RollbackAgent:output_type -> arimms.fleet.rollout.v1.RollbackAgentResponse
-	12, // 54: arimms.fleet.rollout.v1.RolloutService.ReleaseManualOwnership:output_type -> arimms.fleet.rollout.v1.ReleaseManualOwnershipResponse
-	18, // 55: arimms.fleet.rollout.v1.RolloutService.CreateDeployment:output_type -> arimms.fleet.rollout.v1.CreateDeploymentResponse
-	20, // 56: arimms.fleet.rollout.v1.RolloutService.ListDeployments:output_type -> arimms.fleet.rollout.v1.ListDeploymentsResponse
-	22, // 57: arimms.fleet.rollout.v1.RolloutService.GetDeployment:output_type -> arimms.fleet.rollout.v1.GetDeploymentResponse
-	24, // 58: arimms.fleet.rollout.v1.RolloutService.RollbackDeploymentTarget:output_type -> arimms.fleet.rollout.v1.RollbackDeploymentTargetResponse
-	28, // 59: arimms.fleet.rollout.v1.RolloutService.CreatePolicy:output_type -> arimms.fleet.rollout.v1.CreatePolicyResponse
-	30, // 60: arimms.fleet.rollout.v1.RolloutService.ListPolicies:output_type -> arimms.fleet.rollout.v1.ListPoliciesResponse
-	32, // 61: arimms.fleet.rollout.v1.RolloutService.GetPolicy:output_type -> arimms.fleet.rollout.v1.GetPolicyResponse
-	34, // 62: arimms.fleet.rollout.v1.RolloutService.UpdatePolicy:output_type -> arimms.fleet.rollout.v1.UpdatePolicyResponse
-	36, // 63: arimms.fleet.rollout.v1.RolloutService.DeletePolicy:output_type -> arimms.fleet.rollout.v1.DeletePolicyResponse
-	51, // [51:64] is the sub-list for method output_type
-	38, // [38:51] is the sub-list for method input_type
-	38, // [38:38] is the sub-list for extension type_name
-	38, // [38:38] is the sub-list for extension extendee
-	0,  // [0:38] is the sub-list for field type_name
+	26, // 34: arimms.fleet.rollout.v1.CreatePolicyResponse.overridden_warnings:type_name -> arimms.fleet.rollout.v1.PolicyOverrideWarning
+	27, // 35: arimms.fleet.rollout.v1.ListPoliciesResponse.items:type_name -> arimms.fleet.rollout.v1.PolicySummaryItem
+	25, // 36: arimms.fleet.rollout.v1.GetPolicyResponse.policy:type_name -> arimms.fleet.rollout.v1.Policy
+	26, // 37: arimms.fleet.rollout.v1.GetPolicyResponse.overridden_warnings:type_name -> arimms.fleet.rollout.v1.PolicyOverrideWarning
+	40, // 38: arimms.fleet.rollout.v1.UpdatePolicyRequest.selector:type_name -> arimms.fleet.rollout.v1.UpdatePolicyRequest.SelectorEntry
+	25, // 39: arimms.fleet.rollout.v1.UpdatePolicyResponse.policy:type_name -> arimms.fleet.rollout.v1.Policy
+	26, // 40: arimms.fleet.rollout.v1.UpdatePolicyResponse.overridden_warnings:type_name -> arimms.fleet.rollout.v1.PolicyOverrideWarning
+	5,  // 41: arimms.fleet.rollout.v1.RolloutService.AssignAgent:input_type -> arimms.fleet.rollout.v1.AssignAgentRequest
+	7,  // 42: arimms.fleet.rollout.v1.RolloutService.GetAssignment:input_type -> arimms.fleet.rollout.v1.GetAssignmentRequest
+	9,  // 43: arimms.fleet.rollout.v1.RolloutService.RollbackAgent:input_type -> arimms.fleet.rollout.v1.RollbackAgentRequest
+	11, // 44: arimms.fleet.rollout.v1.RolloutService.ReleaseManualOwnership:input_type -> arimms.fleet.rollout.v1.ReleaseManualOwnershipRequest
+	17, // 45: arimms.fleet.rollout.v1.RolloutService.CreateDeployment:input_type -> arimms.fleet.rollout.v1.CreateDeploymentRequest
+	19, // 46: arimms.fleet.rollout.v1.RolloutService.ListDeployments:input_type -> arimms.fleet.rollout.v1.ListDeploymentsRequest
+	21, // 47: arimms.fleet.rollout.v1.RolloutService.GetDeployment:input_type -> arimms.fleet.rollout.v1.GetDeploymentRequest
+	23, // 48: arimms.fleet.rollout.v1.RolloutService.RollbackDeploymentTarget:input_type -> arimms.fleet.rollout.v1.RollbackDeploymentTargetRequest
+	28, // 49: arimms.fleet.rollout.v1.RolloutService.CreatePolicy:input_type -> arimms.fleet.rollout.v1.CreatePolicyRequest
+	30, // 50: arimms.fleet.rollout.v1.RolloutService.ListPolicies:input_type -> arimms.fleet.rollout.v1.ListPoliciesRequest
+	32, // 51: arimms.fleet.rollout.v1.RolloutService.GetPolicy:input_type -> arimms.fleet.rollout.v1.GetPolicyRequest
+	34, // 52: arimms.fleet.rollout.v1.RolloutService.UpdatePolicy:input_type -> arimms.fleet.rollout.v1.UpdatePolicyRequest
+	36, // 53: arimms.fleet.rollout.v1.RolloutService.DeletePolicy:input_type -> arimms.fleet.rollout.v1.DeletePolicyRequest
+	6,  // 54: arimms.fleet.rollout.v1.RolloutService.AssignAgent:output_type -> arimms.fleet.rollout.v1.AssignAgentResponse
+	8,  // 55: arimms.fleet.rollout.v1.RolloutService.GetAssignment:output_type -> arimms.fleet.rollout.v1.GetAssignmentResponse
+	10, // 56: arimms.fleet.rollout.v1.RolloutService.RollbackAgent:output_type -> arimms.fleet.rollout.v1.RollbackAgentResponse
+	12, // 57: arimms.fleet.rollout.v1.RolloutService.ReleaseManualOwnership:output_type -> arimms.fleet.rollout.v1.ReleaseManualOwnershipResponse
+	18, // 58: arimms.fleet.rollout.v1.RolloutService.CreateDeployment:output_type -> arimms.fleet.rollout.v1.CreateDeploymentResponse
+	20, // 59: arimms.fleet.rollout.v1.RolloutService.ListDeployments:output_type -> arimms.fleet.rollout.v1.ListDeploymentsResponse
+	22, // 60: arimms.fleet.rollout.v1.RolloutService.GetDeployment:output_type -> arimms.fleet.rollout.v1.GetDeploymentResponse
+	24, // 61: arimms.fleet.rollout.v1.RolloutService.RollbackDeploymentTarget:output_type -> arimms.fleet.rollout.v1.RollbackDeploymentTargetResponse
+	29, // 62: arimms.fleet.rollout.v1.RolloutService.CreatePolicy:output_type -> arimms.fleet.rollout.v1.CreatePolicyResponse
+	31, // 63: arimms.fleet.rollout.v1.RolloutService.ListPolicies:output_type -> arimms.fleet.rollout.v1.ListPoliciesResponse
+	33, // 64: arimms.fleet.rollout.v1.RolloutService.GetPolicy:output_type -> arimms.fleet.rollout.v1.GetPolicyResponse
+	35, // 65: arimms.fleet.rollout.v1.RolloutService.UpdatePolicy:output_type -> arimms.fleet.rollout.v1.UpdatePolicyResponse
+	37, // 66: arimms.fleet.rollout.v1.RolloutService.DeletePolicy:output_type -> arimms.fleet.rollout.v1.DeletePolicyResponse
+	54, // [54:67] is the sub-list for method output_type
+	41, // [41:54] is the sub-list for method input_type
+	41, // [41:41] is the sub-list for extension type_name
+	41, // [41:41] is the sub-list for extension extendee
+	0,  // [0:41] is the sub-list for field type_name
 }
 
 func init() { file_fleet_rollout_v1_rollout_proto_init() }
@@ -2915,15 +2952,15 @@ func file_fleet_rollout_v1_rollout_proto_init() {
 	if File_fleet_rollout_v1_rollout_proto != nil {
 		return
 	}
-	file_fleet_rollout_v1_rollout_proto_msgTypes[25].OneofWrappers = []any{}
-	file_fleet_rollout_v1_rollout_proto_msgTypes[29].OneofWrappers = []any{}
+	file_fleet_rollout_v1_rollout_proto_msgTypes[26].OneofWrappers = []any{}
+	file_fleet_rollout_v1_rollout_proto_msgTypes[30].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_fleet_rollout_v1_rollout_proto_rawDesc), len(file_fleet_rollout_v1_rollout_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   36,
+			NumMessages:   37,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

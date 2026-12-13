@@ -225,7 +225,7 @@ service:
 	}); err != nil {
 		t.Fatalf("Assign diagnostics config failed: %v", err)
 	}
-	waitAssignmentState(t, store, testAgentID, rolloutdomain.AssignmentStateEffective, 25*time.Second)
+	waitAssignmentState(t, store, testAgentID, rolloutdomain.AssignmentStateConverged, 25*time.Second)
 
 	// Send OTLP trace batch so otlp_http hits deadPort and emits real exporter failure into agent.log,
 	// and also inject a synthetic error line containing fake secrets into agent.log to verify redaction.
