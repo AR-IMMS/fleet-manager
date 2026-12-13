@@ -77,7 +77,6 @@ func TestCrossTransportRevokeAndEnrollmentIDConsistency(t *testing.T) {
 	exchangeUC := usecase.ExchangeInvitationUseCase{
 		Store: store, Lifetimes: lifetimes, OpAMPEndpoint: "wss://fleet.example.test/v1/opamp",
 	}
-	outbox := identitymongo.NewMongoEnrollmentOutbox(db)
 	summaryUC := usecase.GetInventorySummaryUseCase{Reader: store}
 
 	handler, err := identitygrpc.NewHandler(identitygrpc.Dependencies{
@@ -145,9 +144,12 @@ func TestCrossTransportRevokeAndEnrollmentIDConsistency(t *testing.T) {
 	if err != nil || byNodeResp.GetAgent().GetEnrollmentId() != enrolled.EnrollmentID {
 		t.Fatalf("GetActiveAgentByNode mismatch: resp=%+v err=%v", byNodeResp, err)
 	}
-	event, err := outbox.Claim(ctx, time.Now().UTC().Add(time.Second), time.Minute, "test-worker")
-	if err != nil || event == nil || event.SchemaVersion != 2 || event.Data.FleetBindingID != enrolled.EnrollmentID {
-		t.Fatalf("outbox v2 event mismatch: event=%+v err=%v", event, err)
+	unpublished, err := store.ListUnpublishedEnrollments(ctx, 10)
+	if err != nil || len(unpublished) != 1 || unpublished[0].SchemaVersion != 2 || unpublished[0].Data.FleetBindingID != enrolled.EnrollmentID {
+		t.Fatalf("unpublished enrollment v2 event mismatch: events=%+v err=%v", unpublished, err)
+	}
+	if err := store.MarkEnrollmentEventPublished(ctx, enrolled.EnrollmentID, time.Now().UTC()); err != nil {
+		t.Fatalf("MarkEnrollmentEventPublished: %v", err)
 	}
 
 	// 3. Seed an extra pending invitation, then RevokeAgent via gRPC (and replay).

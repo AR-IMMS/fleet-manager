@@ -14,9 +14,11 @@ import (
 	rolloutgrpc "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/delivery/grpc"
 	rolloutdomain "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/domain"
 	rolloutadapters "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/infrastructure/adapters"
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/infrastructure/dispatcher"
 	rolloutmongo "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/infrastructure/mongodb"
-	"github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/infrastructure/restateclient"
+	rolloutnats "github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/infrastructure/nats"
 	"github.com/AR-IMMS/fleet-manager/internal/platform/mongodb"
+	platformnats "github.com/AR-IMMS/fleet-manager/internal/platform/nats"
 )
 
 type rolloutRuntimeDeps struct {
@@ -27,13 +29,15 @@ type rolloutRuntimeDeps struct {
 
 func wireRolloutRuntime(
 	ctx context.Context,
-	cfg Config,
+	_ Config,
 	db *mongodb.Database,
 	configStore configport.RevisionStore,
 	registry *session.Registry,
 	observationStore identityport.AgentRuntimeReader,
 	callbacks *identityopamp.CallbackAdapter,
 	enrolledBridge *enrolledPolicyBridge,
+	liveRouter identityport.LiveCommandRouter,
+	natsClient *platformnats.Client,
 	logger *slog.Logger,
 	resources *lifecycle,
 ) (rolloutRuntimeDeps, error) {
@@ -50,35 +54,47 @@ func wireRolloutRuntime(
 		Revisions: revisionReader,
 		Delivery: rolloutadapters.IdentityAgentDelivery{
 			Registry: registry,
-			Router:   session.LocalCommandRouter{Hub: registry},
+			Router:   liveRouter,
 			Reader:   observationStore,
 		},
 		Store: rolloutStore,
 	}
-	var rolloutDispatcher rolloutport.ReconcilerDispatcher
+	rolloutDispatcher, err := dispatcher.NewDirectDispatcher(reconcilerUC)
+	if err != nil {
+		return rolloutRuntimeDeps{}, fmt.Errorf("initialize rollout direct dispatcher: %w", err)
+	}
+
 	var deploymentDispatcher rolloutport.DeploymentDispatcher
-	var err error
-	if cfg.Restate.Enabled && cfg.Restate.IngressURL != "" {
-		rolloutDispatcher, err = restateclient.NewRestateDispatcher(cfg.Restate.IngressURL, cfg.Restate.IngressAuthKey, reconcilerUC)
-		if err != nil {
-			return rolloutRuntimeDeps{}, fmt.Errorf("initialize rollout Restate dispatcher: %w", err)
+	if natsClient != nil {
+		natsDepDispatcher, depDispErr := rolloutnats.NewDeploymentDispatcher(natsClient.JetStream())
+		if depDispErr != nil {
+			return rolloutRuntimeDeps{}, fmt.Errorf("initialize deployment NATS dispatcher: %w", depDispErr)
 		}
-		deploymentDispatcher, err = restateclient.NewRestateDeploymentDispatcher(cfg.Restate.IngressURL, cfg.Restate.IngressAuthKey)
-		if err != nil {
-			return rolloutRuntimeDeps{}, fmt.Errorf("initialize deployment Restate dispatcher: %w", err)
+		deploymentDispatcher = natsDepDispatcher
+
+		workerPool, poolErr := rolloutnats.NewDeploymentWorkerPool(
+			natsClient.JetStream(),
+			rolloutDispatcher,
+			deploymentStore,
+			rolloutnats.DefaultWorkerCount,
+			logger,
+		)
+		if poolErr != nil {
+			return rolloutRuntimeDeps{}, fmt.Errorf("initialize rollout worker pool: %w", poolErr)
 		}
+		if err := workerPool.Start(ctx); err != nil {
+			return rolloutRuntimeDeps{}, fmt.Errorf("start rollout worker pool: %w", err)
+		}
+		resources.add("rollout deployment worker pool", workerPool.Stop)
 	} else {
-		rolloutDispatcher, err = restateclient.NewDirectDispatcher(reconcilerUC)
-		if err != nil {
-			return rolloutRuntimeDeps{}, fmt.Errorf("initialize rollout direct dispatcher: %w", err)
-		}
-		directDepDispatcher, depDispErr := restateclient.NewDirectDeploymentDispatcher(rolloutDispatcher, deploymentStore)
+		directDepDispatcher, depDispErr := dispatcher.NewDirectDeploymentDispatcher(rolloutDispatcher, deploymentStore)
 		if depDispErr != nil {
 			return rolloutRuntimeDeps{}, fmt.Errorf("initialize deployment direct dispatcher: %w", depDispErr)
 		}
 		deploymentDispatcher = directDepDispatcher
 		resources.add("deployment dispatcher", directDepDispatcher.Stop)
 	}
+
 	deploymentUC := rolloutusecase.DeploymentUseCase{
 		Revisions:      revisionReader,
 		Deployments:    deploymentStore,
