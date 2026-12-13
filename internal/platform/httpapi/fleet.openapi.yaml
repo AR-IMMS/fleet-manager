@@ -3,10 +3,19 @@ info:
   title: Fleet Management HTTP API
   version: 0.1.0
   description: |
-    Describes the Fleet Manager HTTP routes retained in this build (health/readiness,
-    Agent bootstrap enrollment exchange/recovery, and OTLP ingress introspection).
-    Core administration and lifecycle operations use the private mTLS FleetService
-    gRPC server and private Restate v2 FleetIdentityLifecycle service.
+    Describes the Fleet Manager HTTP routes retained in this build:
+    - Always mounted: `/health/live` and `/health/ready`
+    - Mounted when `FLEET_ENROLLMENT_ENABLED=true`: `/v1/enrollment/exchanges` and `/v1/enrollment/recoveries`
+    - Mounted when `FLEET_ENROLLMENT_ENABLED=true` and `FLEET_OTLP_INGRESS_CLIENT_CN` is set: `/internal/v1/otlp/credentials/introspect`
+    - Mounted when `FLEET_API_DOCS_ENABLED=true`: `/openapi.yaml`, `/docs`, and `/docs/*`
+
+    Core administration, configuration, rollout, operations, and runtime inspection use the
+    private mTLS gRPC server (`arimms.fleet.v1.FleetService`,
+    `arimms.fleet.identity.v1.AgentRuntimeService`,
+    `arimms.fleet.config.v1.ConfigurationService`,
+    `arimms.fleet.rollout.v1.RolloutService`, and
+    `arimms.fleet.operations.v1.OperationsService`) backed by MongoDB and NATS JetStream.
+    Collector/Supervisor sessions use the OpAMP WebSocket/WSS listener (default `/v1/opamp`).
 servers:
   - url: /
     description: Current Fleet HTTP origin
@@ -19,33 +28,51 @@ paths:
     get:
       tags: [Health]
       summary: Liveness check
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
       responses:
         '200':
           description: Process is live
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/HealthStatus' }
+              example: { status: alive }
   /health/ready:
     get:
       tags: [Health]
       summary: Readiness check
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
       responses:
         '200':
           description: Required runtime dependencies are ready
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/HealthStatus' }
+              example: { status: ready }
         '503':
           description: A required dependency is unavailable
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/HealthStatus' }
+              example: { status: not_ready }
   /v1/enrollment/exchanges:
     post:
       tags: [Enrollment (Agent HTTP)]
       summary: Exchange an invitation for OpAMP and OTLP credentials
-      description: Possession of the invitation token and recovery proof authenticates this request. Returned credentials are scoped and returned with Cache-Control no-store.
+      description: Possession of the invitation token and recovery proof authenticates this request. Request bodies are limited to 32 KiB with unknown fields rejected. Returned credentials are scoped and returned with Cache-Control no-store.
       security: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
       requestBody:
         required: true
         content:
@@ -55,6 +82,9 @@ paths:
       responses:
         '201':
           description: Credentials issued
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/EnrollmentCredential' }
@@ -62,12 +92,15 @@ paths:
         '401': { $ref: '#/components/responses/Problem' }
         '409': { $ref: '#/components/responses/Problem' }
         '410': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
   /v1/enrollment/recoveries:
     post:
       tags: [Enrollment (Agent HTTP)]
       summary: Recover the prior result for a proven enrollment attempt
-      description: Possession of the enrollment attempt, Agent ID, and recovery proof is required. Returned credentials are sent with Cache-Control no-store.
+      description: Possession of the enrollment attempt, Agent ID, and recovery proof is required. Request bodies are limited to 32 KiB with unknown fields rejected. Returned credentials are sent with Cache-Control no-store.
       security: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
       requestBody:
         required: true
         content:
@@ -77,67 +110,113 @@ paths:
       responses:
         '200':
           description: Original enrollment credentials recovered
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/EnrollmentCredential' }
+        '400': { $ref: '#/components/responses/Problem' }
         '401': { $ref: '#/components/responses/Problem' }
-        '410': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
   /internal/v1/otlp/credentials/introspect:
     post:
       tags: [OTLP Ingress Introspection]
       summary: Introspect an OTLP write credential
-      description: Requires a verified OTLP Gateway ingress client certificate distinct from the Core certificate CN. Positive results are not cached.
+      description: Requires a verified OTLP Gateway ingress client certificate matching FLEET_OTLP_INGRESS_CLIENT_CN (distinct from Core client CN). Request bodies are limited to 32 KiB with unknown fields rejected. All responses set Cache-Control no-store.
       security: [{ OTLPIngressClientCertificate: [] }]
+      parameters:
+        - $ref: '#/components/parameters/RequestIdHeader'
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [token]
-              properties:
-                token: { type: string, minLength: 32, maxLength: 256, writeOnly: true }
+            schema: { $ref: '#/components/schemas/OTLPIntrospectionRequest' }
       responses:
         '200':
           description: Credential introspection result
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/RequestId' }
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/OTLPIntrospectionResponse' }
-        '400': { $ref: '#/components/responses/Problem' }
-        '401': { $ref: '#/components/responses/Problem' }
-        '503': { $ref: '#/components/responses/Problem' }
+        '400': { $ref: '#/components/responses/NoStoreProblem' }
+        '401': { $ref: '#/components/responses/NoStoreProblem' }
+        '503': { $ref: '#/components/responses/NoStoreProblem' }
 components:
   securitySchemes:
     OTLPIngressClientCertificate:
       type: mutualTLS
       description: Dedicated TLS client certificate verified for the OTLP Gateway ingress common name.
+  parameters:
+    RequestIdHeader:
+      name: X-Request-Id
+      in: header
+      required: false
+      description: Optional correlation ID (1 to 128 non-control characters). Absent or invalid values are replaced with a generated UUID.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+  headers:
+    RequestId:
+      description: Request correlation ID echoed or generated by Fleet Manager.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+    NoStore:
+      description: Prevents intermediary and client caching of health and credential responses.
+      schema:
+        type: string
+        const: no-store
   responses:
     Problem:
       description: Fleet Problem response
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NoStoreProblem:
+      description: Fleet Problem response with Cache-Control no-store
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/RequestId' }
+        Cache-Control: { $ref: '#/components/headers/NoStore' }
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
   schemas:
     HealthStatus:
       type: object
+      additionalProperties: false
       required: [status]
       properties:
         status: { type: string, enum: [alive, ready, not_ready] }
     ExchangeRequest:
       type: object
+      additionalProperties: false
       required: [enrollment_attempt_id, agent_id, invitation_token, recovery_proof]
       properties:
-        enrollment_attempt_id: { type: string }
-        agent_id: { type: string }
-        invitation_token: { type: string, writeOnly: true }
-        recovery_proof: { type: string, writeOnly: true }
+        enrollment_attempt_id: { type: string, minLength: 1 }
+        agent_id: { type: string, format: uuid }
+        invitation_token: { type: string, minLength: 32, writeOnly: true }
+        recovery_proof: { type: string, minLength: 32, writeOnly: true }
     RecoveryRequest:
       type: object
+      additionalProperties: false
       required: [enrollment_attempt_id, agent_id, recovery_proof]
       properties:
-        enrollment_attempt_id: { type: string }
-        agent_id: { type: string }
-        recovery_proof: { type: string, writeOnly: true }
+        enrollment_attempt_id: { type: string, minLength: 1 }
+        agent_id: { type: string, format: uuid }
+        recovery_proof: { type: string, minLength: 32, writeOnly: true }
+    OTLPIntrospectionRequest:
+      type: object
+      additionalProperties: false
+      required: [token]
+      properties:
+        token: { type: string, minLength: 32, maxLength: 256, writeOnly: true }
     OTLPCredential:
       type: object
       required: [credential_id, credential, credential_scope, credential_expires_at]
@@ -150,15 +229,15 @@ components:
       type: object
       required: [schema_version, active]
       properties:
-        schema_version: { const: 1 }
+        schema_version: { type: integer, const: 1 }
         active: { type: boolean }
         agent_id: { type: string, format: uuid }
         credential_id: { type: string }
         scope: { const: otlp.write }
-        expires_at: { type: [string, 'null'], format: date-time }
+        expires_at: { type: string, format: date-time }
     EnrollmentCredential:
       type: object
-      required: [agent_id, node_id, credential_id, credential, credential_scope, opamp_endpoint]
+      required: [agent_id, node_id, credential_id, credential, credential_scope, opamp_endpoint, credential_expires_at]
       properties:
         agent_id: { type: string, format: uuid }
         node_id: { type: string }
@@ -168,14 +247,29 @@ components:
         opamp_endpoint: { type: string, format: uri }
         credential_expires_at: { type: [string, 'null'], format: date-time }
         otlp_credential: { $ref: '#/components/schemas/OTLPCredential' }
+    FieldError:
+      type: object
+      required: [field, code, message]
+      properties:
+        field:
+          type: array
+          items: { type: [string, integer] }
+        code:
+          type: string
+          enum: [INVALID_TYPE, INVALID_FORMAT, OUT_OF_RANGE, UNKNOWN_FIELD, INVALID_VALUE]
+        message: { type: string }
     Problem:
       type: object
       required: [type, title, status, detail, instance, code, request_id]
       properties:
         type: { type: string, format: uri-reference }
         title: { type: string }
-        status: { type: integer }
+        status: { type: integer, minimum: 400, maximum: 599 }
         detail: { type: string }
         instance: { type: string, format: uri-reference }
-        code: { type: string }
-        request_id: { type: string }
+        code: { type: string, pattern: '^[A-Z][A-Z0-9_]{1,63}$' }
+        request_id: { type: string, minLength: 1, maxLength: 128 }
+        trace_id: { type: string, minLength: 32, maxLength: 32, pattern: '^[0-9a-f]{32}$' }
+        errors:
+          type: array
+          items: { $ref: '#/components/schemas/FieldError' }
