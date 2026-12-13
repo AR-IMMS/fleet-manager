@@ -31,7 +31,7 @@ func TestInitializeSchemaCreatesValidatorsAndIndexesIdempotently(t *testing.T) {
 		"_id_", "credential_hash_1", "enrollment_id_1_scope_active_1", "instance_uid_active_opamp_1", "enrollment_id_1",
 	})
 	assertIndexNames(t, ctx, database.Collection(invitationsCollectionName), []string{
-		"_id_", "core_principal_id_1_idempotency_hash_1", "invitation_id_1", "operation_id_1", "token_hash_1",
+		"_id_", "core_principal_id_1_idempotency_hash_1", "invitation_id_1", "node_id_1_status_1", "token_hash_1",
 	})
 	assertIndexNames(t, ctx, database.Collection(invitationEscrowName), []string{"_id_", "expires_at_1"})
 	assertIndexNames(t, ctx, database.Collection(attemptsCollectionName), []string{

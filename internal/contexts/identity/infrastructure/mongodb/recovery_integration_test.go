@@ -25,7 +25,7 @@ func TestRecoveryCredentialLifecycle(t *testing.T) {
 	enroll := func(suffix, targetAgentID string) (usecase.ExchangeInvitationCommand, domain.EnrollmentResult) {
 		t.Helper()
 		invite, err := create.Execute(ctx, usecase.CreateInvitationCommand{
-			OperationID: "operation-" + suffix, CorePrincipalID: "core", IdempotencyKey: "key-" + suffix,
+			CorePrincipalID: "core", IdempotencyKey: "key-" + suffix,
 			ActorID: "operator", NodeID: "node-recovery", TargetAgentID: targetAgentID,
 		})
 		if err != nil {
@@ -69,14 +69,6 @@ func TestRecoveryCredentialLifecycle(t *testing.T) {
 	lookup, err := store.GetInstallationByAgentID(ctx, second.AgentID)
 	if err != nil || lookup.Status != string(domain.EnrollmentActive) || lookup.NodeID != second.NodeID || lookup.EnrollmentID != second.EnrollmentID {
 		t.Fatal("active lookup must win over revoked history", err)
-	}
-	oldStatus, err := store.GetStatus(ctx, "operation-first")
-	if err != nil || oldStatus.EnrollmentID != first.EnrollmentID || oldStatus.EnrollmentID == lookup.EnrollmentID {
-		t.Fatal("old invitation must retain its original generation", err)
-	}
-	newStatus, err := store.GetStatus(ctx, "operation-second")
-	if err != nil || newStatus.EnrollmentID != lookup.EnrollmentID {
-		t.Fatal("current invitation and installation must identify the same generation", err)
 	}
 	collection := db.Collection(credentialsCollectionName)
 	opampFilter := bson.M{"_id": second.CredentialID}

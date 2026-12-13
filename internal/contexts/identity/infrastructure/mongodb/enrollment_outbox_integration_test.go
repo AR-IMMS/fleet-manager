@@ -19,7 +19,7 @@ func TestEnrollmentOutboxAtomicityAndLease(t *testing.T) {
 	lifetimes := usecase.EnrollmentLifetimes{DefaultInviteTTL: time.Minute, MaximumInviteTTL: time.Hour, RecoveryTTL: time.Hour}
 	create := usecase.CreateInvitationUseCase{Store: store, Lifetimes: lifetimes}
 	exchange := usecase.ExchangeInvitationUseCase{Store: store, Lifetimes: lifetimes, OpAMPEndpoint: "wss://fleet.example.test/v1/opamp"}
-	inv, err := create.Execute(ctx, usecase.CreateInvitationCommand{OperationID: "outbox-op", CorePrincipalID: "core", IdempotencyKey: "outbox-key", ActorID: "operator", NodeID: "outbox-node"})
+	inv, err := create.Execute(ctx, usecase.CreateInvitationCommand{CorePrincipalID: "core", IdempotencyKey: "outbox-key", ActorID: "operator", NodeID: "outbox-node"})
 	if err != nil {
 		t.Fatal(err)
 	}

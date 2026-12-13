@@ -31,7 +31,7 @@ func TestFencedRevocationLifecycle(t *testing.T) {
 	enroll := func(suffix, targetAgentID string) (domain.EnrollmentResult, string, usecase.ExchangeInvitationCommand) {
 		t.Helper()
 		invite, err := create.Execute(ctx, usecase.CreateInvitationCommand{
-			OperationID: "op-" + suffix, CorePrincipalID: "core", IdempotencyKey: "key-" + suffix,
+			CorePrincipalID: "core", IdempotencyKey: "key-" + suffix,
 			ActorID: "operator", NodeID: "node-fenced", TargetAgentID: targetAgentID,
 		})
 		if err != nil {

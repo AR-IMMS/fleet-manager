@@ -26,8 +26,8 @@ func TestEnrollmentCredentialPairing(t *testing.T) {
 	invite := func(suffix, targetAgentID string) usecase.InvitationResult {
 		t.Helper()
 		result, err := create.Execute(ctx, usecase.CreateInvitationCommand{
-			OperationID: "operation-" + suffix, CorePrincipalID: "core",
-			IdempotencyKey: "key-" + suffix, ActorID: "operator", NodeID: "node-pair",
+			CorePrincipalID: "core",
+			IdempotencyKey:  "key-" + suffix, ActorID: "operator", NodeID: "node-pair",
 			TargetAgentID: targetAgentID,
 		})
 		if err != nil {
@@ -111,8 +111,8 @@ func TestEnrollmentCredentialPairRollback(t *testing.T) {
 	// Seed one valid enrollment to obtain an existing OTLP credential ID that
 	// collides on the second credential insertion inside the rollback transaction.
 	existingInvite, err := create.Execute(ctx, usecase.CreateInvitationCommand{
-		OperationID: "seed-operation", CorePrincipalID: "core",
-		IdempotencyKey: "seed-key", ActorID: "operator", NodeID: "seed-node",
+		CorePrincipalID: "core",
+		IdempotencyKey:  "seed-key", ActorID: "operator", NodeID: "seed-node",
 	})
 	if err != nil {
 		t.Fatal("create seed invitation", err)
@@ -129,8 +129,8 @@ func TestEnrollmentCredentialPairRollback(t *testing.T) {
 	rollbackAgentID := uuid.NewString()
 	rollbackEnrollmentID := uuid.NewString()
 	invitation, err := create.Execute(ctx, usecase.CreateInvitationCommand{
-		OperationID: "rollback-operation", CorePrincipalID: "core",
-		IdempotencyKey: "rollback-key", ActorID: "operator", NodeID: "rollback-node",
+		CorePrincipalID: "core",
+		IdempotencyKey:  "rollback-key", ActorID: "operator", NodeID: "rollback-node",
 	})
 	if err != nil {
 		t.Fatal("create invitation", err)
@@ -170,7 +170,6 @@ func TestEnrollmentCredentialPairRollback(t *testing.T) {
 		{invitationsCollectionName, bson.M{"invitation_id": invitation.InvitationID, "status": string(domain.InvitationPending)}, 1},
 		{invitationEscrowName, bson.M{"_id": invitation.InvitationID}, 1},
 		{attemptsCollectionName, bson.M{"attempt_id": "rollback-attempt"}, 0},
-		{gatesCollectionName, bson.M{"_id": "rollback-node", "bound_agent_ids": rollbackAgentID}, 0},
 	} {
 		count, err := db.Collection(check.collection).CountDocuments(ctx, check.filter)
 		if err != nil || count != check.want {

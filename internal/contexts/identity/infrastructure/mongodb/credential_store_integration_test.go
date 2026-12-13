@@ -33,7 +33,6 @@ func TestVerifierBindingAndRevocationFence(t *testing.T) {
 	seed := func(suffix string) (domain.EnrollmentResult, domain.Principal) {
 		t.Helper()
 		invite, inviteErr := create.Execute(ctx, usecase.CreateInvitationCommand{
-			OperationID:     "op-seed-" + suffix,
 			CorePrincipalID: "core",
 			IdempotencyKey:  "key-seed-" + suffix,
 			ActorID:         "operator",

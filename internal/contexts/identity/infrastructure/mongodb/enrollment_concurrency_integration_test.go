@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/usecase"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 	"github.com/google/uuid"
@@ -26,8 +25,8 @@ func TestConcurrentCreateInvitationReplaysCanonicalResult(t *testing.T) {
 	}
 	useCases := newTestEnrollmentUseCases(store, nil, usecase.EnrollmentLifetimes{DefaultInviteTTL: 10 * time.Minute, MaximumInviteTTL: time.Hour, RecoveryTTL: 24 * time.Hour}, "wss://fleet.example.test/v1/opamp")
 	command := usecase.CreateInvitationCommand{
-		OperationID: "operation-concurrent-invitation", CorePrincipalID: "core-service-concurrent",
-		IdempotencyKey: "idempotency-concurrent-invitation", ActorID: "human-concurrent",
+		CorePrincipalID: "core-service-concurrent",
+		IdempotencyKey:  "idempotency-concurrent-invitation", ActorID: "human-concurrent",
 		NodeID: "node-concurrent-invitation",
 	}
 	const callers = 12
@@ -55,7 +54,7 @@ func TestConcurrentCreateInvitationReplaysCanonicalResult(t *testing.T) {
 		if errorsByCaller[index] != nil {
 			t.Fatalf("concurrent identical invitation %d failed: %v", index, errorsByCaller[index])
 		}
-		if result.InvitationID != canonicalID || result.Secret != canonicalSecret || result.OperationID != command.OperationID {
+		if result.InvitationID != canonicalID || result.Secret != canonicalSecret {
 			t.Fatalf("concurrent invitation %d did not replay canonical result: got=%+v", index, result)
 		}
 		if !result.Replayed {
@@ -84,8 +83,8 @@ func TestInvitationExpiringBeforeConditionalConsumeDoesNotEnroll(t *testing.T) {
 	}
 	useCases := newTestEnrollmentUseCases(store, nil, usecase.EnrollmentLifetimes{DefaultInviteTTL: time.Minute, MaximumInviteTTL: time.Hour, RecoveryTTL: 24 * time.Hour}, "wss://fleet.example.test/v1/opamp")
 	invitation, err := useCases.Create.Execute(ctx, usecase.CreateInvitationCommand{
-		OperationID: "operation-expiry-race", CorePrincipalID: "core-service",
-		IdempotencyKey: "idempotency-expiry-race", ActorID: "core-service", NodeID: "node-expiry-race",
+		CorePrincipalID: "core-service",
+		IdempotencyKey:  "idempotency-expiry-race", ActorID: "core-service", NodeID: "node-expiry-race",
 	})
 	if err != nil {
 		t.Fatal("create invitation", err)
@@ -117,7 +116,7 @@ func TestInvitationExpiringBeforeConditionalConsumeDoesNotEnroll(t *testing.T) {
 		t.Fatalf("expired invitation must not persist an exchange attempt: count=%d err=%v", count, err)
 	}
 	var persisted invitationRecord
-	if err := database.Collection(invitationsCollectionName).FindOne(ctx, bson.M{"operation_id": invitation.OperationID}).Decode(&persisted); err != nil {
+	if err := database.Collection(invitationsCollectionName).FindOne(ctx, bson.M{"_id": invitation.InvitationID}).Decode(&persisted); err != nil {
 		t.Fatal("read invitation after rejected exchange", err)
 	}
 	if persisted.Status != string(domain.InvitationPending) {
@@ -139,7 +138,7 @@ func TestConcurrentExchangeReplaysOneCredential(t *testing.T) {
 	}
 	useCases := newTestEnrollmentUseCases(store, nil, usecase.EnrollmentLifetimes{DefaultInviteTTL: 10 * time.Minute, MaximumInviteTTL: time.Hour, RecoveryTTL: 24 * time.Hour}, "wss://fleet.example.test/v1/opamp")
 	command := usecase.CreateInvitationCommand{
-		OperationID: "operation-concurrent", CorePrincipalID: "core-service", IdempotencyKey: "idempotency-concurrent",
+		CorePrincipalID: "core-service", IdempotencyKey: "idempotency-concurrent",
 		ActorID: "core-service", NodeID: "node-concurrent",
 	}
 	var invitations [2]usecase.InvitationResult
@@ -191,63 +190,6 @@ func TestConcurrentExchangeReplaysOneCredential(t *testing.T) {
 	}
 }
 
-// TestFencedGateCloseRacingExchangeReportsWinningBinding exercises the actual
-// ownership-acquiring transition against an invitation exchange.
-func TestFencedGateCloseRacingExchangeReportsWinningBinding(t *testing.T) {
-	ctx, database := newMigrationTestDatabase(t)
-	if err := InitializeSchema(ctx, database); err != nil {
-		t.Fatal("initialize enrollment schema", err)
-	}
-	store, err := NewMongoEnrollmentStore(database, []byte("0123456789abcdef0123456789abcdef"))
-	if err != nil {
-		t.Fatal("create enrollment store", err)
-	}
-	useCases := newTestEnrollmentUseCases(store, nil, usecase.EnrollmentLifetimes{DefaultInviteTTL: 10 * time.Minute, MaximumInviteTTL: time.Hour, RecoveryTTL: 24 * time.Hour}, "wss://fleet.example.test/v1/opamp")
-	invitation, err := useCases.Create.Execute(ctx, usecase.CreateInvitationCommand{
-		OperationID: "operation-race", CorePrincipalID: "core-service", IdempotencyKey: "idempotency-race", ActorID: "core-service", NodeID: "node-race",
-	})
-	if err != nil {
-		t.Fatal("create invitation before race", err)
-	}
-	start := make(chan struct{})
-	var wait sync.WaitGroup
-	var exchangeResult domain.EnrollmentResult
-	var exchangeErr error
-	var gate port.EnrollmentGateTransition
-	var gateErr error
-	wait.Add(2)
-	go func() {
-		defer wait.Done()
-		<-start
-		exchangeResult, exchangeErr = useCases.Exchange.Execute(ctx, usecase.ExchangeInvitationCommand{
-			AttemptID: "attempt-race", AgentID: uuid.NewString(), InvitationToken: invitation.Secret,
-			RecoveryProof: "recovery-proof-race-012345678901234567890123456789",
-		})
-	}()
-	go func() {
-		defer wait.Done()
-		<-start
-		gate, gateErr = useCases.Gate.Close(ctx, "node-race", "gate-close-race")
-	}()
-	close(start)
-	wait.Wait()
-	if gateErr != nil {
-		t.Fatal("close racing gate", gateErr)
-	}
-	if exchangeErr == nil {
-		if gate.ActiveInstallationID == exchangeResult.AgentID && gate.ActiveBindingID == exchangeResult.EnrollmentID {
-			return
-		}
-		t.Fatalf("gate close missed exchange that committed first: gate=%+v", gate)
-	}
-	if gate.ActiveInstallationID != "" || gate.ActiveBindingID != "" {
-		t.Fatalf("rejected exchange produced a binding: %+v", gate)
-	}
-	if !errors.Is(exchangeErr, domain.ErrInvitationRejected) {
-		t.Fatalf("exchange lost race with closed gate for unexpected reason: %v", exchangeErr)
-	}
-}
-
 func TestConcurrentOrdinaryExchangesRejectDuplicateAgentID(t *testing.T) {
 	ctx, database := newMigrationTestDatabase(t)
 	if err := InitializeSchema(ctx, database); err != nil {
@@ -259,15 +201,15 @@ func TestConcurrentOrdinaryExchangesRejectDuplicateAgentID(t *testing.T) {
 	}
 	useCases := newTestEnrollmentUseCases(store, nil, usecase.EnrollmentLifetimes{DefaultInviteTTL: 10 * time.Minute, MaximumInviteTTL: time.Hour, RecoveryTTL: 24 * time.Hour}, "wss://fleet.example.test/v1/opamp")
 	firstInvite, err := useCases.Create.Execute(ctx, usecase.CreateInvitationCommand{
-		OperationID: "operation-dup-1", CorePrincipalID: "core-service",
-		IdempotencyKey: "dup-1", ActorID: "core-service", NodeID: "node-dup-1",
+		CorePrincipalID: "core-service",
+		IdempotencyKey:  "dup-1", ActorID: "core-service", NodeID: "node-dup-1",
 	})
 	if err != nil {
 		t.Fatal("create first invitation", err)
 	}
 	secondInvite, err := useCases.Create.Execute(ctx, usecase.CreateInvitationCommand{
-		OperationID: "operation-dup-2", CorePrincipalID: "core-service",
-		IdempotencyKey: "dup-2", ActorID: "core-service", NodeID: "node-dup-2",
+		CorePrincipalID: "core-service",
+		IdempotencyKey:  "dup-2", ActorID: "core-service", NodeID: "node-dup-2",
 	})
 	if err != nil {
 		t.Fatal("create second invitation", err)
