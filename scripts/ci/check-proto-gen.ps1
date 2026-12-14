@@ -1,7 +1,7 @@
 $ErrorActionPreference = 'Stop'
 
 $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-$protoDir = Join-Path $repoRoot 'docs/shared/contracts/fleet-management/proto'
+$protoDir = Join-Path $repoRoot 'docs/shared/contracts/internal/proto'
 $committedDir = Join-Path $repoRoot 'internal/gen/fleet/v1'
 
 if (-not (Test-Path (Join-Path $protoDir 'buf.yaml'))) {

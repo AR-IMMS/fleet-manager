@@ -2,7 +2,7 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-proto_dir="${repo_root}/docs/shared/contracts/fleet-management/proto"
+proto_dir="${repo_root}/docs/shared/contracts/internal/proto"
 committed_dir="${repo_root}/internal/gen/fleet/v1"
 
 if [[ ! -f "${proto_dir}/buf.yaml" ]]; then
