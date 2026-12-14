@@ -33,7 +33,7 @@ func TestOTLPIntrospectionRequiresGatewayCertificateAndHidesToken(t *testing.T) 
 		if got != token {
 			t.Fatal("wrong token passed to verifier")
 		}
-		return domain.OTLPIdentity{AgentID: "agent-1", CredentialID: "credential-1", Scope: "otlp.write"}, nil
+		return domain.OTLPIdentity{AgentID: "agent-1", NodeID: "node-1", CredentialID: "credential-1", Scope: "otlp.write"}, nil
 	})}, "gateway-ingress"); err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,39 @@ func TestOTLPIntrospectionRequiresGatewayCertificateAndHidesToken(t *testing.T) 
 	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
 		t.Fatal(err)
 	}
-	if !result.Active || result.AgentID != "agent-1" || result.Scope != "otlp.write" {
+	if !result.Active || result.AgentID != "agent-1" || result.NodeID != "node-1" || result.Scope != "otlp.write" {
 		t.Fatalf("unexpected response: %+v", result)
+	}
+}
+
+func TestOTLPIntrospectionOmitsNodeIDWhenInactive(t *testing.T) {
+	service := enrollmentTestUseCases(&httpEnrollmentStore{})
+	handler, err := NewEnrollmentRoutes(&service)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := strings.Repeat("s", 48)
+	if err := handler.SetOTLPIntrospection(&usecase.IntrospectOTLPCredentialUseCase{Verifier: otlpVerifierFunc(func(context.Context, string) (domain.OTLPIdentity, error) {
+		return domain.OTLPIdentity{}, domain.ErrCredentialRejected
+	})}, "gateway-ingress"); err != nil {
+		t.Fatal(err)
+	}
+	router := chi.NewRouter()
+	handler.Mount(router)
+	r := httptest.NewRequest(http.MethodPost, "/internal/v1/otlp/credentials/introspect", strings.NewReader(`{"token":"`+token+`"}`))
+	r.Header.Set("Content-Type", "application/json")
+	cert := &x509.Certificate{Subject: pkix.Name{CommonName: "gateway-ingress"}}
+	r.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{cert}, VerifiedChains: [][]*x509.Certificate{{cert}}}
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, r)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	var result otlpIntrospectionResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Active || result.NodeID != "" || result.AgentID != "" {
+		t.Fatalf("unexpected inactive response: %+v", result)
 	}
 }

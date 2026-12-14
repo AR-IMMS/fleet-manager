@@ -1,3 +1,5 @@
 .env.local
 .uat
+.tmp-e2e/
+artifacts/
 docs/local/verification

@@ -109,7 +109,7 @@ func TestVerifierBindingAndRevocationFence(t *testing.T) {
 	if _, err := verifier.VerifyOTLP(ctx, thirdResult.OTLPCredential.Token); !errors.Is(err, domain.ErrCredentialRejected) {
 		t.Fatalf("revoked enrollment OTLP token must be rejected, got %v", err)
 	}
-	if otlpIdentity, err := verifier.VerifyOTLP(ctx, firstResult.OTLPCredential.Token); err != nil || otlpIdentity.AgentID != first.AgentID().String() {
+	if otlpIdentity, err := verifier.VerifyOTLP(ctx, firstResult.OTLPCredential.Token); err != nil || otlpIdentity.AgentID != first.AgentID().String() || otlpIdentity.NodeID != "node-seed-a" {
 		t.Fatalf("active OTLP token verification failed: identity=%+v err=%v", otlpIdentity, err)
 	}
 	expiredAt := time.Now().UTC().Add(-time.Minute)

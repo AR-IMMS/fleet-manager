@@ -88,11 +88,21 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/EnrollmentCredential' }
-        '400': { $ref: '#/components/responses/Problem' }
-        '401': { $ref: '#/components/responses/Problem' }
-        '409': { $ref: '#/components/responses/Problem' }
-        '410': { $ref: '#/components/responses/Problem' }
-        '503': { $ref: '#/components/responses/Problem' }
+        '400':
+          $ref: '#/components/responses/Problem'
+          description: Invalid or malformed request body (code INVALID_REQUEST)
+        '401':
+          $ref: '#/components/responses/Problem'
+          description: Rejected invitation token or authentication failure (code INVITATION_REJECTED)
+        '409':
+          $ref: '#/components/responses/Problem'
+          description: Enrollment state or agent binding conflict (code ENROLLMENT_CONFLICT)
+        '410':
+          $ref: '#/components/responses/Problem'
+          description: Expired or already-consumed invitation (code INVITATION_REJECTED)
+        '503':
+          $ref: '#/components/responses/Problem'
+          description: Upstream storage temporarily unavailable (code TEMPORARY_UNAVAILABLE)
   /v1/enrollment/recoveries:
     post:
       tags: [Enrollment (Agent HTTP)]
@@ -116,9 +126,15 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/EnrollmentCredential' }
-        '400': { $ref: '#/components/responses/Problem' }
-        '401': { $ref: '#/components/responses/Problem' }
-        '503': { $ref: '#/components/responses/Problem' }
+        '400':
+          $ref: '#/components/responses/Problem'
+          description: Invalid or malformed recovery request (code INVALID_REQUEST)
+        '401':
+          $ref: '#/components/responses/Problem'
+          description: Rejected attempt ID, agent ID, or recovery proof (code RECOVERY_REJECTED)
+        '503':
+          $ref: '#/components/responses/Problem'
+          description: Upstream storage temporarily unavailable (code TEMPORARY_UNAVAILABLE)
   /internal/v1/otlp/credentials/introspect:
     post:
       tags: [OTLP Ingress Introspection]
@@ -141,9 +157,15 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/OTLPIntrospectionResponse' }
-        '400': { $ref: '#/components/responses/NoStoreProblem' }
-        '401': { $ref: '#/components/responses/NoStoreProblem' }
-        '503': { $ref: '#/components/responses/NoStoreProblem' }
+        '400':
+          $ref: '#/components/responses/NoStoreProblem'
+          description: Invalid introspection request body (code INVALID_REQUEST)
+        '401':
+          $ref: '#/components/responses/NoStoreProblem'
+          description: Missing or invalid OTLP ingress mTLS identity (code INVALID_REQUEST)
+        '503':
+          $ref: '#/components/responses/NoStoreProblem'
+          description: Credential store temporarily unavailable (code TEMPORARY_UNAVAILABLE)
 components:
   securitySchemes:
     OTLPIngressClientCertificate:
@@ -232,6 +254,7 @@ components:
         schema_version: { type: integer, const: 1 }
         active: { type: boolean }
         agent_id: { type: string, format: uuid }
+        node_id: { type: string }
         credential_id: { type: string }
         scope: { const: otlp.write }
         expires_at: { type: string, format: date-time }
