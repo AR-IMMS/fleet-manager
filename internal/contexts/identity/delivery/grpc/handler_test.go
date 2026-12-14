@@ -242,28 +242,34 @@ func TestFleetServiceAllRPCsAndValidation(t *testing.T) {
 	}
 
 	store.summaryResp = domain.InventorySummary{
-		GeneratedAt:                     expires,
-		TotalAgents:                     6,
-		ActiveNodes:                     3,
-		OnlineActiveAgents:              2,
-		OfflineActiveAgents:             1,
-		UnknownConnectivityActiveAgents: 1,
-		StaleAgents24h:                  1,
-		RecentlyEnrolled24h:             2,
-		ByStatus:                        domain.TrustStatusCounts{Active: 4, Revoked: 1, Unknown: 1},
-		ByConfigState:                   domain.ConfigStateCounts{Effective: 1, InProgress: 1, Failed: 1, DriftOrConflict: 0, Unassigned: 1},
+		GeneratedAt: expires,
+		Lifecycle: domain.LifecycleSummary{
+			TotalAgents:         7,
+			ActiveNodes:         4,
+			RecentlyEnrolled24h: 2,
+			ByTrustStatus:       domain.TrustStatusCounts{Active: 6, Revoked: 1},
+		},
+		Connectivity: domain.ConnectivitySummary{
+			ByStatus:   domain.ConnectivityStatusCounts{Online: 2, Offline: 4},
+			OnlineRate: 0.3333,
+			Stale24h:   1,
+		},
+		Configuration: domain.ConfigurationSummary{
+			ByState: domain.ConfigStateCounts{Converged: 2, Pending: 1, Error: 1, Unassigned: 2},
+		},
 	}
 	sumResp, err := client.GetInventorySummary(ctx, &fleetv1.GetInventorySummaryRequest{})
 	if err != nil {
 		t.Fatalf("GetInventorySummary error: %v", err)
 	}
-	if sumResp.GetTotalAgents() != 6 || sumResp.GetActiveNodes() != 3 ||
-		sumResp.GetOnlineActiveAgents() != 2 || sumResp.GetOfflineActiveAgents() != 1 ||
-		sumResp.GetUnknownConnectivityActiveAgents() != 1 || sumResp.GetStaleAgents_24H() != 1 ||
-		sumResp.GetRecentlyEnrolled_24H() != 2 || !sumResp.GetGeneratedAt().AsTime().Equal(expires) ||
-		sumResp.GetByStatus().GetActive() != 4 || sumResp.GetByStatus().GetRevoked() != 1 || sumResp.GetByStatus().GetUnknown() != 1 ||
-		sumResp.GetByConfigState().GetEffective() != 1 || sumResp.GetByConfigState().GetInProgress() != 1 ||
-		sumResp.GetByConfigState().GetFailed() != 1 || sumResp.GetByConfigState().GetUnassigned() != 1 {
+	if !sumResp.GetGeneratedAt().AsTime().Equal(expires) ||
+		sumResp.GetLifecycle().GetTotalAgents() != 7 || sumResp.GetLifecycle().GetActiveNodes() != 4 ||
+		sumResp.GetLifecycle().GetRecentlyEnrolled_24H() != 2 ||
+		sumResp.GetLifecycle().GetByTrustStatus().GetActive() != 6 || sumResp.GetLifecycle().GetByTrustStatus().GetRevoked() != 1 ||
+		sumResp.GetConnectivity().GetByStatus().GetOnline() != 2 || sumResp.GetConnectivity().GetByStatus().GetOffline() != 4 ||
+		sumResp.GetConnectivity().GetOnlineRate() != 0.3333 || sumResp.GetConnectivity().GetStale_24H() != 1 ||
+		sumResp.GetConfiguration().GetByState().GetConverged() != 2 || sumResp.GetConfiguration().GetByState().GetPending() != 1 ||
+		sumResp.GetConfiguration().GetByState().GetError() != 1 || sumResp.GetConfiguration().GetByState().GetUnassigned() != 2 {
 		t.Fatalf("unexpected GetInventorySummary response: %+v", sumResp)
 	}
 

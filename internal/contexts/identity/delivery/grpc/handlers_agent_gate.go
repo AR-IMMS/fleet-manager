@@ -196,25 +196,31 @@ func (h *Handler) GetInventorySummary(ctx context.Context, req *fleetv1.GetInven
 		return nil, mapError(err)
 	}
 	return &fleetv1.GetInventorySummaryResponse{
-		GeneratedAt:                     timestamppb.New(summary.GeneratedAt),
-		TotalAgents:                     summary.TotalAgents,
-		ActiveNodes:                     summary.ActiveNodes,
-		OnlineActiveAgents:              summary.OnlineActiveAgents,
-		OfflineActiveAgents:             summary.OfflineActiveAgents,
-		UnknownConnectivityActiveAgents: summary.UnknownConnectivityActiveAgents,
-		StaleAgents_24H:                 summary.StaleAgents24h,
-		RecentlyEnrolled_24H:            summary.RecentlyEnrolled24h,
-		ByStatus: &fleetv1.TrustStatusCounts{
-			Active:  summary.ByStatus.Active,
-			Revoked: summary.ByStatus.Revoked,
-			Unknown: summary.ByStatus.Unknown,
+		GeneratedAt: timestamppb.New(summary.GeneratedAt),
+		Lifecycle: &fleetv1.LifecycleSummary{
+			TotalAgents:          summary.Lifecycle.TotalAgents,
+			ActiveNodes:          summary.Lifecycle.ActiveNodes,
+			RecentlyEnrolled_24H: summary.Lifecycle.RecentlyEnrolled24h,
+			ByTrustStatus: &fleetv1.TrustStatusCounts{
+				Active:  summary.Lifecycle.ByTrustStatus.Active,
+				Revoked: summary.Lifecycle.ByTrustStatus.Revoked,
+			},
 		},
-		ByConfigState: &fleetv1.ConfigStateCounts{
-			Effective:       summary.ByConfigState.Effective,
-			InProgress:      summary.ByConfigState.InProgress,
-			Failed:          summary.ByConfigState.Failed,
-			DriftOrConflict: summary.ByConfigState.DriftOrConflict,
-			Unassigned:      summary.ByConfigState.Unassigned,
+		Connectivity: &fleetv1.ConnectivitySummary{
+			ByStatus: &fleetv1.ConnectivityStatusCounts{
+				Online:  summary.Connectivity.ByStatus.Online,
+				Offline: summary.Connectivity.ByStatus.Offline,
+			},
+			OnlineRate: summary.Connectivity.OnlineRate,
+			Stale_24H:  summary.Connectivity.Stale24h,
+		},
+		Configuration: &fleetv1.ConfigurationSummary{
+			ByState: &fleetv1.ConfigStateCounts{
+				Converged:  summary.Configuration.ByState.Converged,
+				Pending:    summary.Configuration.ByState.Pending,
+				Error:      summary.Configuration.ByState.Error,
+				Unassigned: summary.Configuration.ByState.Unassigned,
+			},
 		},
 	}, nil
 }

@@ -899,7 +899,6 @@ type TrustStatusCounts struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Active        uint64                 `protobuf:"varint,1,opt,name=active,proto3" json:"active,omitempty"`
 	Revoked       uint64                 `protobuf:"varint,2,opt,name=revoked,proto3" json:"revoked,omitempty"`
-	Unknown       uint64                 `protobuf:"varint,3,opt,name=unknown,proto3" json:"unknown,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -948,27 +947,71 @@ func (x *TrustStatusCounts) GetRevoked() uint64 {
 	return 0
 }
 
-func (x *TrustStatusCounts) GetUnknown() uint64 {
+type ConnectivityStatusCounts struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Online        uint64                 `protobuf:"varint,1,opt,name=online,proto3" json:"online,omitempty"`
+	Offline       uint64                 `protobuf:"varint,2,opt,name=offline,proto3" json:"offline,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ConnectivityStatusCounts) Reset() {
+	*x = ConnectivityStatusCounts{}
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConnectivityStatusCounts) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConnectivityStatusCounts) ProtoMessage() {}
+
+func (x *ConnectivityStatusCounts) ProtoReflect() protoreflect.Message {
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[15]
 	if x != nil {
-		return x.Unknown
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConnectivityStatusCounts.ProtoReflect.Descriptor instead.
+func (*ConnectivityStatusCounts) Descriptor() ([]byte, []int) {
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *ConnectivityStatusCounts) GetOnline() uint64 {
+	if x != nil {
+		return x.Online
+	}
+	return 0
+}
+
+func (x *ConnectivityStatusCounts) GetOffline() uint64 {
+	if x != nil {
+		return x.Offline
 	}
 	return 0
 }
 
 type ConfigStateCounts struct {
-	state           protoimpl.MessageState `protogen:"open.v1"`
-	Effective       uint64                 `protobuf:"varint,1,opt,name=effective,proto3" json:"effective,omitempty"`
-	InProgress      uint64                 `protobuf:"varint,2,opt,name=in_progress,json=inProgress,proto3" json:"in_progress,omitempty"`
-	Failed          uint64                 `protobuf:"varint,3,opt,name=failed,proto3" json:"failed,omitempty"`
-	DriftOrConflict uint64                 `protobuf:"varint,4,opt,name=drift_or_conflict,json=driftOrConflict,proto3" json:"drift_or_conflict,omitempty"`
-	Unassigned      uint64                 `protobuf:"varint,5,opt,name=unassigned,proto3" json:"unassigned,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Unassigned    uint64                 `protobuf:"varint,5,opt,name=unassigned,proto3" json:"unassigned,omitempty"`
+	Converged     uint64                 `protobuf:"varint,6,opt,name=converged,proto3" json:"converged,omitempty"`
+	Pending       uint64                 `protobuf:"varint,7,opt,name=pending,proto3" json:"pending,omitempty"`
+	Error         uint64                 `protobuf:"varint,8,opt,name=error,proto3" json:"error,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ConfigStateCounts) Reset() {
 	*x = ConfigStateCounts{}
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[15]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -980,7 +1023,7 @@ func (x *ConfigStateCounts) String() string {
 func (*ConfigStateCounts) ProtoMessage() {}
 
 func (x *ConfigStateCounts) ProtoReflect() protoreflect.Message {
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[15]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -993,35 +1036,7 @@ func (x *ConfigStateCounts) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigStateCounts.ProtoReflect.Descriptor instead.
 func (*ConfigStateCounts) Descriptor() ([]byte, []int) {
-	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{15}
-}
-
-func (x *ConfigStateCounts) GetEffective() uint64 {
-	if x != nil {
-		return x.Effective
-	}
-	return 0
-}
-
-func (x *ConfigStateCounts) GetInProgress() uint64 {
-	if x != nil {
-		return x.InProgress
-	}
-	return 0
-}
-
-func (x *ConfigStateCounts) GetFailed() uint64 {
-	if x != nil {
-		return x.Failed
-	}
-	return 0
-}
-
-func (x *ConfigStateCounts) GetDriftOrConflict() uint64 {
-	if x != nil {
-		return x.DriftOrConflict
-	}
-	return 0
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ConfigStateCounts) GetUnassigned() uint64 {
@@ -1031,25 +1046,213 @@ func (x *ConfigStateCounts) GetUnassigned() uint64 {
 	return 0
 }
 
+func (x *ConfigStateCounts) GetConverged() uint64 {
+	if x != nil {
+		return x.Converged
+	}
+	return 0
+}
+
+func (x *ConfigStateCounts) GetPending() uint64 {
+	if x != nil {
+		return x.Pending
+	}
+	return 0
+}
+
+func (x *ConfigStateCounts) GetError() uint64 {
+	if x != nil {
+		return x.Error
+	}
+	return 0
+}
+
+type LifecycleSummary struct {
+	state                protoimpl.MessageState `protogen:"open.v1"`
+	TotalAgents          uint64                 `protobuf:"varint,1,opt,name=total_agents,json=totalAgents,proto3" json:"total_agents,omitempty"`
+	ActiveNodes          uint64                 `protobuf:"varint,2,opt,name=active_nodes,json=activeNodes,proto3" json:"active_nodes,omitempty"`
+	RecentlyEnrolled_24H uint64                 `protobuf:"varint,3,opt,name=recently_enrolled_24h,json=recentlyEnrolled24h,proto3" json:"recently_enrolled_24h,omitempty"`
+	ByTrustStatus        *TrustStatusCounts     `protobuf:"bytes,4,opt,name=by_trust_status,json=byTrustStatus,proto3" json:"by_trust_status,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
+}
+
+func (x *LifecycleSummary) Reset() {
+	*x = LifecycleSummary{}
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LifecycleSummary) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LifecycleSummary) ProtoMessage() {}
+
+func (x *LifecycleSummary) ProtoReflect() protoreflect.Message {
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LifecycleSummary.ProtoReflect.Descriptor instead.
+func (*LifecycleSummary) Descriptor() ([]byte, []int) {
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *LifecycleSummary) GetTotalAgents() uint64 {
+	if x != nil {
+		return x.TotalAgents
+	}
+	return 0
+}
+
+func (x *LifecycleSummary) GetActiveNodes() uint64 {
+	if x != nil {
+		return x.ActiveNodes
+	}
+	return 0
+}
+
+func (x *LifecycleSummary) GetRecentlyEnrolled_24H() uint64 {
+	if x != nil {
+		return x.RecentlyEnrolled_24H
+	}
+	return 0
+}
+
+func (x *LifecycleSummary) GetByTrustStatus() *TrustStatusCounts {
+	if x != nil {
+		return x.ByTrustStatus
+	}
+	return nil
+}
+
+type ConnectivitySummary struct {
+	state    protoimpl.MessageState    `protogen:"open.v1"`
+	ByStatus *ConnectivityStatusCounts `protobuf:"bytes,1,opt,name=by_status,json=byStatus,proto3" json:"by_status,omitempty"`
+	// Ratio ONLINE / ACTIVE rounded to 4 decimal places (0.0 when ACTIVE == 0).
+	OnlineRate    float64 `protobuf:"fixed64,2,opt,name=online_rate,json=onlineRate,proto3" json:"online_rate,omitempty"`
+	Stale_24H     uint64  `protobuf:"varint,3,opt,name=stale_24h,json=stale24h,proto3" json:"stale_24h,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ConnectivitySummary) Reset() {
+	*x = ConnectivitySummary{}
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConnectivitySummary) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConnectivitySummary) ProtoMessage() {}
+
+func (x *ConnectivitySummary) ProtoReflect() protoreflect.Message {
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConnectivitySummary.ProtoReflect.Descriptor instead.
+func (*ConnectivitySummary) Descriptor() ([]byte, []int) {
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *ConnectivitySummary) GetByStatus() *ConnectivityStatusCounts {
+	if x != nil {
+		return x.ByStatus
+	}
+	return nil
+}
+
+func (x *ConnectivitySummary) GetOnlineRate() float64 {
+	if x != nil {
+		return x.OnlineRate
+	}
+	return 0
+}
+
+func (x *ConnectivitySummary) GetStale_24H() uint64 {
+	if x != nil {
+		return x.Stale_24H
+	}
+	return 0
+}
+
+type ConfigurationSummary struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ByState       *ConfigStateCounts     `protobuf:"bytes,1,opt,name=by_state,json=byState,proto3" json:"by_state,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ConfigurationSummary) Reset() {
+	*x = ConfigurationSummary{}
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConfigurationSummary) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConfigurationSummary) ProtoMessage() {}
+
+func (x *ConfigurationSummary) ProtoReflect() protoreflect.Message {
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConfigurationSummary.ProtoReflect.Descriptor instead.
+func (*ConfigurationSummary) Descriptor() ([]byte, []int) {
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *ConfigurationSummary) GetByState() *ConfigStateCounts {
+	if x != nil {
+		return x.ByState
+	}
+	return nil
+}
+
 type GetInventorySummaryResponse struct {
-	state                           protoimpl.MessageState `protogen:"open.v1"`
-	GeneratedAt                     *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=generated_at,json=generatedAt,proto3" json:"generated_at,omitempty"`
-	TotalAgents                     uint64                 `protobuf:"varint,2,opt,name=total_agents,json=totalAgents,proto3" json:"total_agents,omitempty"`
-	ActiveNodes                     uint64                 `protobuf:"varint,3,opt,name=active_nodes,json=activeNodes,proto3" json:"active_nodes,omitempty"`
-	OnlineActiveAgents              uint64                 `protobuf:"varint,4,opt,name=online_active_agents,json=onlineActiveAgents,proto3" json:"online_active_agents,omitempty"`
-	OfflineActiveAgents             uint64                 `protobuf:"varint,5,opt,name=offline_active_agents,json=offlineActiveAgents,proto3" json:"offline_active_agents,omitempty"`
-	UnknownConnectivityActiveAgents uint64                 `protobuf:"varint,6,opt,name=unknown_connectivity_active_agents,json=unknownConnectivityActiveAgents,proto3" json:"unknown_connectivity_active_agents,omitempty"`
-	StaleAgents_24H                 uint64                 `protobuf:"varint,7,opt,name=stale_agents_24h,json=staleAgents24h,proto3" json:"stale_agents_24h,omitempty"`
-	RecentlyEnrolled_24H            uint64                 `protobuf:"varint,8,opt,name=recently_enrolled_24h,json=recentlyEnrolled24h,proto3" json:"recently_enrolled_24h,omitempty"`
-	ByStatus                        *TrustStatusCounts     `protobuf:"bytes,9,opt,name=by_status,json=byStatus,proto3" json:"by_status,omitempty"`
-	ByConfigState                   *ConfigStateCounts     `protobuf:"bytes,10,opt,name=by_config_state,json=byConfigState,proto3" json:"by_config_state,omitempty"`
-	unknownFields                   protoimpl.UnknownFields
-	sizeCache                       protoimpl.SizeCache
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	GeneratedAt   *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=generated_at,json=generatedAt,proto3" json:"generated_at,omitempty"`
+	Lifecycle     *LifecycleSummary      `protobuf:"bytes,11,opt,name=lifecycle,proto3" json:"lifecycle,omitempty"`
+	Connectivity  *ConnectivitySummary   `protobuf:"bytes,12,opt,name=connectivity,proto3" json:"connectivity,omitempty"`
+	Configuration *ConfigurationSummary  `protobuf:"bytes,13,opt,name=configuration,proto3" json:"configuration,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GetInventorySummaryResponse) Reset() {
 	*x = GetInventorySummaryResponse{}
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[16]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1061,7 +1264,7 @@ func (x *GetInventorySummaryResponse) String() string {
 func (*GetInventorySummaryResponse) ProtoMessage() {}
 
 func (x *GetInventorySummaryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[16]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1074,7 +1277,7 @@ func (x *GetInventorySummaryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetInventorySummaryResponse.ProtoReflect.Descriptor instead.
 func (*GetInventorySummaryResponse) Descriptor() ([]byte, []int) {
-	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{16}
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *GetInventorySummaryResponse) GetGeneratedAt() *timestamppb.Timestamp {
@@ -1084,65 +1287,23 @@ func (x *GetInventorySummaryResponse) GetGeneratedAt() *timestamppb.Timestamp {
 	return nil
 }
 
-func (x *GetInventorySummaryResponse) GetTotalAgents() uint64 {
+func (x *GetInventorySummaryResponse) GetLifecycle() *LifecycleSummary {
 	if x != nil {
-		return x.TotalAgents
-	}
-	return 0
-}
-
-func (x *GetInventorySummaryResponse) GetActiveNodes() uint64 {
-	if x != nil {
-		return x.ActiveNodes
-	}
-	return 0
-}
-
-func (x *GetInventorySummaryResponse) GetOnlineActiveAgents() uint64 {
-	if x != nil {
-		return x.OnlineActiveAgents
-	}
-	return 0
-}
-
-func (x *GetInventorySummaryResponse) GetOfflineActiveAgents() uint64 {
-	if x != nil {
-		return x.OfflineActiveAgents
-	}
-	return 0
-}
-
-func (x *GetInventorySummaryResponse) GetUnknownConnectivityActiveAgents() uint64 {
-	if x != nil {
-		return x.UnknownConnectivityActiveAgents
-	}
-	return 0
-}
-
-func (x *GetInventorySummaryResponse) GetStaleAgents_24H() uint64 {
-	if x != nil {
-		return x.StaleAgents_24H
-	}
-	return 0
-}
-
-func (x *GetInventorySummaryResponse) GetRecentlyEnrolled_24H() uint64 {
-	if x != nil {
-		return x.RecentlyEnrolled_24H
-	}
-	return 0
-}
-
-func (x *GetInventorySummaryResponse) GetByStatus() *TrustStatusCounts {
-	if x != nil {
-		return x.ByStatus
+		return x.Lifecycle
 	}
 	return nil
 }
 
-func (x *GetInventorySummaryResponse) GetByConfigState() *ConfigStateCounts {
+func (x *GetInventorySummaryResponse) GetConnectivity() *ConnectivitySummary {
 	if x != nil {
-		return x.ByConfigState
+		return x.Connectivity
+	}
+	return nil
+}
+
+func (x *GetInventorySummaryResponse) GetConfiguration() *ConfigurationSummary {
+	if x != nil {
+		return x.Configuration
 	}
 	return nil
 }
@@ -1207,32 +1368,39 @@ const file_arimms_fleet_v1_fleet_proto_rawDesc = "" +
 	"\anode_id\x18\x03 \x01(\tR\x06nodeId\x12\x16\n" +
 	"\x06reason\x18\x04 \x01(\tR\x06reason\"\x15\n" +
 	"\x13RevokeAgentResponse\"\x1c\n" +
-	"\x1aGetInventorySummaryRequest\"_\n" +
+	"\x1aGetInventorySummaryRequest\"T\n" +
 	"\x11TrustStatusCounts\x12\x16\n" +
 	"\x06active\x18\x01 \x01(\x04R\x06active\x12\x18\n" +
-	"\arevoked\x18\x02 \x01(\x04R\arevoked\x12\x18\n" +
-	"\aunknown\x18\x03 \x01(\x04R\aunknown\"\xb6\x01\n" +
-	"\x11ConfigStateCounts\x12\x1c\n" +
-	"\teffective\x18\x01 \x01(\x04R\teffective\x12\x1f\n" +
-	"\vin_progress\x18\x02 \x01(\x04R\n" +
-	"inProgress\x12\x16\n" +
-	"\x06failed\x18\x03 \x01(\x04R\x06failed\x12*\n" +
-	"\x11drift_or_conflict\x18\x04 \x01(\x04R\x0fdriftOrConflict\x12\x1e\n" +
+	"\arevoked\x18\x02 \x01(\x04R\arevokedJ\x04\b\x03\x10\x04R\aunknown\"L\n" +
+	"\x18ConnectivityStatusCounts\x12\x16\n" +
+	"\x06online\x18\x01 \x01(\x04R\x06online\x12\x18\n" +
+	"\aoffline\x18\x02 \x01(\x04R\aoffline\"\xcc\x01\n" +
+	"\x11ConfigStateCounts\x12\x1e\n" +
 	"\n" +
 	"unassigned\x18\x05 \x01(\x04R\n" +
-	"unassigned\"\xc0\x04\n" +
+	"unassigned\x12\x1c\n" +
+	"\tconverged\x18\x06 \x01(\x04R\tconverged\x12\x18\n" +
+	"\apending\x18\a \x01(\x04R\apending\x12\x14\n" +
+	"\x05error\x18\b \x01(\x04R\x05errorJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03J\x04\b\x03\x10\x04J\x04\b\x04\x10\x05R\teffectiveR\vin_progressR\x06failedR\x11drift_or_conflict\"\xd8\x01\n" +
+	"\x10LifecycleSummary\x12!\n" +
+	"\ftotal_agents\x18\x01 \x01(\x04R\vtotalAgents\x12!\n" +
+	"\factive_nodes\x18\x02 \x01(\x04R\vactiveNodes\x122\n" +
+	"\x15recently_enrolled_24h\x18\x03 \x01(\x04R\x13recentlyEnrolled24h\x12J\n" +
+	"\x0fby_trust_status\x18\x04 \x01(\v2\".arimms.fleet.v1.TrustStatusCountsR\rbyTrustStatus\"\x9b\x01\n" +
+	"\x13ConnectivitySummary\x12F\n" +
+	"\tby_status\x18\x01 \x01(\v2).arimms.fleet.v1.ConnectivityStatusCountsR\bbyStatus\x12\x1f\n" +
+	"\vonline_rate\x18\x02 \x01(\x01R\n" +
+	"onlineRate\x12\x1b\n" +
+	"\tstale_24h\x18\x03 \x01(\x04R\bstale24h\"U\n" +
+	"\x14ConfigurationSummary\x12=\n" +
+	"\bby_state\x18\x01 \x01(\v2\".arimms.fleet.v1.ConfigStateCountsR\abyState\"\x9c\x04\n" +
 	"\x1bGetInventorySummaryResponse\x12=\n" +
-	"\fgenerated_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\vgeneratedAt\x12!\n" +
-	"\ftotal_agents\x18\x02 \x01(\x04R\vtotalAgents\x12!\n" +
-	"\factive_nodes\x18\x03 \x01(\x04R\vactiveNodes\x120\n" +
-	"\x14online_active_agents\x18\x04 \x01(\x04R\x12onlineActiveAgents\x122\n" +
-	"\x15offline_active_agents\x18\x05 \x01(\x04R\x13offlineActiveAgents\x12K\n" +
-	"\"unknown_connectivity_active_agents\x18\x06 \x01(\x04R\x1funknownConnectivityActiveAgents\x12(\n" +
-	"\x10stale_agents_24h\x18\a \x01(\x04R\x0estaleAgents24h\x122\n" +
-	"\x15recently_enrolled_24h\x18\b \x01(\x04R\x13recentlyEnrolled24h\x12?\n" +
-	"\tby_status\x18\t \x01(\v2\".arimms.fleet.v1.TrustStatusCountsR\bbyStatus\x12J\n" +
-	"\x0fby_config_state\x18\n" +
-	" \x01(\v2\".arimms.fleet.v1.ConfigStateCountsR\rbyConfigState*\xf0\x01\n" +
+	"\fgenerated_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\vgeneratedAt\x12?\n" +
+	"\tlifecycle\x18\v \x01(\v2!.arimms.fleet.v1.LifecycleSummaryR\tlifecycle\x12H\n" +
+	"\fconnectivity\x18\f \x01(\v2$.arimms.fleet.v1.ConnectivitySummaryR\fconnectivity\x12K\n" +
+	"\rconfiguration\x18\r \x01(\v2%.arimms.fleet.v1.ConfigurationSummaryR\rconfigurationJ\x04\b\x02\x10\x03J\x04\b\x03\x10\x04J\x04\b\x04\x10\x05J\x04\b\x05\x10\x06J\x04\b\x06\x10\aJ\x04\b\a\x10\bJ\x04\b\b\x10\tJ\x04\b\t\x10\n" +
+	"J\x04\b\n" +
+	"\x10\vR\ftotal_agentsR\factive_nodesR\x14online_active_agentsR\x15offline_active_agentsR\"unknown_connectivity_active_agentsR\x10stale_agents_24hR\x15recently_enrolled_24hR\tby_statusR\x0fby_config_state*\xf0\x01\n" +
 	"\x19EnrollmentOperationStatus\x12+\n" +
 	"'ENROLLMENT_OPERATION_STATUS_UNSPECIFIED\x10\x00\x12'\n" +
 	"#ENROLLMENT_OPERATION_STATUS_PENDING\x10\x01\x12)\n" +
@@ -1267,7 +1435,7 @@ func file_arimms_fleet_v1_fleet_proto_rawDescGZIP() []byte {
 }
 
 var file_arimms_fleet_v1_fleet_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_arimms_fleet_v1_fleet_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
+var file_arimms_fleet_v1_fleet_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
 var file_arimms_fleet_v1_fleet_proto_goTypes = []any{
 	(EnrollmentOperationStatus)(0),       // 0: arimms.fleet.v1.EnrollmentOperationStatus
 	(TrustStatus)(0),                     // 1: arimms.fleet.v1.TrustStatus
@@ -1286,40 +1454,48 @@ var file_arimms_fleet_v1_fleet_proto_goTypes = []any{
 	(*RevokeAgentResponse)(nil),          // 14: arimms.fleet.v1.RevokeAgentResponse
 	(*GetInventorySummaryRequest)(nil),   // 15: arimms.fleet.v1.GetInventorySummaryRequest
 	(*TrustStatusCounts)(nil),            // 16: arimms.fleet.v1.TrustStatusCounts
-	(*ConfigStateCounts)(nil),            // 17: arimms.fleet.v1.ConfigStateCounts
-	(*GetInventorySummaryResponse)(nil),  // 18: arimms.fleet.v1.GetInventorySummaryResponse
-	(*timestamppb.Timestamp)(nil),        // 19: google.protobuf.Timestamp
+	(*ConnectivityStatusCounts)(nil),     // 17: arimms.fleet.v1.ConnectivityStatusCounts
+	(*ConfigStateCounts)(nil),            // 18: arimms.fleet.v1.ConfigStateCounts
+	(*LifecycleSummary)(nil),             // 19: arimms.fleet.v1.LifecycleSummary
+	(*ConnectivitySummary)(nil),          // 20: arimms.fleet.v1.ConnectivitySummary
+	(*ConfigurationSummary)(nil),         // 21: arimms.fleet.v1.ConfigurationSummary
+	(*GetInventorySummaryResponse)(nil),  // 22: arimms.fleet.v1.GetInventorySummaryResponse
+	(*timestamppb.Timestamp)(nil),        // 23: google.protobuf.Timestamp
 }
 var file_arimms_fleet_v1_fleet_proto_depIdxs = []int32{
 	0,  // 0: arimms.fleet.v1.CreateInvitationResponse.status:type_name -> arimms.fleet.v1.EnrollmentOperationStatus
-	19, // 1: arimms.fleet.v1.CreateInvitationResponse.expires_at:type_name -> google.protobuf.Timestamp
+	23, // 1: arimms.fleet.v1.CreateInvitationResponse.expires_at:type_name -> google.protobuf.Timestamp
 	8,  // 2: arimms.fleet.v1.GetAgentResponse.agent:type_name -> arimms.fleet.v1.AgentView
 	1,  // 3: arimms.fleet.v1.AgentView.trust_status:type_name -> arimms.fleet.v1.TrustStatus
 	1,  // 4: arimms.fleet.v1.ListAgentsRequest.trust_status:type_name -> arimms.fleet.v1.TrustStatus
 	8,  // 5: arimms.fleet.v1.ListAgentsResponse.items:type_name -> arimms.fleet.v1.AgentView
 	8,  // 6: arimms.fleet.v1.GetActiveAgentByNodeResponse.agent:type_name -> arimms.fleet.v1.AgentView
-	19, // 7: arimms.fleet.v1.GetInventorySummaryResponse.generated_at:type_name -> google.protobuf.Timestamp
-	16, // 8: arimms.fleet.v1.GetInventorySummaryResponse.by_status:type_name -> arimms.fleet.v1.TrustStatusCounts
-	17, // 9: arimms.fleet.v1.GetInventorySummaryResponse.by_config_state:type_name -> arimms.fleet.v1.ConfigStateCounts
-	2,  // 10: arimms.fleet.v1.FleetService.CreateInvitation:input_type -> arimms.fleet.v1.CreateInvitationRequest
-	4,  // 11: arimms.fleet.v1.FleetService.CancelInvitation:input_type -> arimms.fleet.v1.CancelInvitationRequest
-	6,  // 12: arimms.fleet.v1.FleetService.GetAgent:input_type -> arimms.fleet.v1.GetAgentRequest
-	9,  // 13: arimms.fleet.v1.FleetService.ListAgents:input_type -> arimms.fleet.v1.ListAgentsRequest
-	11, // 14: arimms.fleet.v1.FleetService.GetActiveAgentByNode:input_type -> arimms.fleet.v1.GetActiveAgentByNodeRequest
-	13, // 15: arimms.fleet.v1.FleetService.RevokeAgent:input_type -> arimms.fleet.v1.RevokeAgentRequest
-	15, // 16: arimms.fleet.v1.FleetService.GetInventorySummary:input_type -> arimms.fleet.v1.GetInventorySummaryRequest
-	3,  // 17: arimms.fleet.v1.FleetService.CreateInvitation:output_type -> arimms.fleet.v1.CreateInvitationResponse
-	5,  // 18: arimms.fleet.v1.FleetService.CancelInvitation:output_type -> arimms.fleet.v1.CancelInvitationResponse
-	7,  // 19: arimms.fleet.v1.FleetService.GetAgent:output_type -> arimms.fleet.v1.GetAgentResponse
-	10, // 20: arimms.fleet.v1.FleetService.ListAgents:output_type -> arimms.fleet.v1.ListAgentsResponse
-	12, // 21: arimms.fleet.v1.FleetService.GetActiveAgentByNode:output_type -> arimms.fleet.v1.GetActiveAgentByNodeResponse
-	14, // 22: arimms.fleet.v1.FleetService.RevokeAgent:output_type -> arimms.fleet.v1.RevokeAgentResponse
-	18, // 23: arimms.fleet.v1.FleetService.GetInventorySummary:output_type -> arimms.fleet.v1.GetInventorySummaryResponse
-	17, // [17:24] is the sub-list for method output_type
-	10, // [10:17] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	16, // 7: arimms.fleet.v1.LifecycleSummary.by_trust_status:type_name -> arimms.fleet.v1.TrustStatusCounts
+	17, // 8: arimms.fleet.v1.ConnectivitySummary.by_status:type_name -> arimms.fleet.v1.ConnectivityStatusCounts
+	18, // 9: arimms.fleet.v1.ConfigurationSummary.by_state:type_name -> arimms.fleet.v1.ConfigStateCounts
+	23, // 10: arimms.fleet.v1.GetInventorySummaryResponse.generated_at:type_name -> google.protobuf.Timestamp
+	19, // 11: arimms.fleet.v1.GetInventorySummaryResponse.lifecycle:type_name -> arimms.fleet.v1.LifecycleSummary
+	20, // 12: arimms.fleet.v1.GetInventorySummaryResponse.connectivity:type_name -> arimms.fleet.v1.ConnectivitySummary
+	21, // 13: arimms.fleet.v1.GetInventorySummaryResponse.configuration:type_name -> arimms.fleet.v1.ConfigurationSummary
+	2,  // 14: arimms.fleet.v1.FleetService.CreateInvitation:input_type -> arimms.fleet.v1.CreateInvitationRequest
+	4,  // 15: arimms.fleet.v1.FleetService.CancelInvitation:input_type -> arimms.fleet.v1.CancelInvitationRequest
+	6,  // 16: arimms.fleet.v1.FleetService.GetAgent:input_type -> arimms.fleet.v1.GetAgentRequest
+	9,  // 17: arimms.fleet.v1.FleetService.ListAgents:input_type -> arimms.fleet.v1.ListAgentsRequest
+	11, // 18: arimms.fleet.v1.FleetService.GetActiveAgentByNode:input_type -> arimms.fleet.v1.GetActiveAgentByNodeRequest
+	13, // 19: arimms.fleet.v1.FleetService.RevokeAgent:input_type -> arimms.fleet.v1.RevokeAgentRequest
+	15, // 20: arimms.fleet.v1.FleetService.GetInventorySummary:input_type -> arimms.fleet.v1.GetInventorySummaryRequest
+	3,  // 21: arimms.fleet.v1.FleetService.CreateInvitation:output_type -> arimms.fleet.v1.CreateInvitationResponse
+	5,  // 22: arimms.fleet.v1.FleetService.CancelInvitation:output_type -> arimms.fleet.v1.CancelInvitationResponse
+	7,  // 23: arimms.fleet.v1.FleetService.GetAgent:output_type -> arimms.fleet.v1.GetAgentResponse
+	10, // 24: arimms.fleet.v1.FleetService.ListAgents:output_type -> arimms.fleet.v1.ListAgentsResponse
+	12, // 25: arimms.fleet.v1.FleetService.GetActiveAgentByNode:output_type -> arimms.fleet.v1.GetActiveAgentByNodeResponse
+	14, // 26: arimms.fleet.v1.FleetService.RevokeAgent:output_type -> arimms.fleet.v1.RevokeAgentResponse
+	22, // 27: arimms.fleet.v1.FleetService.GetInventorySummary:output_type -> arimms.fleet.v1.GetInventorySummaryResponse
+	21, // [21:28] is the sub-list for method output_type
+	14, // [14:21] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_arimms_fleet_v1_fleet_proto_init() }
@@ -1337,7 +1513,7 @@ func file_arimms_fleet_v1_fleet_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_arimms_fleet_v1_fleet_proto_rawDesc), len(file_arimms_fleet_v1_fleet_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   17,
+			NumMessages:   21,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
