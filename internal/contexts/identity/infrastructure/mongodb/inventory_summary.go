@@ -243,10 +243,10 @@ func buildInventorySummaryPipeline(
 			"by_config_state": mongo.Pipeline{
 				{{Key: "$match", Value: bson.M{"status": activeStatus}}},
 				{{Key: "$group", Value: bson.M{
-					"_id":        nil,
-					"converged":  sumCond(bson.M{"$eq": bson.A{"$assignment_state", "CONVERGED"}}),
-					"pending":    sumCond(bson.M{"$eq": bson.A{"$assignment_state", "PENDING"}}),
-					"error":      sumCond(bson.M{"$eq": bson.A{"$assignment_state", "ERROR"}}),
+					"_id":       nil,
+					"converged": sumCond(bson.M{"$eq": bson.A{"$assignment_state", "CONVERGED"}}),
+					"pending":   sumCond(bson.M{"$eq": bson.A{"$assignment_state", "PENDING"}}),
+					"error":     sumCond(bson.M{"$eq": bson.A{"$assignment_state", "ERROR"}}),
 					"unassigned": sumCond(bson.M{
 						"$not": bson.A{bson.M{"$in": bson.A{
 							"$assignment_state",
