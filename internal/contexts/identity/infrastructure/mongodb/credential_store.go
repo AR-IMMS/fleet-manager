@@ -178,14 +178,16 @@ func (v *MongoCredentialStore) VerifyOTLP(ctx context.Context, credential string
 		if found.ExpiresAt == nil || !found.ExpiresAt.After(v.now()) {
 			return nil, domain.ErrCredentialRejected
 		}
-		if err := v.verifyActiveTrust(txCtx, found.AgentID, found.EnrollmentID, domain.ErrCredentialRejected); err != nil {
-			return nil, err
+		enrollment, trustErr := v.verifyActiveTrustAndLoadEnrollment(txCtx, found.AgentID, found.EnrollmentID, domain.ErrCredentialRejected)
+		if trustErr != nil {
+			return nil, trustErr
 		}
 		if _, principalErr := domain.NewPrincipal(found.AgentID, found.EnrollmentID, found.ID); principalErr != nil {
 			return nil, domain.ErrIdentityUnavailable
 		}
 		return domain.OTLPIdentity{
 			AgentID:      found.AgentID,
+			NodeID:       enrollment.NodeID,
 			CredentialID: found.ID,
 			Scope:        found.Scope,
 			ExpiresAt:    found.ExpiresAt,
@@ -287,25 +289,31 @@ func (v *MongoCredentialStore) BindAndAuthorize(
 }
 
 func (v *MongoCredentialStore) verifyActiveTrust(ctx context.Context, agentID, enrollmentID string, rejectedErr error) error {
+	_, err := v.verifyActiveTrustAndLoadEnrollment(ctx, agentID, enrollmentID, rejectedErr)
+	return err
+}
+
+func (v *MongoCredentialStore) verifyActiveTrustAndLoadEnrollment(ctx context.Context, agentID, enrollmentID string, rejectedErr error) (enrollmentRecord, error) {
 	agentCount, err := v.agents.CountDocuments(ctx, bson.M{"_id": agentID})
 	if err != nil {
-		return err
+		return enrollmentRecord{}, err
 	}
 	if agentCount != 1 {
-		return rejectedErr
+		return enrollmentRecord{}, rejectedErr
 	}
-	enrollmentCount, err := v.enrollments.CountDocuments(ctx, bson.M{
+	var enrollment enrollmentRecord
+	err = v.enrollments.FindOne(ctx, bson.M{
 		"_id":      enrollmentID,
 		"agent_id": agentID,
 		"status":   string(domain.EnrollmentActive),
-	})
+	}).Decode(&enrollment)
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		return enrollmentRecord{}, rejectedErr
+	}
 	if err != nil {
-		return err
+		return enrollmentRecord{}, err
 	}
-	if enrollmentCount != 1 {
-		return rejectedErr
-	}
-	return nil
+	return enrollment, nil
 }
 
 func digest(credential string) string {

@@ -25,6 +25,7 @@ type otlpIntrospectionResponse struct {
 	SchemaVersion int        `json:"schema_version"`
 	Active        bool       `json:"active"`
 	AgentID       string     `json:"agent_id,omitempty"`
+	NodeID        string     `json:"node_id,omitempty"`
 	CredentialID  string     `json:"credential_id,omitempty"`
 	Scope         string     `json:"scope,omitempty"`
 	ExpiresAt     *time.Time `json:"expires_at,omitempty"`
@@ -69,7 +70,7 @@ func (h *OTLPIntrospectionHandler) introspectOTLP(w http.ResponseWriter, r *http
 		return
 	}
 	writeEnrollmentJSON(w, r, http.StatusOK, otlpIntrospectionResponse{
-		SchemaVersion: 1, Active: true, AgentID: identity.AgentID,
+		SchemaVersion: 1, Active: true, AgentID: identity.AgentID, NodeID: identity.NodeID,
 		CredentialID: identity.CredentialID, Scope: identity.Scope, ExpiresAt: identity.ExpiresAt,
 	})
 }
