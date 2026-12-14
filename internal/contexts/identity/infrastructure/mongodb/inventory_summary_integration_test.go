@@ -65,35 +65,29 @@ func TestGetInventorySummaryBoundariesAndFacets(t *testing.T) {
 	tStaleObs := now.Add(-24*time.Hour - time.Minute)
 	tZero := time.Time{}
 
-	// 10 ACTIVE agents covering all 8 AssignmentState values, absent assignment,
-	// stale previous-enrollment assignment, shared node_id (node-1), empty node_id,
-	// exact 24h staleness boundaries, zero-time observation, and session heartbeat override.
+	// 9 ACTIVE agents covering all V2 AssignmentState values (CONVERGED, PENDING, ERROR),
+	// absent assignment, stale previous-enrollment assignment, empty node_id,
+	// exact 24h staleness boundaries, and zero-time observation.
 	activeSpecs := []activeSpec{
-		// 1: EFFECTIVE, fresh obs (23h59m ago), online session
-		{agentID: "00000000-0000-4000-8000-000000000001", enrollmentID: "e-01", nodeID: "node-1", enrolledAt: now.Add(-48 * time.Hour), obsReceivedAt: &tFreshObs, assignmentState: "EFFECTIVE"},
-		// 2: DESIRED, stale obs (24h01m ago), no live session => STALE
-		{agentID: "00000000-0000-4000-8000-000000000002", enrollmentID: "e-02", nodeID: "node-1", enrolledAt: now.Add(-48 * time.Hour), obsReceivedAt: &tStaleObs, assignmentState: "DESIRED"},
-		// 3: RECEIVED, missing obs, enrolled_at 25h ago => STALE
-		{agentID: "00000000-0000-4000-8000-000000000003", enrollmentID: "e-03", nodeID: "node-2", enrolledAt: now.Add(-25 * time.Hour), obsReceivedAt: nil, assignmentState: "RECEIVED"},
-		// 4: APPLYING, missing obs, enrolled_at 1h ago => NOT stale, recently enrolled
-		{agentID: "00000000-0000-4000-8000-000000000004", enrollmentID: "e-04", nodeID: "node-3", enrolledAt: now.Add(-1 * time.Hour), obsReceivedAt: nil, assignmentState: "APPLYING"},
-		// 5: APPLIED, zero-time ReceivedAt, enrolled_at 25h ago => treated as missing obs => STALE
-		{agentID: "00000000-0000-4000-8000-000000000005", enrollmentID: "e-05", nodeID: "node-4", enrolledAt: now.Add(-25 * time.Hour), obsReceivedAt: &tZero, assignmentState: "APPLIED"},
-		// 6: FAILED, stale durable obs BUT live session in FreshLastSeenEnrollmentIDs => NOT stale
-		{agentID: "00000000-0000-4000-8000-000000000006", enrollmentID: "e-06", nodeID: "node-5", enrolledAt: now.Add(-48 * time.Hour), obsReceivedAt: &tStaleObs, assignmentState: "FAILED"},
-		// 7: CONFLICT, fresh obs
-		{agentID: "00000000-0000-4000-8000-000000000007", enrollmentID: "e-07", nodeID: "node-6", enrolledAt: now.Add(-10 * time.Hour), obsReceivedAt: &tFreshObs, assignmentState: "CONFLICT"},
-		// 8: DRIFT_RECONCILE_HALTED, fresh obs
-		{agentID: "00000000-0000-4000-8000-000000000008", enrollmentID: "e-08", nodeID: "node-7", enrolledAt: now.Add(-30 * time.Hour), obsReceivedAt: &tFreshObs, assignmentState: "DRIFT_RECONCILE_HALTED"},
-		// 9: UNASSIGNED (no assignment doc), empty node_id (should not count in active_nodes), fresh obs
-		{agentID: "00000000-0000-4000-8000-000000000009", enrollmentID: "e-09", nodeID: "", enrolledAt: now.Add(-2 * time.Hour), obsReceivedAt: &tFreshObs, assignmentState: ""},
-		// 10: Re-enrolled agent (revoked e-10-old 48h ago + active e-10-new 2h ago) + assignment pointing to OLD enrollment_id => UNASSIGNED, recently enrolled
-		{agentID: "00000000-0000-4000-8000-000000000010", enrollmentID: "e-10-new", nodeID: "node-8", enrolledAt: now.Add(-2 * time.Hour), obsReceivedAt: nil, assignmentState: ""},
+		// 1: CONVERGED, fresh obs (23h59m ago), online session
+		{agentID: "00000000-0000-4000-8000-000000000001", enrollmentID: "e-01", nodeID: "node-1", enrolledAt: now.Add(-48 * time.Hour), obsReceivedAt: &tFreshObs, assignmentState: "CONVERGED"},
+		// 2: PENDING, stale obs (24h01m ago) => STALE
+		{agentID: "00000000-0000-4000-8000-000000000002", enrollmentID: "e-02", nodeID: "node-9", enrolledAt: now.Add(-48 * time.Hour), obsReceivedAt: &tStaleObs, assignmentState: "PENDING"},
+		// 3: PENDING, missing obs, enrolled_at 25h ago => STALE
+		{agentID: "00000000-0000-4000-8000-000000000003", enrollmentID: "e-03", nodeID: "node-2", enrolledAt: now.Add(-25 * time.Hour), obsReceivedAt: nil, assignmentState: "PENDING"},
+		// 4: PENDING, missing obs, enrolled_at 1h ago => NOT stale, recently enrolled
+		{agentID: "00000000-0000-4000-8000-000000000004", enrollmentID: "e-04", nodeID: "node-3", enrolledAt: now.Add(-1 * time.Hour), obsReceivedAt: nil, assignmentState: "PENDING"},
+		// 5: CONVERGED, zero-time ReceivedAt, enrolled_at 25h ago => treated as missing obs => STALE
+		{agentID: "00000000-0000-4000-8000-000000000005", enrollmentID: "e-05", nodeID: "node-4", enrolledAt: now.Add(-25 * time.Hour), obsReceivedAt: &tZero, assignmentState: "CONVERGED"},
+		// 6: ERROR, stale durable obs => STALE
+		{agentID: "00000000-0000-4000-8000-000000000006", enrollmentID: "e-06", nodeID: "node-5", enrolledAt: now.Add(-48 * time.Hour), obsReceivedAt: &tStaleObs, assignmentState: "ERROR"},
+		// 7: CONVERGED, fresh obs, recently enrolled
+		{agentID: "00000000-0000-4000-8000-000000000007", enrollmentID: "e-07", nodeID: "node-6", enrolledAt: now.Add(-10 * time.Hour), obsReceivedAt: &tFreshObs, assignmentState: "CONVERGED"},
+		// 8: UNASSIGNED (no assignment doc), empty node_id (not counted in active_nodes), fresh obs
+		{agentID: "00000000-0000-4000-8000-000000000008", enrollmentID: "e-08", nodeID: "", enrolledAt: now.Add(-2 * time.Hour), obsReceivedAt: &tFreshObs, assignmentState: ""},
+		// 9: Re-enrolled agent (revoked e-09-old 48h ago + active e-09-new 2h ago) + assignment pointing to OLD enrollment_id => UNASSIGNED, recently enrolled
+		{agentID: "00000000-0000-4000-8000-000000000009", enrollmentID: "e-09-new", nodeID: "node-7", enrolledAt: now.Add(-2 * time.Hour), obsReceivedAt: nil, assignmentState: ""},
 	}
-
-	// Distinct ACTIVE node_ids above: node-1..node-8 => 8 distinct active nodes (agent 9 has "", agents 1+2 share node-1; note we insert without node_id for empty to obey validator minLength).
-	// Wait: identity_enrollments partial unique index allows only ONE active enrollment per node_id! Let's ensure unique node_ids for ACTIVE enrollments.
-	activeSpecs[1].nodeID = "node-9" // distinct node_id per active enrollment per unique index
 
 	for i, spec := range activeSpecs {
 		seedAgent(t, ctx, db, spec.agentID, spec.enrolledAt)
@@ -116,34 +110,28 @@ func TestGetInventorySummaryBoundariesAndFacets(t *testing.T) {
 		}
 	}
 
-	// Re-enrollment history for agent 10: older REVOKED enrollment e-10-old (48h ago) + assignment bound to e-10-old (must be ignored).
-	seedEnrollment(t, ctx, db, "e-10-old", activeSpecs[9].agentID, "node-8", "REVOKED", now.Add(-48*time.Hour))
-	seedAssignment(t, ctx, db, activeSpecs[9].agentID, "e-10-old", "EFFECTIVE", now.Add(-47*time.Hour))
+	// Re-enrollment history for agent 9: older REVOKED enrollment e-09-old (48h ago) + assignment bound to e-09-old (must be ignored).
+	seedEnrollment(t, ctx, db, "e-09-old", activeSpecs[8].agentID, "node-7", "REVOKED", now.Add(-48*time.Hour))
+	seedAssignment(t, ctx, db, activeSpecs[8].agentID, "e-09-old", "CONVERGED", now.Add(-47*time.Hour))
 
-	// Agent 11: REVOKED agent enrolled within 24h (12h ago) on node-revoked with assignment EFFECTIVE & stale observation ->
-	// must count ONLY in total_agents, by_status.revoked, and recently_enrolled_24h.
-	revokedAgentID := "00000000-0000-4000-8000-000000000011"
+	// Agent 10: REVOKED agent enrolled within 24h (12h ago) on node-revoked with assignment CONVERGED & stale observation ->
+	// must count ONLY in lifecycle.total_agents, lifecycle.by_trust_status.revoked, and lifecycle.recently_enrolled_24h.
+	revokedAgentID := "00000000-0000-4000-8000-000000000010"
 	seedAgent(t, ctx, db, revokedAgentID, now.Add(-12*time.Hour))
-	seedEnrollment(t, ctx, db, "e-11", revokedAgentID, "node-revoked", "REVOKED", now.Add(-12*time.Hour))
+	seedEnrollment(t, ctx, db, "e-10", revokedAgentID, "node-revoked", "REVOKED", now.Add(-12*time.Hour))
 	if _, err := db.Collection(agentsCollectionName).UpdateOne(ctx, bson.M{"_id": revokedAgentID}, bson.M{
 		"$set": bson.M{
 			"last_seen_at":           tStaleObs,
-			"enrollment_id":          "e-11",
+			"enrollment_id":          "e-10",
 			"observation_generation": uint64(1),
 			"observation":            domain.Observation{ReceivedAt: tStaleObs},
 		},
 	}); err != nil {
 		t.Fatalf("update revoked observation: %v", err)
 	}
-	seedAssignment(t, ctx, db, revokedAgentID, "e-11", "EFFECTIVE", now)
+	seedAssignment(t, ctx, db, revokedAgentID, "e-10", "CONVERGED", now)
 
-	// Agent 12: UNKNOWN agent (no enrollments at all).
-	unknownAgentID := "00000000-0000-4000-8000-000000000012"
-	seedAgent(t, ctx, db, unknownAgentID, now.Add(-3*time.Hour))
-
-	// Update e-01 and e-04 to have recent (< 90s) last_seen_at; e-06 to have 30s last_seen_at?
-	// Wait: with last_seen_at-derived connectivity, only agents with last_seen_at within 90s are ONLINE.
-	// Set e-01 and e-04 last_seen_at to now-10s (fresh within 90s); leave others > 90s or nil => OFFLINE.
+	// Set e-01, e-04, and e-07 last_seen_at to now-10s (fresh within 90s => ONLINE: 3/9 = 0.3333); leave others > 90s or nil => OFFLINE.
 	tOnline := now.Add(-10 * time.Second)
 	for _, spec := range []struct {
 		agentID string
@@ -151,6 +139,7 @@ func TestGetInventorySummaryBoundariesAndFacets(t *testing.T) {
 	}{
 		{activeSpecs[0].agentID, "e-01"},
 		{activeSpecs[3].agentID, "e-04"},
+		{activeSpecs[6].agentID, "e-07"},
 	} {
 		if _, err := db.Collection(agentsCollectionName).UpdateOne(ctx, bson.M{"_id": spec.agentID}, bson.M{
 			"$set": bson.M{
@@ -173,29 +162,53 @@ func TestGetInventorySummaryBoundariesAndFacets(t *testing.T) {
 	}
 
 	want := domain.InventorySummary{
-		GeneratedAt:                     now,
-		TotalAgents:                     12,
-		ActiveNodes:                     9, // active agents 1..8 + agent 10 have non-empty node_id; agent 9 has ""
-		OnlineActiveAgents:              2, // e-01, e-04 (< 90s)
-		OfflineActiveAgents:             8, // remaining 8 active agents
-		UnknownConnectivityActiveAgents: 0,
-		StaleAgents24h:                  4, // e-02 (stale obs), e-03 (missing obs, enrolled 25h), e-05 (zero obs, enrolled 25h), e-06 (stale obs)
-		RecentlyEnrolled24h:             5, // e-04 (-1h), e-07 (-10h), e-09 (-2h), e-10-new (-2h), e-11 (-12h REVOKED)
-		ByStatus: domain.TrustStatusCounts{
-			Active:  10,
-			Revoked: 1,
-			Unknown: 1,
+		GeneratedAt: now,
+		Lifecycle: domain.LifecycleSummary{
+			TotalAgents:         10,
+			ActiveNodes:         8, // active agents 1..7 + agent 9 have non-empty node_id; agent 8 has ""
+			RecentlyEnrolled24h: 5, // e-04 (-1h), e-07 (-10h), e-08 (-2h), e-09-new (-2h), e-10 (-12h REVOKED)
+			ByTrustStatus: domain.TrustStatusCounts{
+				Active:  9,
+				Revoked: 1,
+			},
 		},
-		ByConfigState: domain.ConfigStateCounts{
-			Effective:       1, // agent 1
-			InProgress:      4, // agents 2, 3, 4, 5
-			Failed:          1, // agent 6
-			DriftOrConflict: 2, // agents 7, 8
-			Unassigned:      2, // agent 9 (none), agent 10 (old gen assignment ignored)
+		Connectivity: domain.ConnectivitySummary{
+			ByStatus: domain.ConnectivityStatusCounts{
+				Online:  3, // e-01, e-04, e-07 (< 90s)
+				Offline: 6, // remaining 6 active agents
+			},
+			OnlineRate: 0.3333, // 3 / 9 rounded to 4dp
+			Stale24h:   4,      // e-02 (stale obs), e-03 (missing obs, enrolled 25h), e-05 (zero obs, enrolled 25h), e-06 (stale obs)
+		},
+		Configuration: domain.ConfigurationSummary{
+			ByState: domain.ConfigStateCounts{
+				Converged:  3, // agents 1, 5, 7
+				Pending:    3, // agents 2, 3, 4
+				Error:      1, // agent 6
+				Unassigned: 2, // agent 8 (none), agent 9 (old gen assignment ignored)
+			},
 		},
 	}
 	if got != want {
 		t.Fatalf("GetInventorySummary() =\n%+v\nwant:\n%+v", got, want)
+	}
+}
+
+func TestGetInventorySummaryRejectsOrphanAgentWithoutEnrollment(t *testing.T) {
+	ctx, db := newMigrationTestDatabase(t)
+	if err := InitializeSchema(ctx, db); err != nil {
+		t.Fatalf("InitializeSchema() failed: %v", err)
+	}
+	store, err := NewMongoEnrollmentStore(db, testSummaryStoreKey)
+	if err != nil {
+		t.Fatalf("NewMongoEnrollmentStore() failed: %v", err)
+	}
+	now := time.Now().UTC()
+	seedAgent(t, ctx, db, "00000000-0000-4000-8000-000000000098", now)
+
+	_, err = store.GetInventorySummary(ctx, now, now.Add(-24*time.Hour), port.InventorySummarySessionSnapshot{})
+	if !errors.Is(err, domain.ErrEnrollmentConflict) {
+		t.Fatalf("expected ErrEnrollmentConflict for orphan agent, got %v", err)
 	}
 }
 

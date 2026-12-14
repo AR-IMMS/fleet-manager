@@ -22,8 +22,7 @@ type inventorySummaryFacetRow struct {
 		TotalAgents         int64 `bson:"total_agents"`
 		Active              int64 `bson:"active"`
 		Revoked             int64 `bson:"revoked"`
-		Unknown             int64 `bson:"unknown"`
-		StaleAgents24h      int64 `bson:"stale_agents_24h"`
+		Stale24h            int64 `bson:"stale_24h"`
 		RecentlyEnrolled24h int64 `bson:"recently_enrolled_24h"`
 	} `bson:"totals"`
 	ActiveNodes []struct {
@@ -34,11 +33,10 @@ type inventorySummaryFacetRow struct {
 		Offline int64 `bson:"offline"`
 	} `bson:"connectivity"`
 	ByConfigState []struct {
-		Effective       int64 `bson:"effective"`
-		InProgress      int64 `bson:"in_progress"`
-		Failed          int64 `bson:"failed"`
-		DriftOrConflict int64 `bson:"drift_or_conflict"`
-		Unassigned      int64 `bson:"unassigned"`
+		Converged  int64 `bson:"converged"`
+		Pending    int64 `bson:"pending"`
+		Error      int64 `bson:"error"`
+		Unassigned int64 `bson:"unassigned"`
 	} `bson:"by_config_state"`
 }
 
@@ -77,32 +75,35 @@ func (s *MongoEnrollmentStore) GetInventorySummary(
 
 	if len(row.Totals) > 0 {
 		t := row.Totals[0]
-		summary.TotalAgents = nonNegativeUint64(t.TotalAgents)
-		summary.ByStatus = domain.TrustStatusCounts{
+		summary.Lifecycle.TotalAgents = nonNegativeUint64(t.TotalAgents)
+		summary.Lifecycle.ByTrustStatus = domain.TrustStatusCounts{
 			Active:  nonNegativeUint64(t.Active),
 			Revoked: nonNegativeUint64(t.Revoked),
-			Unknown: nonNegativeUint64(t.Unknown),
 		}
-		summary.StaleAgents24h = nonNegativeUint64(t.StaleAgents24h)
-		summary.RecentlyEnrolled24h = nonNegativeUint64(t.RecentlyEnrolled24h)
+		summary.Connectivity.Stale24h = nonNegativeUint64(t.Stale24h)
+		summary.Lifecycle.RecentlyEnrolled24h = nonNegativeUint64(t.RecentlyEnrolled24h)
 	}
 	if len(row.ActiveNodes) > 0 {
-		summary.ActiveNodes = nonNegativeUint64(row.ActiveNodes[0].Count)
+		summary.Lifecycle.ActiveNodes = nonNegativeUint64(row.ActiveNodes[0].Count)
 	}
 	if len(row.Connectivity) > 0 {
 		c := row.Connectivity[0]
-		summary.OnlineActiveAgents = nonNegativeUint64(c.Online)
-		summary.OfflineActiveAgents = nonNegativeUint64(c.Offline)
-		summary.UnknownConnectivityActiveAgents = 0
+		summary.Connectivity.ByStatus = domain.ConnectivityStatusCounts{
+			Online:  nonNegativeUint64(c.Online),
+			Offline: nonNegativeUint64(c.Offline),
+		}
 	}
+	summary.Connectivity.OnlineRate = domain.ComputeOnlineRate(
+		summary.Connectivity.ByStatus.Online,
+		summary.Lifecycle.ByTrustStatus.Active,
+	)
 	if len(row.ByConfigState) > 0 {
 		cfg := row.ByConfigState[0]
-		summary.ByConfigState = domain.ConfigStateCounts{
-			Effective:       nonNegativeUint64(cfg.Effective),
-			InProgress:      nonNegativeUint64(cfg.InProgress),
-			Failed:          nonNegativeUint64(cfg.Failed),
-			DriftOrConflict: nonNegativeUint64(cfg.DriftOrConflict),
-			Unassigned:      nonNegativeUint64(cfg.Unassigned),
+		summary.Configuration.ByState = domain.ConfigStateCounts{
+			Converged:  nonNegativeUint64(cfg.Converged),
+			Pending:    nonNegativeUint64(cfg.Pending),
+			Error:      nonNegativeUint64(cfg.Error),
+			Unassigned: nonNegativeUint64(cfg.Unassigned),
 		}
 	}
 	return summary, nil
@@ -203,7 +204,12 @@ func buildInventorySummaryPipeline(
 		}}},
 		{{Key: "$facet", Value: bson.M{
 			"integrity": mongo.Pipeline{
-				{{Key: "$match", Value: bson.M{"active_count": bson.M{"$gt": 1}}}},
+				{{Key: "$match", Value: bson.M{
+					"$or": bson.A{
+						bson.M{"active_count": bson.M{"$gt": 1}},
+						bson.M{"status": bson.M{"$nin": bson.A{activeStatus, revokedStatus}}},
+					},
+				}}},
 				{{Key: "$count", Value: "conflicts"}},
 			},
 			"totals": mongo.Pipeline{
@@ -212,17 +218,13 @@ func buildInventorySummaryPipeline(
 					"total_agents": bson.M{"$sum": int64(1)},
 					"active":       sumCond(bson.M{"$eq": bson.A{"$status", activeStatus}}),
 					"revoked":      sumCond(bson.M{"$eq": bson.A{"$status", revokedStatus}}),
-					"unknown": sumCond(bson.M{"$and": bson.A{
-						bson.M{"$ne": bson.A{"$status", activeStatus}},
-						bson.M{"$ne": bson.A{"$status", revokedStatus}},
-					}}),
 					"recently_enrolled_24h": sumCond(bson.M{
 						"$and": bson.A{
 							hasValidEnrolledAt,
 							bson.M{"$gte": bson.A{"$enrolled_at", cutoff24h}},
 						},
 					}),
-					"stale_agents_24h": sumCond(isStale),
+					"stale_24h": sumCond(isStale),
 				}}},
 			},
 			"active_nodes": mongo.Pipeline{
@@ -241,17 +243,14 @@ func buildInventorySummaryPipeline(
 			"by_config_state": mongo.Pipeline{
 				{{Key: "$match", Value: bson.M{"status": activeStatus}}},
 				{{Key: "$group", Value: bson.M{
-					"_id":         nil,
-					"effective":   sumCond(bson.M{"$in": bson.A{"$assignment_state", bson.A{"CONVERGED", "EFFECTIVE"}}}),
-					"in_progress": sumCond(bson.M{"$in": bson.A{"$assignment_state", bson.A{"PENDING", "DESIRED", "RECEIVED", "APPLYING", "APPLIED"}}}),
-					"failed":      sumCond(bson.M{"$in": bson.A{"$assignment_state", bson.A{"ERROR", "FAILED"}}}),
-					"drift_or_conflict": sumCond(bson.M{
-						"$in": bson.A{"$assignment_state", bson.A{"CONFLICT", "DRIFT_RECONCILE_HALTED"}},
-					}),
+					"_id":        nil,
+					"converged":  sumCond(bson.M{"$eq": bson.A{"$assignment_state", "CONVERGED"}}),
+					"pending":    sumCond(bson.M{"$eq": bson.A{"$assignment_state", "PENDING"}}),
+					"error":      sumCond(bson.M{"$eq": bson.A{"$assignment_state", "ERROR"}}),
 					"unassigned": sumCond(bson.M{
 						"$not": bson.A{bson.M{"$in": bson.A{
 							"$assignment_state",
-							bson.A{"CONVERGED", "PENDING", "ERROR", "EFFECTIVE", "DESIRED", "RECEIVED", "APPLYING", "APPLIED", "FAILED", "CONFLICT", "DRIFT_RECONCILE_HALTED"},
+							bson.A{"CONVERGED", "PENDING", "ERROR"},
 						}}},
 					}),
 				}}},

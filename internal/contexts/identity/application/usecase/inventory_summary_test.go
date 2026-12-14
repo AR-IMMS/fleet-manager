@@ -52,16 +52,21 @@ func TestGetInventorySummaryUseCase_Success(t *testing.T) {
 		},
 	}
 	want := domain.InventorySummary{
-		GeneratedAt:                     fixedNow,
-		TotalAgents:                     4,
-		ActiveNodes:                     2,
-		OnlineActiveAgents:              1,
-		OfflineActiveAgents:             1,
-		UnknownConnectivityActiveAgents: 0,
-		StaleAgents24h:                  0,
-		RecentlyEnrolled24h:             3,
-		ByStatus:                        domain.TrustStatusCounts{Active: 2, Revoked: 1, Unknown: 1},
-		ByConfigState:                   domain.ConfigStateCounts{Effective: 1, Unassigned: 1},
+		GeneratedAt: fixedNow,
+		Lifecycle: domain.LifecycleSummary{
+			TotalAgents:         4,
+			ActiveNodes:         3,
+			RecentlyEnrolled24h: 3,
+			ByTrustStatus:       domain.TrustStatusCounts{Active: 3, Revoked: 1},
+		},
+		Connectivity: domain.ConnectivitySummary{
+			ByStatus:   domain.ConnectivityStatusCounts{Online: 1, Offline: 2},
+			OnlineRate: 0.3333,
+			Stale24h:   1,
+		},
+		Configuration: domain.ConfigurationSummary{
+			ByState: domain.ConfigStateCounts{Converged: 1, Pending: 1, Error: 0, Unassigned: 1},
+		},
 	}
 	reader := &stubSummaryReader{resp: want}
 
@@ -87,19 +92,54 @@ func TestGetInventorySummaryUseCase_Success(t *testing.T) {
 
 func TestGetInventorySummaryUseCase_FailsClosedOnInvariantViolation(t *testing.T) {
 	fixedNow := time.Date(2026, 12, 10, 15, 30, 0, 0, time.UTC)
-	uc := GetInventorySummaryUseCase{
-		Reader: &stubSummaryReader{
+	for _, tc := range []struct {
+		name string
+		resp domain.InventorySummary
+	}{
+		{
+			name: "lifecycle sum mismatch",
 			resp: domain.InventorySummary{
-				GeneratedAt:   fixedNow,
-				TotalAgents:   5,
-				ByStatus:      domain.TrustStatusCounts{Active: 2, Revoked: 1, Unknown: 1}, // sums to 4 != 5
-				ByConfigState: domain.ConfigStateCounts{Effective: 2},
+				GeneratedAt: fixedNow,
+				Lifecycle: domain.LifecycleSummary{
+					TotalAgents:   5,
+					ByTrustStatus: domain.TrustStatusCounts{Active: 2, Revoked: 1},
+				},
+				Connectivity:  domain.ConnectivitySummary{ByStatus: domain.ConnectivityStatusCounts{Online: 2}, OnlineRate: 1},
+				Configuration: domain.ConfigurationSummary{ByState: domain.ConfigStateCounts{Converged: 2}},
 			},
 		},
-		Clock: func() time.Time { return fixedNow },
-	}
-	if _, err := uc.Execute(context.Background()); !errors.Is(err, domain.ErrEnrollmentConflict) {
-		t.Fatalf("expected ErrEnrollmentConflict on broken invariant, got %v", err)
+		{
+			name: "online_rate mismatch",
+			resp: domain.InventorySummary{
+				GeneratedAt: fixedNow,
+				Lifecycle: domain.LifecycleSummary{
+					TotalAgents:   3,
+					ByTrustStatus: domain.TrustStatusCounts{Active: 3},
+				},
+				Connectivity:  domain.ConnectivitySummary{ByStatus: domain.ConnectivityStatusCounts{Online: 1, Offline: 2}, OnlineRate: 0.5},
+				Configuration: domain.ConfigurationSummary{ByState: domain.ConfigStateCounts{Converged: 3}},
+			},
+		},
+		{
+			name: "stale_24h exceeds offline",
+			resp: domain.InventorySummary{
+				GeneratedAt: fixedNow,
+				Lifecycle: domain.LifecycleSummary{
+					TotalAgents:   2,
+					ByTrustStatus: domain.TrustStatusCounts{Active: 2},
+				},
+				Connectivity:  domain.ConnectivitySummary{ByStatus: domain.ConnectivityStatusCounts{Online: 1, Offline: 1}, OnlineRate: 0.5, Stale24h: 2},
+				Configuration: domain.ConfigurationSummary{ByState: domain.ConfigStateCounts{Converged: 2}},
+			},
+		},
+	} {
+		uc := GetInventorySummaryUseCase{
+			Reader: &stubSummaryReader{resp: tc.resp},
+			Clock:  func() time.Time { return fixedNow },
+		}
+		if _, err := uc.Execute(context.Background()); !errors.Is(err, domain.ErrEnrollmentConflict) {
+			t.Fatalf("%s: expected ErrEnrollmentConflict, got %v", tc.name, err)
+		}
 	}
 }
 
