@@ -99,6 +99,7 @@
       "display_name": "Journald Receiver",
       "description": "Collects structured Linux systemd journal logs with cursor checkpointing.",
       "supported_signals": ["logs"],
+      "platforms": ["linux"],
       "supervisor_managed": false,
       "json_schema": {
         "type": "object",
@@ -280,6 +281,7 @@
       "display_name": "Windows Event Log Receiver",
       "description": "Collects Windows Event Log channels with durable bookmark checkpointing.",
       "supported_signals": ["logs"],
+      "platforms": ["windows"],
       "supervisor_managed": false,
       "json_schema": {
         "type": "object",

@@ -15,11 +15,23 @@ const (
 	SignalMetrics = "metrics"
 	SignalLogs    = "logs"
 
+	StackRedis       = "redis"
+	StackPostgreSQL  = "postgresql"
+	StackDocker      = "docker"
+	StackHost        = "host"
+	StackApplication = "application"
+
+	PlatformLinux   = "linux"
+	PlatformWindows = "windows"
+
 	ComposerSchemaVersionV1 = "v1"
 )
 
 // ErrTemplateNotFound indicates that a requested integration template ID does not exist.
 var ErrTemplateNotFound = errors.New("configuration integration template not found")
+
+// ErrTemplateBundleConflict indicates conflicting shared component definitions across bundled templates.
+var ErrTemplateBundleConflict = fmt.Errorf("%w: template bundle component conflict", ErrInvalidRequest)
 
 // ValidateSignal reports whether signal is one of traces, metrics, or logs.
 func ValidateSignal(signal string) bool {
@@ -31,6 +43,52 @@ func ValidateSignal(signal string) bool {
 	}
 }
 
+// ValidateStack reports whether stack is a supported Tech Stack identifier.
+func ValidateStack(stack string) bool {
+	switch stack {
+	case StackRedis, StackPostgreSQL, StackDocker, StackHost, StackApplication:
+		return true
+	default:
+		return false
+	}
+}
+
+// ValidatePlatform reports whether platform is a supported agent OS identifier.
+func ValidatePlatform(platform string) bool {
+	switch platform {
+	case PlatformLinux, PlatformWindows:
+		return true
+	default:
+		return false
+	}
+}
+
+// FilterUserEnvVars removes agent-injected system variables (AR_IMMS_* and
+// OTEL_GATEWAY_ENDPOINT) and returns sorted unique operator-supplied env var names.
+func FilterUserEnvVars(vars []string) []string {
+	if len(vars) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(vars))
+	out := make([]string, 0, len(vars))
+	for _, v := range vars {
+		name := strings.TrimSpace(v)
+		if name == "" || name == "OTEL_GATEWAY_ENDPOINT" || strings.HasPrefix(name, "AR_IMMS_") {
+			continue
+		}
+		if _, dup := seen[name]; dup {
+			continue
+		}
+		seen[name] = struct{}{}
+		out = append(out, name)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	slices.Sort(out)
+	return out
+}
+
 // CatalogComponent describes a curated Collector component available in ar-imms-otelcol.
 type CatalogComponent struct {
 	Kind              string
@@ -40,11 +98,13 @@ type CatalogComponent struct {
 	SupportedSignals  []string
 	JSONSchema        string
 	SupervisorManaged bool
+	Platforms         []string
 }
 
 // Clone returns an independent copy of CatalogComponent.
 func (c CatalogComponent) Clone() CatalogComponent {
 	c.SupportedSignals = slices.Clone(c.SupportedSignals)
+	c.Platforms = slices.Clone(c.Platforms)
 	return c
 }
 
@@ -56,11 +116,15 @@ type IntegrationTemplate struct {
 	ParamsSchemaJSON   string
 	DraftTemplateJSON  string
 	RequiredComponents []ComponentRef
+	Stack              string
+	Signal             string
+	Platforms          []string
 }
 
 // Clone returns an independent copy of IntegrationTemplate.
 func (t IntegrationTemplate) Clone() IntegrationTemplate {
 	t.RequiredComponents = slices.Clone(t.RequiredComponents)
+	t.Platforms = slices.Clone(t.Platforms)
 	return t
 }
 
