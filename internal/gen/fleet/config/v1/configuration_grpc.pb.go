@@ -19,14 +19,15 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	ConfigurationService_CreateRevision_FullMethodName        = "/arimms.fleet.config.v1.ConfigurationService/CreateRevision"
-	ConfigurationService_GetRevision_FullMethodName           = "/arimms.fleet.config.v1.ConfigurationService/GetRevision"
-	ConfigurationService_ListRevisions_FullMethodName         = "/arimms.fleet.config.v1.ConfigurationService/ListRevisions"
-	ConfigurationService_ValidateConfig_FullMethodName        = "/arimms.fleet.config.v1.ConfigurationService/ValidateConfig"
-	ConfigurationService_ListCatalogComponents_FullMethodName = "/arimms.fleet.config.v1.ConfigurationService/ListCatalogComponents"
-	ConfigurationService_ListTemplates_FullMethodName         = "/arimms.fleet.config.v1.ConfigurationService/ListTemplates"
-	ConfigurationService_InstantiateTemplate_FullMethodName   = "/arimms.fleet.config.v1.ConfigurationService/InstantiateTemplate"
-	ConfigurationService_ComposeRevision_FullMethodName       = "/arimms.fleet.config.v1.ConfigurationService/ComposeRevision"
+	ConfigurationService_CreateRevision_FullMethodName            = "/arimms.fleet.config.v1.ConfigurationService/CreateRevision"
+	ConfigurationService_GetRevision_FullMethodName               = "/arimms.fleet.config.v1.ConfigurationService/GetRevision"
+	ConfigurationService_ListRevisions_FullMethodName             = "/arimms.fleet.config.v1.ConfigurationService/ListRevisions"
+	ConfigurationService_ValidateConfig_FullMethodName            = "/arimms.fleet.config.v1.ConfigurationService/ValidateConfig"
+	ConfigurationService_ListCatalogComponents_FullMethodName     = "/arimms.fleet.config.v1.ConfigurationService/ListCatalogComponents"
+	ConfigurationService_ListTemplates_FullMethodName             = "/arimms.fleet.config.v1.ConfigurationService/ListTemplates"
+	ConfigurationService_InstantiateTemplate_FullMethodName       = "/arimms.fleet.config.v1.ConfigurationService/InstantiateTemplate"
+	ConfigurationService_InstantiateTemplateBundle_FullMethodName = "/arimms.fleet.config.v1.ConfigurationService/InstantiateTemplateBundle"
+	ConfigurationService_ComposeRevision_FullMethodName           = "/arimms.fleet.config.v1.ConfigurationService/ComposeRevision"
 )
 
 // ConfigurationServiceClient is the client API for ConfigurationService service.
@@ -52,6 +53,8 @@ type ConfigurationServiceClient interface {
 	ListTemplates(ctx context.Context, in *ListTemplatesRequest, opts ...grpc.CallOption) (*ListTemplatesResponse, error)
 	// Instantiates an independent Copy-on-Create Composer draft and YAML preview.
 	InstantiateTemplate(ctx context.Context, in *InstantiateTemplateRequest, opts ...grpc.CallOption) (*InstantiateTemplateResponse, error)
+	// Instantiates and deterministically merges multiple Copy-on-Create starter templates.
+	InstantiateTemplateBundle(ctx context.Context, in *InstantiateTemplateBundleRequest, opts ...grpc.CallOption) (*InstantiateTemplateBundleResponse, error)
 	// Compiles Composer JSON (1-way) into deterministic OTel YAML and optionally persists a revision.
 	ComposeRevision(ctx context.Context, in *ComposeRevisionRequest, opts ...grpc.CallOption) (*ComposeRevisionResponse, error)
 }
@@ -134,6 +137,16 @@ func (c *configurationServiceClient) InstantiateTemplate(ctx context.Context, in
 	return out, nil
 }
 
+func (c *configurationServiceClient) InstantiateTemplateBundle(ctx context.Context, in *InstantiateTemplateBundleRequest, opts ...grpc.CallOption) (*InstantiateTemplateBundleResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(InstantiateTemplateBundleResponse)
+	err := c.cc.Invoke(ctx, ConfigurationService_InstantiateTemplateBundle_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *configurationServiceClient) ComposeRevision(ctx context.Context, in *ComposeRevisionRequest, opts ...grpc.CallOption) (*ComposeRevisionResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ComposeRevisionResponse)
@@ -167,6 +180,8 @@ type ConfigurationServiceServer interface {
 	ListTemplates(context.Context, *ListTemplatesRequest) (*ListTemplatesResponse, error)
 	// Instantiates an independent Copy-on-Create Composer draft and YAML preview.
 	InstantiateTemplate(context.Context, *InstantiateTemplateRequest) (*InstantiateTemplateResponse, error)
+	// Instantiates and deterministically merges multiple Copy-on-Create starter templates.
+	InstantiateTemplateBundle(context.Context, *InstantiateTemplateBundleRequest) (*InstantiateTemplateBundleResponse, error)
 	// Compiles Composer JSON (1-way) into deterministic OTel YAML and optionally persists a revision.
 	ComposeRevision(context.Context, *ComposeRevisionRequest) (*ComposeRevisionResponse, error)
 	mustEmbedUnimplementedConfigurationServiceServer()
@@ -199,6 +214,9 @@ func (UnimplementedConfigurationServiceServer) ListTemplates(context.Context, *L
 }
 func (UnimplementedConfigurationServiceServer) InstantiateTemplate(context.Context, *InstantiateTemplateRequest) (*InstantiateTemplateResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method InstantiateTemplate not implemented")
+}
+func (UnimplementedConfigurationServiceServer) InstantiateTemplateBundle(context.Context, *InstantiateTemplateBundleRequest) (*InstantiateTemplateBundleResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method InstantiateTemplateBundle not implemented")
 }
 func (UnimplementedConfigurationServiceServer) ComposeRevision(context.Context, *ComposeRevisionRequest) (*ComposeRevisionResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ComposeRevision not implemented")
@@ -350,6 +368,24 @@ func _ConfigurationService_InstantiateTemplate_Handler(srv interface{}, ctx cont
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ConfigurationService_InstantiateTemplateBundle_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(InstantiateTemplateBundleRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ConfigurationServiceServer).InstantiateTemplateBundle(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ConfigurationService_InstantiateTemplateBundle_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ConfigurationServiceServer).InstantiateTemplateBundle(ctx, req.(*InstantiateTemplateBundleRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _ConfigurationService_ComposeRevision_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ComposeRevisionRequest)
 	if err := dec(in); err != nil {
@@ -402,6 +438,10 @@ var ConfigurationService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "InstantiateTemplate",
 			Handler:    _ConfigurationService_InstantiateTemplate_Handler,
+		},
+		{
+			MethodName: "InstantiateTemplateBundle",
+			Handler:    _ConfigurationService_InstantiateTemplateBundle_Handler,
 		},
 		{
 			MethodName: "ComposeRevision",
