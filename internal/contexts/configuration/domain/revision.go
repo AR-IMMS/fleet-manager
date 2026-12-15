@@ -96,6 +96,7 @@ type Revision struct {
 	SHA256             string
 	RawYAML            string
 	RequiredComponents []ComponentRef
+	ReferencedEnvVars  []string
 	Source             RevisionSource
 	Status             RevisionStatus
 	Description        string
@@ -103,9 +104,10 @@ type Revision struct {
 	CreatedAt          time.Time
 }
 
-// Clone returns a copy with an independent RequiredComponents slice.
+// Clone returns a copy with independent RequiredComponents and ReferencedEnvVars slices.
 func (r Revision) Clone() Revision {
 	r.RequiredComponents = slices.Clone(r.RequiredComponents)
+	r.ReferencedEnvVars = slices.Clone(r.ReferencedEnvVars)
 	return r
 }
 

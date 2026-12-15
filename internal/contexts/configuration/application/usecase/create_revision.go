@@ -95,11 +95,13 @@ func (uc CreateRevisionUseCase) Execute(ctx context.Context, req CreateRevisionR
 		nowFn = func() time.Time { return time.Now().UTC() }
 	}
 
+	userEnvVars := domain.FilterUserEnvVars(envVars)
 	rev := domain.Revision{
 		RevisionID:         revID,
 		SHA256:             domain.ComputeSHA256(normalized),
 		RawYAML:            normalized,
 		RequiredComponents: components,
+		ReferencedEnvVars:  userEnvVars,
 		Source:             domain.RevisionSourceRawYAML,
 		Status:             domain.RevisionStatusValidated,
 		Description:        description,
@@ -109,6 +111,9 @@ func (uc CreateRevisionUseCase) Execute(ctx context.Context, req CreateRevisionR
 	stored, deduplicated, err := uc.Store.CreateOrGetBySHA256(ctx, rev)
 	if err != nil {
 		return CreateRevisionResult{}, err
+	}
+	if len(stored.ReferencedEnvVars) == 0 && len(userEnvVars) > 0 {
+		stored.ReferencedEnvVars = append([]string(nil), userEnvVars...)
 	}
 	return CreateRevisionResult{Revision: stored, Deduplicated: deduplicated}, nil
 }

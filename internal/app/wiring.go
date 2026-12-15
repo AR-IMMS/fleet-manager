@@ -220,7 +220,10 @@ func wireRuntime(
 				Validator:    configValidator,
 				MaxYAMLBytes: cfg.Validator.MaxYAMLBytes,
 			},
-			Queries: configusecase.QueryRevisionUseCase{Store: configStore},
+			Queries: configusecase.QueryRevisionUseCase{
+				Store: configStore,
+				Guard: configGuard,
+			},
 			Catalog: configusecase.ListCatalogComponentsUseCase{Catalog: configCatalog},
 			Templates: configusecase.TemplateUseCase{
 				Templates: configCatalog,

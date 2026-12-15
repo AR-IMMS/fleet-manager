@@ -41,6 +41,8 @@ func mapError(err error) error {
 		return status.Error(codes.NotFound, "configuration revision not found")
 	case errors.Is(err, domain.ErrTemplateNotFound):
 		return status.Error(codes.NotFound, "configuration integration template not found")
+	case errors.Is(err, domain.ErrTemplateBundleConflict):
+		return statusWithReason(codes.InvalidArgument, err.Error(), "TEMPLATE_BUNDLE_CONFLICT")
 	case errors.Is(err, domain.ErrUnsupportedConfmapScheme):
 		return status.Error(codes.InvalidArgument, err.Error())
 	case errors.Is(err, domain.ErrInvalidRequest), errors.Is(err, domain.ErrInvalidConfig):
@@ -50,6 +52,18 @@ func mapError(err error) error {
 	default:
 		return status.Error(codes.Internal, "internal configuration error")
 	}
+}
+
+func statusWithReason(code codes.Code, msg, reason string) error {
+	st := status.New(code, msg)
+	detailed, detailErr := st.WithDetails(&errdetails.ErrorInfo{
+		Reason: reason,
+		Domain: errorDomain,
+	})
+	if detailErr != nil {
+		return st.Err()
+	}
+	return detailed.Err()
 }
 
 func statusWithErrorInfo(code codes.Code, msg, reason, branchTag, fallback string) error {

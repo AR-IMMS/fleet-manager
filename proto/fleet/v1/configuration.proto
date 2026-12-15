@@ -32,6 +32,9 @@ service ConfigurationService {
   // Instantiates an independent Copy-on-Create Composer draft and YAML preview.
   rpc InstantiateTemplate(InstantiateTemplateRequest) returns (InstantiateTemplateResponse);
 
+  // Instantiates and deterministically merges multiple Copy-on-Create starter templates.
+  rpc InstantiateTemplateBundle(InstantiateTemplateBundleRequest) returns (InstantiateTemplateBundleResponse);
+
   // Compiles Composer JSON (1-way) into deterministic OTel YAML and optionally persists a revision.
   rpc ComposeRevision(ComposeRevisionRequest) returns (ComposeRevisionResponse);
 }
@@ -64,6 +67,7 @@ message Revision {
   string description = 7;
   string created_by = 8;
   google.protobuf.Timestamp created_at = 9;
+  repeated string referenced_env_vars = 10;
 }
 
 message RevisionSummary {
@@ -128,6 +132,7 @@ message CatalogComponent {
   repeated string supported_signals = 5;
   string json_schema = 6;
   bool supervisor_managed = 7;
+  repeated string platforms = 8;
 }
 
 message ListCatalogComponentsResponse {
@@ -146,6 +151,9 @@ message IntegrationTemplateSummary {
   string description = 3;
   string params_schema_json = 4;
   repeated ComponentRef required_components = 5;
+  string stack = 6;
+  string signal = 7;
+  repeated string platforms = 8;
 }
 
 message ListTemplatesResponse {
@@ -163,6 +171,24 @@ message InstantiateTemplateResponse {
   string draft_json = 1;
   string raw_yaml_preview = 2;
   repeated ComponentRef required_components = 3;
+  repeated string referenced_env_vars = 4;
+}
+
+message TemplateBundleItem {
+  string template_id = 1;
+  string params_json = 2;
+}
+
+message InstantiateTemplateBundleRequest {
+  repeated TemplateBundleItem items = 1;
+  bool inherit_live = 2;
+}
+
+message InstantiateTemplateBundleResponse {
+  string draft_json = 1;
+  string raw_yaml_preview = 2;
+  repeated ComponentRef required_components = 3;
+  repeated string referenced_env_vars = 4;
 }
 
 message ComposeRevisionRequest {
@@ -178,4 +204,5 @@ message ComposeRevisionResponse {
   repeated string diagnostics = 4;
   Revision revision = 5;
   bool deduplicated = 6;
+  repeated string referenced_env_vars = 7;
 }

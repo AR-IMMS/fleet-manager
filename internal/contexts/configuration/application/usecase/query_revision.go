@@ -11,6 +11,7 @@ import (
 // QueryRevisionUseCase serves immutable read/list operations for configuration revisions.
 type QueryRevisionUseCase struct {
 	Store port.RevisionStore
+	Guard port.SecretGuard
 }
 
 // Get fetches one revision by canonical lowercase UUID.
@@ -24,7 +25,16 @@ func (uc QueryRevisionUseCase) Get(ctx context.Context, revisionID string) (doma
 	if !domain.IsValidUUID(revisionID) {
 		return domain.Revision{}, fmt.Errorf("%w: revision_id must be a canonical lowercase UUID", domain.ErrInvalidRequest)
 	}
-	return uc.Store.GetByID(ctx, revisionID)
+	rev, err := uc.Store.GetByID(ctx, revisionID)
+	if err != nil {
+		return domain.Revision{}, err
+	}
+	if uc.Guard != nil && rev.RawYAML != "" {
+		if envVars, checkErr := uc.Guard.Check(rev.RawYAML); checkErr == nil {
+			rev.ReferencedEnvVars = domain.FilterUserEnvVars(envVars)
+		}
+	}
+	return rev, nil
 }
 
 // List returns descending cursor-paginated revision summaries.

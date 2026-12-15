@@ -219,8 +219,17 @@ service:
 }
 
 func TestSyntheticPlaceholdersAndCrossOSSubstitution(t *testing.T) {
-	if got := syntheticPlaceholder("OTEL_GATEWAY_ENDPOINT"); got != "placeholder.invalid:4317" {
-		t.Fatalf("OTEL_GATEWAY_ENDPOINT placeholder = %q, want placeholder.invalid:4317", got)
+	urlVars := []string{"OTLP_ENDPOINT", "OTLP_HTTP_ENDPOINT", "CUSTOM_HTTPS_ENDPOINT", "TARGET_URL", "DB_URI"}
+	for _, name := range urlVars {
+		if got := syntheticPlaceholder(name); got != "https://placeholder.invalid:4317" {
+			t.Fatalf("%s placeholder = %q, want https://placeholder.invalid:4317", name, got)
+		}
+	}
+	tcpVars := []string{"OTEL_GATEWAY_ENDPOINT", "REDIS_ENDPOINT", "POSTGRES_ENDPOINT", "SERVICE_ADDR"}
+	for _, name := range tcpVars {
+		if got := syntheticPlaceholder(name); got != "placeholder.invalid:4317" {
+			t.Fatalf("%s placeholder = %q, want placeholder.invalid:4317", name, got)
+		}
 	}
 	if got := syntheticPlaceholder("AR_IMMS_COLLECTOR_STORAGE_DIR"); got != os.TempDir() {
 		t.Fatalf("AR_IMMS_COLLECTOR_STORAGE_DIR placeholder = %q, want %q", got, os.TempDir())

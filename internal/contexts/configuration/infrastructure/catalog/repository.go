@@ -38,6 +38,7 @@ type rawCatalogEntry struct {
 	DisplayName       string          `json:"display_name"`
 	Description       string          `json:"description"`
 	SupportedSignals  []string        `json:"supported_signals"`
+	Platforms         []string        `json:"platforms"`
 	SupervisorManaged bool            `json:"supervisor_managed"`
 	JSONSchema        json.RawMessage `json:"json_schema"`
 }
@@ -50,6 +51,9 @@ type rawTemplateEntry struct {
 	TemplateID         string                `json:"template_id"`
 	Name               string                `json:"name"`
 	Description        string                `json:"description"`
+	Stack              string                `json:"stack"`
+	Signal             string                `json:"signal"`
+	Platforms          []string              `json:"platforms"`
 	Defaults           map[string]string     `json:"defaults"`
 	ParamsSchema       json.RawMessage       `json:"params_schema"`
 	RequiredComponents []domain.ComponentRef `json:"required_components"`
@@ -118,6 +122,10 @@ func newEmbeddedRepositoryFromAssets(catalogJSON, templatesJSON []byte) (*Embedd
 		if err != nil {
 			return nil, fmt.Errorf("parse schema for %s/%s: %w", entry.Kind, entry.Type, err)
 		}
+		platforms, err := normalizePlatforms(entry.Platforms)
+		if err != nil {
+			return nil, fmt.Errorf("invalid platforms for component %s/%s: %w", entry.Kind, entry.Type, err)
+		}
 		comp := domain.CatalogComponent{
 			Kind:              entry.Kind,
 			Type:              entry.Type,
@@ -126,6 +134,7 @@ func newEmbeddedRepositoryFromAssets(catalogJSON, templatesJSON []byte) (*Embedd
 			SupportedSignals:  slices.Clone(entry.SupportedSignals),
 			JSONSchema:        compactSchema,
 			SupervisorManaged: entry.SupervisorManaged,
+			Platforms:         platforms,
 		}
 		ref := domain.ComponentRef{Kind: comp.Kind, Type: comp.Type}
 		if _, dup := compIdx[ref]; dup {
@@ -173,6 +182,37 @@ func newEmbeddedRepositoryFromAssets(catalogJSON, templatesJSON []byte) (*Embedd
 		if err := json.Unmarshal([]byte(compactDraft), &draftAny); err != nil {
 			return nil, fmt.Errorf("decode draft for %q: %w", entry.TemplateID, err)
 		}
+		var draftDoc domain.ComposerDocument
+		if err := json.Unmarshal([]byte(compactDraft), &draftDoc); err != nil {
+			return nil, fmt.Errorf("decode composer draft for %q: %w", entry.TemplateID, err)
+		}
+		stack := strings.TrimSpace(entry.Stack)
+		signal := strings.TrimSpace(entry.Signal)
+		if stack != "" {
+			if !domain.ValidateStack(stack) {
+				return nil, fmt.Errorf("template %q has unsupported stack %q", entry.TemplateID, stack)
+			}
+			if signal == "" {
+				return nil, fmt.Errorf("template %q with stack %q requires signal", entry.TemplateID, stack)
+			}
+		}
+		if signal != "" {
+			if !domain.ValidateSignal(signal) {
+				return nil, fmt.Errorf("template %q has unsupported signal %q", entry.TemplateID, signal)
+			}
+			if len(draftDoc.Pipelines) == 0 {
+				return nil, fmt.Errorf("template %q with signal %q must declare at least one pipeline", entry.TemplateID, signal)
+			}
+			for _, p := range draftDoc.Pipelines {
+				if strings.TrimSpace(p.Signal) != signal {
+					return nil, fmt.Errorf("template %q declares signal %q but pipeline %q has signal %q", entry.TemplateID, signal, p.ID(), p.Signal)
+				}
+			}
+		}
+		tmplPlatforms, err := normalizePlatforms(entry.Platforms)
+		if err != nil {
+			return nil, fmt.Errorf("invalid platforms for template %q: %w", entry.TemplateID, err)
+		}
 		tmpl := domain.IntegrationTemplate{
 			TemplateID:         entry.TemplateID,
 			Name:               entry.Name,
@@ -180,6 +220,9 @@ func newEmbeddedRepositoryFromAssets(catalogJSON, templatesJSON []byte) (*Embedd
 			ParamsSchemaJSON:   compactParamsSchema,
 			DraftTemplateJSON:  compactDraft,
 			RequiredComponents: domain.CanonicalizeComponents(entry.RequiredComponents),
+			Stack:              stack,
+			Signal:             signal,
+			Platforms:          tmplPlatforms,
 		}
 		if _, dup := tmplByID[tmpl.TemplateID]; dup {
 			return nil, fmt.Errorf("duplicate embedded template_id %q", tmpl.TemplateID)
@@ -367,6 +410,26 @@ func compactJSONBytes(raw json.RawMessage) (string, error) {
 		return "", err
 	}
 	return buf.String(), nil
+}
+
+func normalizePlatforms(raw []string) ([]string, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	seen := make(map[string]struct{}, len(raw))
+	out := make([]string, 0, len(raw))
+	for _, item := range raw {
+		p := strings.TrimSpace(item)
+		if !domain.ValidatePlatform(p) {
+			return nil, fmt.Errorf("unsupported platform %q", item)
+		}
+		if _, dup := seen[p]; dup {
+			return nil, fmt.Errorf("duplicate platform %q", p)
+		}
+		seen[p] = struct{}{}
+		out = append(out, p)
+	}
+	return out, nil
 }
 
 func decodeStrictJSONObject(raw, label string) (map[string]any, error) {
