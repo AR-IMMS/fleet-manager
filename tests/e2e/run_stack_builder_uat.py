@@ -216,11 +216,20 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     env_file = DEFAULT_INFRA_REPO / "deploy" / ".env"
     core_env_file = DEFAULT_INFRA_REPO / "deploy" / "env" / "core.env"
     default_g_pass = os.environ.get("GRAFANA_ADMIN_PASSWORD") or read_env_value(env_file, "GRAFANA_ADMIN_PASSWORD")
-    default_core_pass = os.environ.get("E2E_CORE_PASSWORD") or read_env_value(core_env_file, "IAM_BOOTSTRAP_ADMIN_PASSWORD")
+    default_core_pass = (
+        os.environ.get("E2E_CORE_PASSWORD")
+        or read_env_value(core_env_file, "IAM_BOOTSTRAP_PASSWORD")
+        or read_env_value(core_env_file, "IAM_BOOTSTRAP_ADMIN_PASSWORD")
+    )
+    default_core_ident = (
+        os.environ.get("E2E_CORE_IDENTIFIER")
+        or read_env_value(core_env_file, "IAM_BOOTSTRAP_EMAIL")
+        or "it-admin@example.test"
+    )
 
     parser = argparse.ArgumentParser(description="Automated UAT-01..UAT-16 suite for Stack-Aware Builder & Secret Injection.")
     parser.add_argument("--core-url", default=os.environ.get("E2E_CORE_URL", "http://127.0.0.1:18080"))
-    parser.add_argument("--core-identifier", default=os.environ.get("E2E_CORE_IDENTIFIER", "it-admin@example.test"))
+    parser.add_argument("--core-identifier", default=default_core_ident)
     parser.add_argument("--core-password", default=default_core_pass)
     parser.add_argument("--fleet-http-url", default=os.environ.get("E2E_FLEET_HTTP_URL", "https://127.0.0.1:28081"))
     parser.add_argument("--otlp-gateway-endpoint", default=os.environ.get("E2E_OTLP_GATEWAY", "127.0.0.1:14319"))
@@ -247,7 +256,7 @@ def main(argv: list[str] | None = None) -> int:
     redis_pw_1 = f"uat-pw1-{secrets.token_hex(6)}"
     redis_pw_2 = f"uat-pw2-{secrets.token_hex(6)}"
     canary_secret = "S3cret!"
-    rec = UATRecorder([redis_pw_1, redis_pw_2, canary_secret])
+    rec = UATRecorder([redis_pw_1, redis_pw_2, canary_secret, args.core_password])
 
     artifacts_dir = Path(args.artifacts_dir).resolve()
     artifacts_dir.mkdir(parents=True, exist_ok=True)
@@ -527,8 +536,9 @@ def main(argv: list[str] | None = None) -> int:
 
         # UAT-04: Valid ${env:REDIS_PASSWORD} dry_run=true -> 200 valid=true
         st, _, ok_dry = http_request("POST", f"{core_url}/api/v1/fleet/composer/compile", {"composer_json": draft, "dry_run": True}, auth_headers())
-        assert st == 200 and ok_dry["data"]["valid"] is True and ok_dry["data"]["diagnostics"] == []
-        assert ok_dry["data"]["referenced_env_vars"] == ["REDIS_ENDPOINT", "REDIS_PASSWORD"]
+        rec.record_http("uat_04_compile_dry", "POST", f"{core_url}/api/v1/fleet/composer/compile", st, {"dry_run": True}, ok_dry)
+        assert st == 200 and ok_dry["data"]["valid"] is True and ok_dry["data"]["diagnostics"] == [], f"Dry-run failed: {st} {ok_dry}"
+        assert ok_dry["data"]["referenced_env_vars"] == ["REDIS_ENDPOINT", "REDIS_PASSWORD"], f"Unexpected env vars: {ok_dry['data']}"
         rec.record_uat("UAT-04", True, "Dry-run compile passed with ${env:REDIS_PASSWORD} & ${env:REDIS_ENDPOINT}")
 
         # UAT-05: Literal default ${env:REDIS_PASSWORD:-abc} rejected (409)
@@ -549,30 +559,30 @@ def main(argv: list[str] | None = None) -> int:
 
         # UAT-07: OS platform metadata on catalog & templates vs runtime OS
         st, _, cat_resp = http_request("GET", f"{core_url}/api/v1/fleet/catalog/components?kind=receiver", headers=auth_headers())
-        assert st == 200
+        assert st == 200, f"Catalog list failed: {st} {cat_resp}"
         cat_by_type = {c["type"]: c for c in cat_resp["data"]["items"]}
-        assert cat_by_type["journald"]["platforms"] == ["linux"] and cat_by_type["windowseventlog"]["platforms"] == ["windows"]
+        assert cat_by_type["journald"]["platforms"] == ["linux"] and cat_by_type["windowseventlog"]["platforms"] == ["windows"], f"Unexpected platforms: journald={cat_by_type.get('journald')} win={cat_by_type.get('windowseventlog')}"
         st, _, rt1 = http_request("GET", f"{core_url}/api/v1/fleet/agents/{agent_ids[1]}/runtime", headers=auth_headers())
-        assert st == 200 and rt1["data"].get("os") in ("windows", "linux")
+        assert st == 200 and rt1["data"].get("os") in ("windows", "linux"), f"Runtime OS check failed: {st} {rt1}"
         rec.record_uat("UAT-07", True, f"Catalog OS metadata verified (journald=linux, windowseventlog=windows) vs live agent os={rt1['data'].get('os')}")
 
         # UAT-08 & UAT-09: Compatibility-check pass & fail
         st, _, compat_ok = http_request("POST", f"{core_url}/api/v1/fleet/agents/{agent_ids[1]}/compatibility-check", {"required_components": bdata["required_components"]}, auth_headers())
-        assert st == 200 and compat_ok["data"]["compatible"] is True and compat_ok["data"]["reason"] == "COMPATIBLE"
+        assert st == 200 and compat_ok["data"]["compatible"] is True and compat_ok["data"]["reason"] == "COMPATIBLE", f"Compat pass failed: {st} {compat_ok}"
         rec.record_uat("UAT-08", True, f"Compatibility check passed: {compat_ok['data']}")
 
         st, _, compat_fail = http_request("POST", f"{core_url}/api/v1/fleet/agents/{agent_ids[1]}/compatibility-check", {"required_components": [{"kind": "receiver", "type": "nonexistent_uat_receiver"}]}, auth_headers())
-        assert st == 200 and compat_fail["data"]["compatible"] is False and compat_fail["data"]["reason"] == "MISSING_COMPONENTS"
+        assert st == 200 and compat_fail["data"]["compatible"] is False and compat_fail["data"]["reason"] == "MISSING_COMPONENTS", f"Compat fail check failed: {st} {compat_fail}"
         rec.record_uat("UAT-09", True, f"Compatibility check caught missing component: {compat_fail['data']}")
 
         # UAT-10: Persist composer revision (dry_run=false) & deduplicate on repeat
         st, _, saved1 = http_request("POST", f"{core_url}/api/v1/fleet/composer/compile", {"composer_json": draft, "dry_run": False, "description": f"uat-10-{run_tag}"}, auth_headers())
-        assert st == 201 and saved1["data"]["source"] == "COMPOSER" and saved1["data"]["deduplicated"] is False
-        assert saved1["data"]["referenced_env_vars"] == ["REDIS_ENDPOINT", "REDIS_PASSWORD"]
+        assert st == 201 and saved1["data"]["source"] == "COMPOSER" and saved1["data"]["deduplicated"] is False, f"Persist failed: {st} {saved1}"
+        assert saved1["data"]["referenced_env_vars"] == ["REDIS_ENDPOINT", "REDIS_PASSWORD"], f"Unexpected saved env vars: {saved1}"
         st, _, saved2 = http_request("POST", f"{core_url}/api/v1/fleet/composer/compile", {"composer_json": draft, "dry_run": False, "description": f"uat-10-dup-{run_tag}"}, auth_headers())
-        assert st == 201 and saved2["data"]["deduplicated"] is True and saved2["data"]["revision_id"] == saved1["data"]["revision_id"]
+        assert st == 201 and saved2["data"]["deduplicated"] is True and saved2["data"]["revision_id"] == saved1["data"]["revision_id"], f"Dedup failed: {st} {saved2}"
         st, _, got_rev = http_request("GET", f"{core_url}/api/v1/fleet/revisions/{saved1['data']['revision_id']}", headers=auth_headers())
-        assert st == 200 and got_rev["data"]["referenced_env_vars"] == ["REDIS_ENDPOINT", "REDIS_PASSWORD"]
+        assert st == 200 and got_rev["data"]["referenced_env_vars"] == ["REDIS_ENDPOINT", "REDIS_PASSWORD"], f"Get revision failed: {st} {got_rev}"
         rec.record_uat("UAT-10", True, f"Composer revision created ({saved1['data']['revision_id']}) and SHA-256 deduplicated on repeat")
 
         # ==================================================================
@@ -706,9 +716,9 @@ def main(argv: list[str] | None = None) -> int:
 
     except Exception as exc:  # noqa: BLE001
         rec.record_uat("UAT-ABORTED", False, str(exc))
-        report = {"status": "FAIL", "run_tag": run_tag, "error": redact(str(exc), [redis_pw_1, redis_pw_2, canary_secret]), "uats": rec.uats, "http_exchanges": rec.http_exchanges}
+        report = {"status": "FAIL", "run_tag": run_tag, "error": redact(str(exc), rec.secret_values), "uats": rec.uats, "http_exchanges": rec.http_exchanges}
         (artifacts_dir / "uat_report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-        print(f"\n[FAIL] {redact(str(exc), [redis_pw_1, redis_pw_2, canary_secret])}", file=sys.stderr)
+        print(f"\n[FAIL] {redact(str(exc), rec.secret_values)}", file=sys.stderr)
         return 1
 
     finally:
