@@ -81,11 +81,18 @@ type InstantiatedDraft struct {
 	RequiredComponents []domain.ComponentRef
 }
 
+// TemplateBundleItem selects one starter integration template and its parameter overrides.
+type TemplateBundleItem struct {
+	TemplateID string
+	ParamsJSON string
+}
+
 // TemplateRepository provides read-only starter templates and Copy-on-Create instantiation.
 type TemplateRepository interface {
 	ListTemplates(ctx context.Context, query TemplateListQuery) (TemplatePage, error)
 	GetTemplate(ctx context.Context, templateID string) (domain.IntegrationTemplate, error)
 	Instantiate(ctx context.Context, templateID string, paramsJSON string) (InstantiatedDraft, error)
+	InstantiateBundle(ctx context.Context, items []TemplateBundleItem) (InstantiatedDraft, error)
 }
 
 // ComposerCompiler performs 1-way deterministic compilation from Composer JSON v1 into LF OTel YAML.
