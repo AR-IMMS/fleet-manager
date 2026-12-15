@@ -256,17 +256,19 @@ func buildIsolatedEnv(envVarNames []string) []string {
 func syntheticPlaceholder(name string) string {
 	upper := strings.ToUpper(name)
 	switch {
-	case upper == "OTEL_GATEWAY_ENDPOINT":
-		return "placeholder.invalid:4317"
+	case upper == "OTLP_ENDPOINT",
+		strings.HasSuffix(upper, "_HTTP_ENDPOINT"),
+		strings.HasSuffix(upper, "_HTTPS_ENDPOINT"),
+		strings.HasSuffix(upper, "_URL"),
+		strings.HasSuffix(upper, "_URI"):
+		return "https://placeholder.invalid:4317"
 	case strings.HasSuffix(upper, "_PORT"):
 		return "4317"
 	case strings.HasSuffix(upper, "_DIR"):
 		return os.TempDir()
 	case strings.HasSuffix(upper, "_ENDPOINT"),
-		strings.HasSuffix(upper, "_URL"),
-		strings.HasSuffix(upper, "_URI"),
 		strings.HasSuffix(upper, "_ADDR"):
-		return "https://placeholder.invalid:4317"
+		return "placeholder.invalid:4317"
 	case strings.HasSuffix(upper, "_HOST"):
 		return "placeholder.invalid"
 	default:
