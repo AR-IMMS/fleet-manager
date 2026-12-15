@@ -59,14 +59,28 @@ func TestEmbeddedRepositoryParityAndCopyOnCreate(t *testing.T) {
 		t.Logf("skipping sibling builder-config.yaml parity check (%v)", readErr)
 	}
 
-	// Verify all 8 templates paginate cleanly and instantiate independent drafts.
-	page1, err := repo.ListTemplates(context.Background(), port.TemplateListQuery{Limit: 5})
-	if err != nil || len(page1.Items) != 5 || page1.NextCursor == "" {
+	// Verify all 13 templates paginate cleanly and instantiate independent drafts.
+	page1, err := repo.ListTemplates(context.Background(), port.TemplateListQuery{Limit: 10})
+	if err != nil || len(page1.Items) != 10 || page1.NextCursor == "" {
 		t.Fatalf("unexpected page1: %+v err=%v", page1, err)
 	}
-	page2, err := repo.ListTemplates(context.Background(), port.TemplateListQuery{Cursor: page1.NextCursor, Limit: 5})
+	page2, err := repo.ListTemplates(context.Background(), port.TemplateListQuery{Cursor: page1.NextCursor, Limit: 10})
 	if err != nil || len(page2.Items) != 3 || page2.NextCursor != "" {
 		t.Fatalf("unexpected page2: %+v err=%v", page2, err)
+	}
+
+	// Verify platform metadata on OS-specific catalog components and stack metadata on templates.
+	journald, ok := repo.LookupComponent(context.Background(), domain.KindReceiver, "journald")
+	if !ok || !slices.Equal(journald.Platforms, []string{"linux"}) {
+		t.Fatalf("expected journald platforms [linux], got %+v ok=%v", journald, ok)
+	}
+	winEvent, ok := repo.LookupComponent(context.Background(), domain.KindReceiver, "windowseventlog")
+	if !ok || !slices.Equal(winEvent.Platforms, []string{"windows"}) {
+		t.Fatalf("expected windowseventlog platforms [windows], got %+v ok=%v", winEvent, ok)
+	}
+	redisLogs, err := repo.GetTemplate(context.Background(), "redis-logs-otlp")
+	if err != nil || redisLogs.Stack != domain.StackRedis || redisLogs.Signal != domain.SignalLogs || !slices.Equal(redisLogs.Platforms, []string{"linux"}) {
+		t.Fatalf("unexpected redis-logs-otlp template metadata: %+v err=%v", redisLogs, err)
 	}
 
 	draftA, err := repo.Instantiate(context.Background(), "host-metrics-otlp", `{"collection_interval":"15s"}`)
@@ -282,8 +296,8 @@ func TestAllStarterTemplatesValidateWithRealOtelcol(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListTemplates failed: %v", err)
 	}
-	if len(page.Items) != 8 {
-		t.Fatalf("expected 8 starter templates, got %d", len(page.Items))
+	if len(page.Items) != 13 {
+		t.Fatalf("expected 13 starter templates, got %d", len(page.Items))
 	}
 
 	for _, tmpl := range page.Items {

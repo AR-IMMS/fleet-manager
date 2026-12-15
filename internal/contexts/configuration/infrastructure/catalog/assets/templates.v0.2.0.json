@@ -4,6 +4,9 @@
       "template_id": "docker-stats-otlp",
       "name": "Docker Container Metrics -> OTLP HTTP",
       "description": "Collects Docker container stats with memory protection and batching, exported via OTLP HTTP with runtime-injected Fleet credentials.",
+      "stack": "docker",
+      "signal": "metrics",
+      "platforms": ["linux", "windows"],
       "defaults": {
         "docker_endpoint": "unix:///var/run/docker.sock",
         "collection_interval": "30s"
@@ -90,7 +93,10 @@
     {
       "template_id": "host-logs-linux-otlp",
       "name": "Linux Host & App Logs -> OTLP HTTP",
-      "description": "Collects Linux systemd journal and application file logs with durable file_storage checkpoints, host resource detection, and disk-backed OTLP HTTP export.",
+      "description": "Collects Linux systemd journal and application file logs with durable file_storage checkpoints, host resource detection, and OTLP HTTP export.",
+      "stack": "host",
+      "signal": "logs",
+      "platforms": ["linux"],
       "defaults": {
         "log_glob": "/var/log/arimms-demo/*.log",
         "journal_dir": "/var/log/journal"
@@ -130,14 +136,6 @@
               "directory": "${env:AR_IMMS_COLLECTOR_STORAGE_DIR}/checkpoints",
               "create_directory": true
             }
-          },
-          {
-            "type": "file_storage",
-            "name": "queue",
-            "config": {
-              "directory": "${env:AR_IMMS_COLLECTOR_STORAGE_DIR}/queue",
-              "create_directory": true
-            }
           }
         ],
         "receivers": [
@@ -164,8 +162,8 @@
             "type": "memory_limiter",
             "config": {
               "check_interval": "5s",
-              "limit_mib": 192,
-              "spike_limit_mib": 48
+              "limit_mib": 256,
+              "spike_limit_mib": 64
             }
           },
           {
@@ -196,15 +194,6 @@
               "tls": {
                 "ca_file": "${env:AR_IMMS_OTLP_CA_FILE}",
                 "insecure": false
-              },
-              "sending_queue": {
-                "enabled": true,
-                "num_consumers": 4,
-                "queue_size": 1000,
-                "storage": "file_storage/queue"
-              },
-              "retry_on_failure": {
-                "enabled": true
               }
             }
           }
@@ -222,7 +211,10 @@
     {
       "template_id": "host-logs-windows-otlp",
       "name": "Windows Event & App Logs -> OTLP HTTP",
-      "description": "Collects Windows Application Event Logs and host app files with durable file_storage checkpoints and disk-backed OTLP HTTP export.",
+      "description": "Collects Windows Application Event Logs and host app files with durable file_storage checkpoints and OTLP HTTP export.",
+      "stack": "host",
+      "signal": "logs",
+      "platforms": ["windows"],
       "defaults": {
         "channel": "Application",
         "log_glob": "C:\\ProgramData\\AR-IMMS\\logs\\*.log"
@@ -262,14 +254,6 @@
               "directory": "${env:AR_IMMS_COLLECTOR_STORAGE_DIR}/checkpoints",
               "create_directory": true
             }
-          },
-          {
-            "type": "file_storage",
-            "name": "queue",
-            "config": {
-              "directory": "${env:AR_IMMS_COLLECTOR_STORAGE_DIR}/queue",
-              "create_directory": true
-            }
           }
         ],
         "receivers": [
@@ -296,8 +280,8 @@
             "type": "memory_limiter",
             "config": {
               "check_interval": "5s",
-              "limit_mib": 192,
-              "spike_limit_mib": 48
+              "limit_mib": 256,
+              "spike_limit_mib": 64
             }
           },
           {
@@ -328,15 +312,6 @@
               "tls": {
                 "ca_file": "${env:AR_IMMS_OTLP_CA_FILE}",
                 "insecure": false
-              },
-              "sending_queue": {
-                "enabled": true,
-                "num_consumers": 4,
-                "queue_size": 1000,
-                "storage": "file_storage/queue"
-              },
-              "retry_on_failure": {
-                "enabled": true
               }
             }
           }
@@ -355,6 +330,9 @@
       "template_id": "host-metrics-otlp",
       "name": "Host Metrics -> OTLP HTTP",
       "description": "Baseline Linux/Windows host telemetry pipeline collecting CPU, memory, disk, filesystem, load, and network metrics.",
+      "stack": "host",
+      "signal": "metrics",
+      "platforms": ["linux", "windows"],
       "defaults": {
         "collection_interval": "30s"
       },
@@ -447,6 +425,7 @@
       "template_id": "local-otlp-traces-logs",
       "name": "Local OTLP Traces & Logs -> OTLP HTTP",
       "description": "Accepts local host/container OTLP traces and logs on loopback with host resource detection and disk-backed persistent egress queue.",
+      "platforms": ["linux", "windows"],
       "defaults": {
         "grpc_endpoint": "127.0.0.1:4317",
         "http_endpoint": "127.0.0.1:4318"
@@ -572,6 +551,9 @@
       "template_id": "postgres-metrics-otlp",
       "name": "PostgreSQL Metrics -> OTLP HTTP",
       "description": "Collects PostgreSQL metrics using env-injected password credentials and exports via OTLP HTTP.",
+      "stack": "postgresql",
+      "signal": "metrics",
+      "platforms": ["linux", "windows"],
       "defaults": {
         "postgres_endpoint": "localhost:5432",
         "postgres_username": "postgres",
@@ -666,6 +648,9 @@
       "template_id": "prometheus-scrape-otlp",
       "name": "Prometheus Scrape -> OTLP HTTP",
       "description": "Scrapes application Prometheus endpoints and forwards metrics via OTLP HTTP.",
+      "stack": "application",
+      "signal": "metrics",
+      "platforms": ["linux", "windows"],
       "defaults": {
         "job_name": "app",
         "scrape_interval": "30s",
@@ -766,6 +751,9 @@
       "template_id": "redis-metrics-otlp",
       "name": "Redis Metrics -> OTLP HTTP",
       "description": "Collects Redis metrics using env-injected password credentials and exports via OTLP HTTP.",
+      "stack": "redis",
+      "signal": "metrics",
+      "platforms": ["linux", "windows"],
       "defaults": {
         "redis_endpoint": "localhost:6379",
         "collection_interval": "30s"
@@ -845,6 +833,547 @@
             "signal": "metrics",
             "receivers": ["redis"],
             "processors": ["memory_limiter", "batch"],
+            "exporters": ["otlp_http"]
+          }
+        ]
+      }
+    },
+    {
+      "template_id": "redis-logs-otlp",
+      "name": "Redis Server Logs -> OTLP HTTP",
+      "description": "Tails Redis server log files with durable file_storage checkpoints and host resource detection, exported via OTLP HTTP.",
+      "stack": "redis",
+      "signal": "logs",
+      "platforms": ["linux"],
+      "defaults": {
+        "log_glob": "/var/log/redis/*.log"
+      },
+      "params_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "log_glob": {
+            "type": "string",
+            "minLength": 1,
+            "default": "/var/log/redis/*.log"
+          }
+        }
+      },
+      "required_components": [
+        { "kind": "extension", "type": "bearertokenauth" },
+        { "kind": "extension", "type": "file_storage" },
+        { "kind": "receiver", "type": "filelog" },
+        { "kind": "processor", "type": "memory_limiter" },
+        { "kind": "processor", "type": "resourcedetection" },
+        { "kind": "processor", "type": "batch" },
+        { "kind": "exporter", "type": "otlp_http" }
+      ],
+      "draft": {
+        "schema_version": "v1",
+        "extensions": [
+          {
+            "type": "bearertokenauth",
+            "name": "otlp",
+            "config": {
+              "filename": "${env:AR_IMMS_OTLP_TOKEN_FILE}"
+            }
+          },
+          {
+            "type": "file_storage",
+            "name": "checkpoints",
+            "config": {
+              "directory": "${env:AR_IMMS_COLLECTOR_STORAGE_DIR}/checkpoints",
+              "create_directory": true
+            }
+          }
+        ],
+        "receivers": [
+          {
+            "type": "filelog",
+            "config": {
+              "include": ["{{log_glob}}"],
+              "start_at": "end",
+              "include_file_path": true,
+              "storage": "file_storage/checkpoints"
+            }
+          }
+        ],
+        "processors": [
+          {
+            "type": "memory_limiter",
+            "config": {
+              "check_interval": "5s",
+              "limit_mib": 256,
+              "spike_limit_mib": 64
+            }
+          },
+          {
+            "type": "resourcedetection",
+            "config": {
+              "detectors": ["system", "env"],
+              "override": false
+            }
+          },
+          {
+            "type": "batch",
+            "config": {
+              "send_batch_size": 512,
+              "timeout": "5s"
+            }
+          }
+        ],
+        "exporters": [
+          {
+            "type": "otlp_http",
+            "config": {
+              "endpoint": "https://${env:OTEL_GATEWAY_ENDPOINT}",
+              "encoding": "proto",
+              "compression": "gzip",
+              "auth": {
+                "authenticator": "bearertokenauth/otlp"
+              },
+              "tls": {
+                "ca_file": "${env:AR_IMMS_OTLP_CA_FILE}",
+                "insecure": false
+              }
+            }
+          }
+        ],
+        "pipelines": [
+          {
+            "signal": "logs",
+            "receivers": ["filelog"],
+            "processors": ["memory_limiter", "resourcedetection", "batch"],
+            "exporters": ["otlp_http"]
+          }
+        ]
+      }
+    },
+    {
+      "template_id": "postgres-logs-otlp",
+      "name": "PostgreSQL Logs -> OTLP HTTP",
+      "description": "Tails PostgreSQL log files with durable file_storage checkpoints and host resource detection, exported via OTLP HTTP.",
+      "stack": "postgresql",
+      "signal": "logs",
+      "platforms": ["linux"],
+      "defaults": {
+        "log_glob": "/var/log/postgresql/*.log"
+      },
+      "params_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "log_glob": {
+            "type": "string",
+            "minLength": 1,
+            "default": "/var/log/postgresql/*.log"
+          }
+        }
+      },
+      "required_components": [
+        { "kind": "extension", "type": "bearertokenauth" },
+        { "kind": "extension", "type": "file_storage" },
+        { "kind": "receiver", "type": "filelog" },
+        { "kind": "processor", "type": "memory_limiter" },
+        { "kind": "processor", "type": "resourcedetection" },
+        { "kind": "processor", "type": "batch" },
+        { "kind": "exporter", "type": "otlp_http" }
+      ],
+      "draft": {
+        "schema_version": "v1",
+        "extensions": [
+          {
+            "type": "bearertokenauth",
+            "name": "otlp",
+            "config": {
+              "filename": "${env:AR_IMMS_OTLP_TOKEN_FILE}"
+            }
+          },
+          {
+            "type": "file_storage",
+            "name": "checkpoints",
+            "config": {
+              "directory": "${env:AR_IMMS_COLLECTOR_STORAGE_DIR}/checkpoints",
+              "create_directory": true
+            }
+          }
+        ],
+        "receivers": [
+          {
+            "type": "filelog",
+            "config": {
+              "include": ["{{log_glob}}"],
+              "start_at": "end",
+              "include_file_path": true,
+              "storage": "file_storage/checkpoints"
+            }
+          }
+        ],
+        "processors": [
+          {
+            "type": "memory_limiter",
+            "config": {
+              "check_interval": "5s",
+              "limit_mib": 256,
+              "spike_limit_mib": 64
+            }
+          },
+          {
+            "type": "resourcedetection",
+            "config": {
+              "detectors": ["system", "env"],
+              "override": false
+            }
+          },
+          {
+            "type": "batch",
+            "config": {
+              "send_batch_size": 512,
+              "timeout": "5s"
+            }
+          }
+        ],
+        "exporters": [
+          {
+            "type": "otlp_http",
+            "config": {
+              "endpoint": "https://${env:OTEL_GATEWAY_ENDPOINT}",
+              "encoding": "proto",
+              "compression": "gzip",
+              "auth": {
+                "authenticator": "bearertokenauth/otlp"
+              },
+              "tls": {
+                "ca_file": "${env:AR_IMMS_OTLP_CA_FILE}",
+                "insecure": false
+              }
+            }
+          }
+        ],
+        "pipelines": [
+          {
+            "signal": "logs",
+            "receivers": ["filelog"],
+            "processors": ["memory_limiter", "resourcedetection", "batch"],
+            "exporters": ["otlp_http"]
+          }
+        ]
+      }
+    },
+    {
+      "template_id": "docker-logs-otlp",
+      "name": "Docker Container Logs -> OTLP HTTP",
+      "description": "Tails Docker JSON container logs with durable file_storage checkpoints and host resource detection, exported via OTLP HTTP.",
+      "stack": "docker",
+      "signal": "logs",
+      "platforms": ["linux"],
+      "defaults": {
+        "log_glob": "/var/lib/docker/containers/*/*-json.log"
+      },
+      "params_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "log_glob": {
+            "type": "string",
+            "minLength": 1,
+            "default": "/var/lib/docker/containers/*/*-json.log"
+          }
+        }
+      },
+      "required_components": [
+        { "kind": "extension", "type": "bearertokenauth" },
+        { "kind": "extension", "type": "file_storage" },
+        { "kind": "receiver", "type": "filelog" },
+        { "kind": "processor", "type": "memory_limiter" },
+        { "kind": "processor", "type": "resourcedetection" },
+        { "kind": "processor", "type": "batch" },
+        { "kind": "exporter", "type": "otlp_http" }
+      ],
+      "draft": {
+        "schema_version": "v1",
+        "extensions": [
+          {
+            "type": "bearertokenauth",
+            "name": "otlp",
+            "config": {
+              "filename": "${env:AR_IMMS_OTLP_TOKEN_FILE}"
+            }
+          },
+          {
+            "type": "file_storage",
+            "name": "checkpoints",
+            "config": {
+              "directory": "${env:AR_IMMS_COLLECTOR_STORAGE_DIR}/checkpoints",
+              "create_directory": true
+            }
+          }
+        ],
+        "receivers": [
+          {
+            "type": "filelog",
+            "config": {
+              "include": ["{{log_glob}}"],
+              "start_at": "end",
+              "include_file_path": true,
+              "storage": "file_storage/checkpoints"
+            }
+          }
+        ],
+        "processors": [
+          {
+            "type": "memory_limiter",
+            "config": {
+              "check_interval": "5s",
+              "limit_mib": 256,
+              "spike_limit_mib": 64
+            }
+          },
+          {
+            "type": "resourcedetection",
+            "config": {
+              "detectors": ["system", "env"],
+              "override": false
+            }
+          },
+          {
+            "type": "batch",
+            "config": {
+              "send_batch_size": 512,
+              "timeout": "5s"
+            }
+          }
+        ],
+        "exporters": [
+          {
+            "type": "otlp_http",
+            "config": {
+              "endpoint": "https://${env:OTEL_GATEWAY_ENDPOINT}",
+              "encoding": "proto",
+              "compression": "gzip",
+              "auth": {
+                "authenticator": "bearertokenauth/otlp"
+              },
+              "tls": {
+                "ca_file": "${env:AR_IMMS_OTLP_CA_FILE}",
+                "insecure": false
+              }
+            }
+          }
+        ],
+        "pipelines": [
+          {
+            "signal": "logs",
+            "receivers": ["filelog"],
+            "processors": ["memory_limiter", "resourcedetection", "batch"],
+            "exporters": ["otlp_http"]
+          }
+        ]
+      }
+    },
+    {
+      "template_id": "app-otlp-traces",
+      "name": "Application OTLP Traces -> OTLP HTTP",
+      "description": "Accepts local application OTLP traces on loopback with host resource detection, exported via OTLP HTTP.",
+      "stack": "application",
+      "signal": "traces",
+      "platforms": ["linux", "windows"],
+      "defaults": {
+        "grpc_endpoint": "127.0.0.1:4317",
+        "http_endpoint": "127.0.0.1:4318"
+      },
+      "params_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "grpc_endpoint": { "type": "string", "minLength": 1 },
+          "http_endpoint": { "type": "string", "minLength": 1 }
+        }
+      },
+      "required_components": [
+        { "kind": "extension", "type": "bearertokenauth" },
+        { "kind": "receiver", "type": "otlp" },
+        { "kind": "processor", "type": "memory_limiter" },
+        { "kind": "processor", "type": "resourcedetection" },
+        { "kind": "processor", "type": "batch" },
+        { "kind": "exporter", "type": "otlp_http" }
+      ],
+      "draft": {
+        "schema_version": "v1",
+        "extensions": [
+          {
+            "type": "bearertokenauth",
+            "name": "otlp",
+            "config": {
+              "filename": "${env:AR_IMMS_OTLP_TOKEN_FILE}"
+            }
+          }
+        ],
+        "receivers": [
+          {
+            "type": "otlp",
+            "config": {
+              "protocols": {
+                "grpc": {
+                  "endpoint": "{{grpc_endpoint}}"
+                },
+                "http": {
+                  "endpoint": "{{http_endpoint}}"
+                }
+              }
+            }
+          }
+        ],
+        "processors": [
+          {
+            "type": "memory_limiter",
+            "config": {
+              "check_interval": "5s",
+              "limit_mib": 256,
+              "spike_limit_mib": 64
+            }
+          },
+          {
+            "type": "resourcedetection",
+            "config": {
+              "detectors": ["system", "env"],
+              "override": false
+            }
+          },
+          {
+            "type": "batch",
+            "config": {
+              "send_batch_size": 512,
+              "timeout": "5s"
+            }
+          }
+        ],
+        "exporters": [
+          {
+            "type": "otlp_http",
+            "config": {
+              "endpoint": "https://${env:OTEL_GATEWAY_ENDPOINT}",
+              "encoding": "proto",
+              "compression": "gzip",
+              "auth": {
+                "authenticator": "bearertokenauth/otlp"
+              },
+              "tls": {
+                "ca_file": "${env:AR_IMMS_OTLP_CA_FILE}",
+                "insecure": false
+              }
+            }
+          }
+        ],
+        "pipelines": [
+          {
+            "signal": "traces",
+            "receivers": ["otlp"],
+            "processors": ["memory_limiter", "resourcedetection", "batch"],
+            "exporters": ["otlp_http"]
+          }
+        ]
+      }
+    },
+    {
+      "template_id": "app-otlp-logs",
+      "name": "Application OTLP Logs -> OTLP HTTP",
+      "description": "Accepts local application OTLP logs on loopback with host resource detection, exported via OTLP HTTP.",
+      "stack": "application",
+      "signal": "logs",
+      "platforms": ["linux", "windows"],
+      "defaults": {
+        "grpc_endpoint": "127.0.0.1:4317",
+        "http_endpoint": "127.0.0.1:4318"
+      },
+      "params_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "grpc_endpoint": { "type": "string", "minLength": 1 },
+          "http_endpoint": { "type": "string", "minLength": 1 }
+        }
+      },
+      "required_components": [
+        { "kind": "extension", "type": "bearertokenauth" },
+        { "kind": "receiver", "type": "otlp" },
+        { "kind": "processor", "type": "memory_limiter" },
+        { "kind": "processor", "type": "resourcedetection" },
+        { "kind": "processor", "type": "batch" },
+        { "kind": "exporter", "type": "otlp_http" }
+      ],
+      "draft": {
+        "schema_version": "v1",
+        "extensions": [
+          {
+            "type": "bearertokenauth",
+            "name": "otlp",
+            "config": {
+              "filename": "${env:AR_IMMS_OTLP_TOKEN_FILE}"
+            }
+          }
+        ],
+        "receivers": [
+          {
+            "type": "otlp",
+            "config": {
+              "protocols": {
+                "grpc": {
+                  "endpoint": "{{grpc_endpoint}}"
+                },
+                "http": {
+                  "endpoint": "{{http_endpoint}}"
+                }
+              }
+            }
+          }
+        ],
+        "processors": [
+          {
+            "type": "memory_limiter",
+            "config": {
+              "check_interval": "5s",
+              "limit_mib": 256,
+              "spike_limit_mib": 64
+            }
+          },
+          {
+            "type": "resourcedetection",
+            "config": {
+              "detectors": ["system", "env"],
+              "override": false
+            }
+          },
+          {
+            "type": "batch",
+            "config": {
+              "send_batch_size": 512,
+              "timeout": "5s"
+            }
+          }
+        ],
+        "exporters": [
+          {
+            "type": "otlp_http",
+            "config": {
+              "endpoint": "https://${env:OTEL_GATEWAY_ENDPOINT}",
+              "encoding": "proto",
+              "compression": "gzip",
+              "auth": {
+                "authenticator": "bearertokenauth/otlp"
+              },
+              "tls": {
+                "ca_file": "${env:AR_IMMS_OTLP_CA_FILE}",
+                "insecure": false
+              }
+            }
+          }
+        ],
+        "pipelines": [
+          {
+            "signal": "logs",
+            "receivers": ["otlp"],
+            "processors": ["memory_limiter", "resourcedetection", "batch"],
             "exporters": ["otlp_http"]
           }
         ]
