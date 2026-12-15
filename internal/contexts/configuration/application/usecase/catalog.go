@@ -45,6 +45,13 @@ type InstantiateTemplateResult struct {
 	DraftJSON          string
 	RawYAMLPreview     string
 	RequiredComponents []domain.ComponentRef
+	ReferencedEnvVars  []string
+}
+
+// InstantiateBundleRequest captures multi-template selection for deterministic bundling.
+type InstantiateBundleRequest struct {
+	Items       []port.TemplateBundleItem
+	InheritLive bool
 }
 
 // TemplateUseCase lists starter templates and creates independent Copy-on-Create Composer drafts.
@@ -97,7 +104,7 @@ func (uc TemplateUseCase) Instantiate(ctx context.Context, req InstantiateTempla
 	if err != nil {
 		return InstantiateTemplateResult{}, err
 	}
-	normalizedYAML, _, components, err := runInspectionPipeline(uc.Guard, uc.PathGuard, uc.Extractor, compiledYAML)
+	normalizedYAML, envVars, components, err := runInspectionPipeline(uc.Guard, uc.PathGuard, uc.Extractor, compiledYAML)
 	if err != nil {
 		return InstantiateTemplateResult{}, err
 	}
@@ -108,5 +115,41 @@ func (uc TemplateUseCase) Instantiate(ctx context.Context, req InstantiateTempla
 		DraftJSON:          draft.DraftJSON,
 		RawYAMLPreview:     normalizedYAML,
 		RequiredComponents: components,
+		ReferencedEnvVars:  domain.FilterUserEnvVars(envVars),
+	}, nil
+}
+
+// InstantiateBundle instantiates multiple starter templates, merges them deterministically,
+// compiles the combined YAML preview, and enforces Secret Guard and Path Guard checks.
+func (uc TemplateUseCase) InstantiateBundle(ctx context.Context, req InstantiateBundleRequest) (InstantiateTemplateResult, error) {
+	if ctx == nil {
+		return InstantiateTemplateResult{}, fmt.Errorf("%w: context is required", domain.ErrInvalidRequest)
+	}
+	if req.InheritLive {
+		return InstantiateTemplateResult{}, domain.ErrLiveTemplateInheritance()
+	}
+	if uc.Templates == nil || uc.Compiler == nil || uc.Guard == nil || uc.Extractor == nil {
+		return InstantiateTemplateResult{}, fmt.Errorf("%w: template dependencies are incomplete", domain.ErrStoreUnavailable)
+	}
+	draft, err := uc.Templates.InstantiateBundle(ctx, req.Items)
+	if err != nil {
+		return InstantiateTemplateResult{}, err
+	}
+	compiledYAML, err := uc.Compiler.Compile(ctx, draft.DraftJSON)
+	if err != nil {
+		return InstantiateTemplateResult{}, err
+	}
+	normalizedYAML, envVars, components, err := runInspectionPipeline(uc.Guard, uc.PathGuard, uc.Extractor, compiledYAML)
+	if err != nil {
+		return InstantiateTemplateResult{}, err
+	}
+	if len(components) == 0 {
+		components = domain.CanonicalizeComponents(draft.RequiredComponents)
+	}
+	return InstantiateTemplateResult{
+		DraftJSON:          draft.DraftJSON,
+		RawYAMLPreview:     normalizedYAML,
+		RequiredComponents: components,
+		ReferencedEnvVars:  domain.FilterUserEnvVars(envVars),
 	}, nil
 }

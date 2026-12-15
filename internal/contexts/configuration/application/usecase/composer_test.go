@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -70,6 +71,16 @@ func (s *stubTemplateRepo) Instantiate(_ context.Context, templateID string, par
 		DraftJSON: s.draft,
 		RequiredComponents: []domain.ComponentRef{
 			{Kind: domain.KindReceiver, Type: "host_metrics"},
+			{Kind: domain.KindExporter, Type: "otlp_http"},
+		},
+	}, nil
+}
+
+func (s *stubTemplateRepo) InstantiateBundle(_ context.Context, _ []port.TemplateBundleItem) (port.InstantiatedDraft, error) {
+	return port.InstantiatedDraft{
+		DraftJSON: s.draft,
+		RequiredComponents: []domain.ComponentRef{
+			{Kind: domain.KindReceiver, Type: "redis"},
 			{Kind: domain.KindExporter, Type: "otlp_http"},
 		},
 	}, nil
@@ -205,13 +216,30 @@ func TestTemplateUseCase(t *testing.T) {
 		t.Fatalf("expected secret guard error, got %v", err)
 	}
 
-	// Happy Copy-on-Create snapshot.
-	res, err := uc.Instantiate(context.Background(), InstantiateTemplateRequest{TemplateID: "host-metrics-otlp"})
+	// Happy Copy-on-Create snapshot filters agent-injected env vars and preserves user env vars.
+	ucWithEnv := uc
+	ucWithEnv.Guard = spyGuard{envVars: []string{"AR_IMMS_OTLP_TOKEN_FILE", "OTEL_GATEWAY_ENDPOINT", "REDIS_PASSWORD"}}
+	res, err := ucWithEnv.Instantiate(context.Background(), InstantiateTemplateRequest{TemplateID: "host-metrics-otlp"})
 	if err != nil {
 		t.Fatalf("expected instantiate success, got %v", err)
 	}
-	if res.DraftJSON != `{"schema_version":"v1"}` || len(res.RequiredComponents) != 1 {
+	if res.DraftJSON != `{"schema_version":"v1"}` || len(res.RequiredComponents) != 1 || !slices.Equal(res.ReferencedEnvVars, []string{"REDIS_PASSWORD"}) {
 		t.Fatalf("unexpected instantiate result: %+v", res)
+	}
+
+	// Bundle instantiation rejects inherit_live and preserves user env vars.
+	_, err = ucWithEnv.InstantiateBundle(context.Background(), InstantiateBundleRequest{
+		Items:       []port.TemplateBundleItem{{TemplateID: "redis-metrics-otlp"}},
+		InheritLive: true,
+	})
+	if !errors.As(err, &be) || be.Tag != "BRANCH[G03-P01-LiveTemplateInheritance]" {
+		t.Fatalf("expected BRANCH[G03-P01-LiveTemplateInheritance] on bundle, got %v", err)
+	}
+	bundleRes, err := ucWithEnv.InstantiateBundle(context.Background(), InstantiateBundleRequest{
+		Items: []port.TemplateBundleItem{{TemplateID: "redis-metrics-otlp"}},
+	})
+	if err != nil || !slices.Equal(bundleRes.ReferencedEnvVars, []string{"REDIS_PASSWORD"}) {
+		t.Fatalf("unexpected bundle result: %+v err=%v", bundleRes, err)
 	}
 }
 
@@ -222,7 +250,7 @@ func TestComposeRevisionUseCase(t *testing.T) {
 
 	uc := ComposeRevisionUseCase{
 		Compiler:  stubCompiler{yaml: compiledYAML},
-		Guard:     spyGuard{envVars: []string{"OTLP_HTTP_ENDPOINT"}},
+		Guard:     spyGuard{envVars: []string{"AR_IMMS_OTLP_CA_FILE", "OTLP_HTTP_ENDPOINT", "OTEL_GATEWAY_ENDPOINT"}},
 		Extractor: spyExtractor{refs: []domain.ComponentRef{{Kind: domain.KindExporter, Type: "otlp_http"}, {Kind: domain.KindReceiver, Type: "host_metrics"}}},
 		Validator: spyValidator{res: port.ValidationResult{Valid: false, Diagnostics: []string{"bad pipeline"}}},
 		Store:     store,
@@ -237,7 +265,7 @@ func TestComposeRevisionUseCase(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected dry_run validation failure as report, got error %v", err)
 	}
-	if dryFail.Valid || dryFail.Revision != nil || store.calls != 0 || len(dryFail.Diagnostics) != 1 {
+	if dryFail.Valid || dryFail.Revision != nil || store.calls != 0 || len(dryFail.Diagnostics) != 1 || !slices.Equal(dryFail.ReferencedEnvVars, []string{"OTLP_HTTP_ENDPOINT"}) {
 		t.Fatalf("unexpected dryFail result: %+v calls=%d", dryFail, store.calls)
 	}
 

@@ -24,6 +24,7 @@ type ComposeRevisionResult struct {
 	Valid              bool
 	RawYAML            string
 	RequiredComponents []domain.ComponentRef
+	ReferencedEnvVars  []string
 	Diagnostics        []string
 	Revision           *domain.Revision
 	Deduplicated       bool
@@ -96,11 +97,13 @@ func (uc ComposeRevisionUseCase) Execute(ctx context.Context, req ComposeRevisio
 		return ComposeRevisionResult{}, err
 	}
 
+	userEnvVars := domain.FilterUserEnvVars(envVars)
 	if req.DryRun {
 		return ComposeRevisionResult{
 			Valid:              valRes.Valid,
 			RawYAML:            normalized,
 			RequiredComponents: components,
+			ReferencedEnvVars:  userEnvVars,
 			Diagnostics:        valRes.Diagnostics,
 		}, nil
 	}
@@ -122,6 +125,7 @@ func (uc ComposeRevisionUseCase) Execute(ctx context.Context, req ComposeRevisio
 		SHA256:             domain.ComputeSHA256(normalized),
 		RawYAML:            normalized,
 		RequiredComponents: components,
+		ReferencedEnvVars:  userEnvVars,
 		Source:             domain.RevisionSourceComposer,
 		Status:             domain.RevisionStatusValidated,
 		Description:        description,
@@ -132,10 +136,14 @@ func (uc ComposeRevisionUseCase) Execute(ctx context.Context, req ComposeRevisio
 	if err != nil {
 		return ComposeRevisionResult{}, err
 	}
+	if len(stored.ReferencedEnvVars) == 0 && len(userEnvVars) > 0 {
+		stored.ReferencedEnvVars = append([]string(nil), userEnvVars...)
+	}
 	return ComposeRevisionResult{
 		Valid:              true,
 		RawYAML:            stored.RawYAML,
 		RequiredComponents: stored.RequiredComponents,
+		ReferencedEnvVars:  userEnvVars,
 		Revision:           &stored,
 		Deduplicated:       deduplicated,
 	}, nil

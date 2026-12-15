@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -94,7 +95,7 @@ func dialBufConn(t *testing.T, val port.ConfigValidator) (fleetconfigv1.Configur
 			Extractor: extractor,
 			Validator: val,
 		},
-		Queries: usecase.QueryRevisionUseCase{Store: store},
+		Queries: usecase.QueryRevisionUseCase{Store: store, Guard: guard},
 		Catalog: usecase.ListCatalogComponentsUseCase{Catalog: catRepo},
 		Templates: usecase.TemplateUseCase{
 			Templates: catRepo,
@@ -313,29 +314,40 @@ func TestConfigurationServiceCatalogTemplatesAndComposerE2E(t *testing.T) {
 	if err != nil || catAll.GetCatalogVersion() != "v0.2.0" || len(catAll.GetItems()) != 25 {
 		t.Fatalf("unexpected ListCatalogComponents response: %+v err=%v", catAll, err)
 	}
-	var sawDockerStats, sawHostMetrics, sawOpAMPManaged bool
+	var sawDockerStats, sawHostMetrics, sawOpAMPManaged, sawJournaldLinux bool
 	for _, item := range catAll.GetItems() {
 		switch {
 		case item.GetKind() == "receiver" && item.GetType() == "docker_stats":
 			sawDockerStats = true
 		case item.GetKind() == "receiver" && item.GetType() == "host_metrics":
 			sawHostMetrics = true
+		case item.GetKind() == "receiver" && item.GetType() == "journald" && slices.Equal(item.GetPlatforms(), []string{"linux"}):
+			sawJournaldLinux = true
 		case item.GetKind() == "extension" && item.GetType() == "opamp" && item.GetSupervisorManaged():
 			sawOpAMPManaged = true
 		}
 	}
-	if !sawDockerStats || !sawHostMetrics || !sawOpAMPManaged {
-		t.Fatalf("missing expected catalog flags docker_stats=%v host_metrics=%v opamp=%v", sawDockerStats, sawHostMetrics, sawOpAMPManaged)
+	if !sawDockerStats || !sawHostMetrics || !sawOpAMPManaged || !sawJournaldLinux {
+		t.Fatalf("missing expected catalog flags docker_stats=%v host_metrics=%v opamp=%v journald=%v", sawDockerStats, sawHostMetrics, sawOpAMPManaged, sawJournaldLinux)
 	}
 
-	// 2. ListTemplates pagination (8 starter templates)
-	p1, err := client.ListTemplates(context.Background(), &fleetconfigv1.ListTemplatesRequest{Limit: 5})
-	if err != nil || len(p1.GetItems()) != 5 || p1.GetNextCursor() == "" {
+	// 2. ListTemplates pagination (13 starter templates)
+	p1, err := client.ListTemplates(context.Background(), &fleetconfigv1.ListTemplatesRequest{Limit: 10})
+	if err != nil || len(p1.GetItems()) != 10 || p1.GetNextCursor() == "" {
 		t.Fatalf("unexpected templates page1: %+v err=%v", p1, err)
 	}
-	p2, err := client.ListTemplates(context.Background(), &fleetconfigv1.ListTemplatesRequest{Cursor: p1.GetNextCursor(), Limit: 5})
+	p2, err := client.ListTemplates(context.Background(), &fleetconfigv1.ListTemplatesRequest{Cursor: p1.GetNextCursor(), Limit: 10})
 	if err != nil || len(p2.GetItems()) != 3 || p2.GetNextCursor() != "" {
 		t.Fatalf("unexpected templates page2: %+v err=%v", p2, err)
+	}
+	var sawRedisMetrics bool
+	for _, tpl := range append(p1.GetItems(), p2.GetItems()...) {
+		if tpl.GetTemplateId() == "redis-metrics-otlp" && tpl.GetStack() == "redis" && tpl.GetSignal() == "metrics" {
+			sawRedisMetrics = true
+		}
+	}
+	if !sawRedisMetrics {
+		t.Fatalf("expected redis-metrics-otlp stack/signal metadata in ListTemplates")
 	}
 
 	// 3. InstantiateTemplate Copy-on-Create + inherit_live branch guard
@@ -429,6 +441,58 @@ func TestConfigurationServiceCatalogTemplatesAndComposerE2E(t *testing.T) {
 	if status.Code(err) != codes.FailedPrecondition || extractBranchTag(err) != "BRANCH[G02-P04-VaultKMSSecretInjection]" {
 		t.Fatalf("expected SecretLiteralDetected branch, got %v", err)
 	}
+
+	// 10. InstantiateTemplateBundle (Redis metrics + logs) + Compose + GetRevision expose referenced_env_vars.
+	bundle, err := client.InstantiateTemplateBundle(context.Background(), &fleetconfigv1.InstantiateTemplateBundleRequest{
+		Items: []*fleetconfigv1.TemplateBundleItem{
+			{TemplateId: "redis-metrics-otlp", ParamsJson: `{}`},
+			{TemplateId: "redis-logs-otlp", ParamsJson: `{}`},
+		},
+	})
+	if err != nil || !slices.Equal(bundle.GetReferencedEnvVars(), []string{"REDIS_PASSWORD"}) {
+		t.Fatalf("unexpected InstantiateTemplateBundle response: %+v err=%v", bundle, err)
+	}
+	dryBundle, err := client.ComposeRevision(context.Background(), &fleetconfigv1.ComposeRevisionRequest{
+		ComposerJson: bundle.GetDraftJson(),
+		DryRun:       true,
+	})
+	if err != nil || !dryBundle.GetValid() || !slices.Equal(dryBundle.GetReferencedEnvVars(), []string{"REDIS_PASSWORD"}) {
+		t.Fatalf("unexpected dry_run bundle compose: %+v err=%v", dryBundle, err)
+	}
+	savedBundle, err := client.ComposeRevision(actorCtx, &fleetconfigv1.ComposeRevisionRequest{
+		ComposerJson: bundle.GetDraftJson(),
+		DryRun:       false,
+		Description:  "Redis metrics and logs bundle",
+	})
+	if err != nil || !slices.Equal(savedBundle.GetReferencedEnvVars(), []string{"REDIS_PASSWORD"}) || !slices.Equal(savedBundle.GetRevision().GetReferencedEnvVars(), []string{"REDIS_PASSWORD"}) {
+		t.Fatalf("unexpected saved bundle compose: %+v err=%v", savedBundle, err)
+	}
+	fetchedBundle, err := client.GetRevision(context.Background(), &fleetconfigv1.GetRevisionRequest{
+		RevisionId: savedBundle.GetRevision().GetRevisionId(),
+	})
+	if err != nil || !slices.Equal(fetchedBundle.GetRevision().GetReferencedEnvVars(), []string{"REDIS_PASSWORD"}) {
+		t.Fatalf("expected GetRevision to return referenced_env_vars [REDIS_PASSWORD], got %+v err=%v", fetchedBundle, err)
+	}
+
+	// 11. Bundle conflict returns InvalidArgument with TEMPLATE_BUNDLE_CONFLICT ErrorInfo reason.
+	_, err = client.InstantiateTemplateBundle(context.Background(), &fleetconfigv1.InstantiateTemplateBundleRequest{
+		Items: []*fleetconfigv1.TemplateBundleItem{
+			{TemplateId: "redis-metrics-otlp", ParamsJson: `{}`},
+			{TemplateId: "local-otlp-traces-logs", ParamsJson: `{}`},
+		},
+	})
+	if status.Code(err) != codes.InvalidArgument || extractErrorReason(err) != "TEMPLATE_BUNDLE_CONFLICT" {
+		t.Fatalf("expected InvalidArgument + TEMPLATE_BUNDLE_CONFLICT, got %v", err)
+	}
+}
+
+func extractErrorReason(err error) string {
+	for _, detail := range status.Convert(err).Details() {
+		if ei, ok := detail.(*errdetails.ErrorInfo); ok {
+			return ei.GetReason()
+		}
+	}
+	return ""
 }
 
 func extractBranchTag(err error) string {

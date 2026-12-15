@@ -178,6 +178,7 @@ func (h *Handler) ListCatalogComponents(ctx context.Context, req *fleetconfigv1.
 			SupportedSignals:  append([]string(nil), item.SupportedSignals...),
 			JsonSchema:        item.JSONSchema,
 			SupervisorManaged: item.SupervisorManaged,
+			Platforms:         append([]string(nil), item.Platforms...),
 		})
 	}
 	return &fleetconfigv1.ListCatalogComponentsResponse{
@@ -206,6 +207,9 @@ func (h *Handler) ListTemplates(ctx context.Context, req *fleetconfigv1.ListTemp
 			Description:        tmpl.Description,
 			ParamsSchemaJson:   tmpl.ParamsSchemaJSON,
 			RequiredComponents: toProtoComponents(tmpl.RequiredComponents),
+			Stack:              tmpl.Stack,
+			Signal:             tmpl.Signal,
+			Platforms:          append([]string(nil), tmpl.Platforms...),
 		})
 	}
 	return &fleetconfigv1.ListTemplatesResponse{
@@ -231,6 +235,34 @@ func (h *Handler) InstantiateTemplate(ctx context.Context, req *fleetconfigv1.In
 		DraftJson:          res.DraftJSON,
 		RawYamlPreview:     res.RawYAMLPreview,
 		RequiredComponents: toProtoComponents(res.RequiredComponents),
+		ReferencedEnvVars:  append([]string(nil), res.ReferencedEnvVars...),
+	}, nil
+}
+
+// InstantiateTemplateBundle materializes and merges multiple Copy-on-Create starter templates.
+func (h *Handler) InstantiateTemplateBundle(ctx context.Context, req *fleetconfigv1.InstantiateTemplateBundleRequest) (*fleetconfigv1.InstantiateTemplateBundleResponse, error) {
+	if req == nil {
+		return nil, mapError(fmt.Errorf("%w: request is required", domain.ErrInvalidRequest))
+	}
+	items := make([]port.TemplateBundleItem, 0, len(req.GetItems()))
+	for _, item := range req.GetItems() {
+		items = append(items, port.TemplateBundleItem{
+			TemplateID: item.GetTemplateId(),
+			ParamsJSON: item.GetParamsJson(),
+		})
+	}
+	res, err := h.templates.InstantiateBundle(ctx, usecase.InstantiateBundleRequest{
+		Items:       items,
+		InheritLive: req.GetInheritLive(),
+	})
+	if err != nil {
+		return nil, mapError(err)
+	}
+	return &fleetconfigv1.InstantiateTemplateBundleResponse{
+		DraftJson:          res.DraftJSON,
+		RawYamlPreview:     res.RawYAMLPreview,
+		RequiredComponents: toProtoComponents(res.RequiredComponents),
+		ReferencedEnvVars:  append([]string(nil), res.ReferencedEnvVars...),
 	}, nil
 }
 
@@ -262,6 +294,7 @@ func (h *Handler) ComposeRevision(ctx context.Context, req *fleetconfigv1.Compos
 		RequiredComponents: toProtoComponents(res.RequiredComponents),
 		Diagnostics:        res.Diagnostics,
 		Deduplicated:       res.Deduplicated,
+		ReferencedEnvVars:  append([]string(nil), res.ReferencedEnvVars...),
 	}
 	if res.Revision != nil {
 		resp.Revision = toProtoRevision(*res.Revision)
@@ -284,6 +317,7 @@ func toProtoRevision(rev domain.Revision) *fleetconfigv1.Revision {
 		Description:        rev.Description,
 		CreatedBy:          rev.CreatedBy,
 		CreatedAt:          timestamppb.New(rev.CreatedAt),
+		ReferencedEnvVars:  append([]string(nil), rev.ReferencedEnvVars...),
 	}
 }
 
