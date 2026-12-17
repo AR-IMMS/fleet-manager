@@ -24,6 +24,7 @@ type EnrollmentRoutes struct {
 	otlp           *OTLPIntrospectionHandler
 	rotate         *CredentialRotationHandler
 	desiredPackage *DesiredPackageHandler
+	packageStatus  *PackageStatusHandler
 }
 
 // NewEnrollmentRoutes constructs the Agent and OTLP HTTP routes.
@@ -43,7 +44,14 @@ func NewEnrollmentRoutes(dependencies *EnrollmentUseCases) (*EnrollmentRoutes, e
 	if dependencies.Verifier != nil {
 		routes.desiredPackage = &DesiredPackageHandler{
 			verifier: dependencies.Verifier,
+			perAgent: dependencies.PerAgentDesiredPackages,
 			catalog:  dependencies.DesiredPackages,
+		}
+		if dependencies.PackageStatusRecorder != nil {
+			routes.packageStatus = &PackageStatusHandler{
+				verifier: dependencies.Verifier,
+				recorder: dependencies.PackageStatusRecorder,
+			}
 		}
 	}
 	return routes, nil
@@ -59,6 +67,9 @@ func (h *EnrollmentRoutes) Mount(router chi.Router) {
 	}
 	if h.desiredPackage != nil {
 		router.Get("/v1/agents/self/desired-package", h.desiredPackage.desiredPackage)
+	}
+	if h.packageStatus != nil {
+		router.Post("/v1/agents/self/package-status", h.packageStatus.reportPackageStatus)
 	}
 	router.Post("/v1/enrollment/exchanges", h.agent.exchange)
 	router.Post("/v1/enrollment/recoveries", h.agent.recover)
@@ -140,9 +151,11 @@ func writeEnrollmentProblem(w http.ResponseWriter, r *http.Request, status int, 
 
 // EnrollmentUseCases holds explicit HTTP handler dependencies, not business behavior.
 type EnrollmentUseCases struct {
-	Exchange        usecase.ExchangeInvitationUseCase
-	Recover         usecase.RecoverEnrollmentUseCase
-	RotateOTLP      *usecase.RotateOTLPCredentialUseCase
-	Verifier        port.IdentityVerifier
-	DesiredPackages *DesiredPackageCatalog
+	Exchange                usecase.ExchangeInvitationUseCase
+	Recover                 usecase.RecoverEnrollmentUseCase
+	RotateOTLP              *usecase.RotateOTLPCredentialUseCase
+	Verifier                port.IdentityVerifier
+	DesiredPackages         *DesiredPackageCatalog
+	PerAgentDesiredPackages port.PerAgentDesiredPackageReader
+	PackageStatusRecorder   port.PackageStatusRecorder
 }

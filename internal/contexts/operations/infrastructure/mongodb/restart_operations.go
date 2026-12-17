@@ -47,6 +47,9 @@ func InitializeSchema(ctx context.Context, database *mongo.Database) error {
 	if _, err := database.Collection(restartOperationsCollection).Indexes().CreateMany(ctx, indexes); err != nil {
 		return fmt.Errorf("create operations %q indexes: %w", restartOperationsCollection, err)
 	}
+	if err := initializePackageSchemas(ctx, database); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -57,6 +60,7 @@ type MongoRestartOperationStore struct {
 
 type restartOperationDoc struct {
 	OperationID               string     `bson:"_id"`
+	OperationType             string     `bson:"operation_type,omitempty"`
 	AgentID                   string     `bson:"agent_id"`
 	IdempotencyKey            string     `bson:"idempotency_key"`
 	ActorID                   string     `bson:"actor_id"`
@@ -67,6 +71,13 @@ type restartOperationDoc struct {
 	VerifyDeadline            time.Time  `bson:"verify_deadline"`
 	VerifiedAt                *time.Time `bson:"verified_at,omitempty"`
 	LastError                 string     `bson:"last_error,omitempty"`
+	PackageName               string     `bson:"package_name,omitempty"`
+	PreviousVersion           string     `bson:"previous_version,omitempty"`
+	TargetVersion             string     `bson:"target_version,omitempty"`
+	NewVersion                string     `bson:"new_version,omitempty"`
+	TargetSHA256              string     `bson:"target_sha256,omitempty"`
+	PackageStatus             string     `bson:"package_status,omitempty"`
+	RolledBack                bool       `bson:"rolled_back,omitempty"`
 }
 
 // NewMongoRestartOperationStore constructs a MongoDB-backed RestartOperationStore.
@@ -140,6 +151,9 @@ func (s *MongoRestartOperationStore) UpdateVerification(ctx context.Context, op 
 		"new_start_time_unix_nano":      doc.NewStartTimeUnixNano,
 		"verified_at":                   doc.VerifiedAt,
 		"last_error":                    doc.LastError,
+		"new_version":                   doc.NewVersion,
+		"package_status":                doc.PackageStatus,
+		"rolled_back":                   doc.RolledBack,
 	}}
 	res, err := s.collection.UpdateByID(ctx, doc.OperationID, update)
 	if err != nil {
@@ -195,6 +209,7 @@ func toRestartDoc(op domain.RestartOperation) restartOperationDoc {
 	}
 	return restartOperationDoc{
 		OperationID:               op.OperationID,
+		OperationType:             string(op.EffectiveType()),
 		AgentID:                   op.AgentID,
 		IdempotencyKey:            op.IdempotencyKey,
 		ActorID:                   op.ActorID,
@@ -205,6 +220,13 @@ func toRestartDoc(op domain.RestartOperation) restartOperationDoc {
 		VerifyDeadline:            op.VerifyDeadline.UTC().Truncate(time.Millisecond),
 		VerifiedAt:                verified,
 		LastError:                 domain.RedactText(op.LastError),
+		PackageName:               op.PackageName,
+		PreviousVersion:           op.PreviousVersion,
+		TargetVersion:             op.TargetVersion,
+		NewVersion:                op.NewVersion,
+		TargetSHA256:              op.TargetSHA256,
+		PackageStatus:             string(op.PackageStatus),
+		RolledBack:                op.RolledBack,
 	}
 }
 
@@ -213,8 +235,13 @@ func fromRestartDoc(doc restartOperationDoc) domain.RestartOperation {
 	if doc.VerifiedAt != nil {
 		verified = doc.VerifiedAt.UTC()
 	}
+	opType := domain.OperationType(doc.OperationType)
+	if opType == "" {
+		opType = domain.OperationTypeCollectorRestart
+	}
 	return domain.RestartOperation{
 		OperationID:               doc.OperationID,
+		OperationType:             opType,
 		AgentID:                   doc.AgentID,
 		IdempotencyKey:            doc.IdempotencyKey,
 		ActorID:                   doc.ActorID,
@@ -225,5 +252,12 @@ func fromRestartDoc(doc restartOperationDoc) domain.RestartOperation {
 		VerifyDeadline:            doc.VerifyDeadline.UTC(),
 		VerifiedAt:                verified,
 		LastError:                 doc.LastError,
+		PackageName:               doc.PackageName,
+		PreviousVersion:           doc.PreviousVersion,
+		TargetVersion:             doc.TargetVersion,
+		NewVersion:                doc.NewVersion,
+		TargetSHA256:              doc.TargetSHA256,
+		PackageStatus:             domain.PackageStatus(doc.PackageStatus),
+		RolledBack:                doc.RolledBack,
 	}
 }

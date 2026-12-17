@@ -31,9 +31,9 @@ func mapError(err error) error {
 	}
 
 	switch {
-	case errors.Is(err, domain.ErrInvalidRequest), errors.Is(err, domain.ErrInvalidDraftYAML):
+	case errors.Is(err, domain.ErrInvalidRequest), errors.Is(err, domain.ErrInvalidDraftYAML), errors.Is(err, domain.ErrUnsupportedUpgradePackage):
 		return status.Error(codes.InvalidArgument, err.Error())
-	case errors.Is(err, domain.ErrOperationNotFound):
+	case errors.Is(err, domain.ErrOperationNotFound), errors.Is(err, domain.ErrPackageReleaseNotFound):
 		return status.Error(codes.NotFound, err.Error())
 	case errors.Is(err, domain.ErrAgentOffline),
 		errors.Is(err, domain.ErrCapabilityUnsupported),

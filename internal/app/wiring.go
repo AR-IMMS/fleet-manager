@@ -20,6 +20,7 @@ import (
 	identityopamp "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/delivery/opamp"
 	identitymongo "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/infrastructure/mongodb"
 	identitynats "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/infrastructure/nats"
+	opsport "github.com/AR-IMMS/fleet-manager/internal/contexts/operations/application/port"
 	opsusecase "github.com/AR-IMMS/fleet-manager/internal/contexts/operations/application/usecase"
 	opsgrpc "github.com/AR-IMMS/fleet-manager/internal/contexts/operations/delivery/grpc"
 	opsadapters "github.com/AR-IMMS/fleet-manager/internal/contexts/operations/infrastructure/adapters"
@@ -30,6 +31,7 @@ import (
 	httpserver "github.com/AR-IMMS/fleet-manager/internal/platform/httpserver"
 	"github.com/AR-IMMS/fleet-manager/internal/platform/mongodb"
 	platformnats "github.com/AR-IMMS/fleet-manager/internal/platform/nats"
+	"github.com/AR-IMMS/fleet-manager/internal/platform/s3presign"
 )
 
 // runtimeState holds the components needed by application orchestration.
@@ -180,6 +182,41 @@ func wireRuntime(
 		if pkgErr != nil {
 			return runtime, fmt.Errorf("load desired package catalog: %w", pkgErr)
 		}
+		opsStore, opsStoreErr := opsmongo.NewMongoRestartOperationStore(db.Handle())
+		if opsStoreErr != nil {
+			return runtime, fmt.Errorf("initialize operations store: %w", opsStoreErr)
+		}
+		opsReleaseStore, relStoreErr := opsmongo.NewMongoPackageReleaseStore(db.Handle())
+		if relStoreErr != nil {
+			return runtime, fmt.Errorf("initialize package release store: %w", relStoreErr)
+		}
+		if err := opsReleaseStore.SeedFromJSON(ctx, cfg.Artifacts.PackageReleasesFile, cfg.Artifacts.PackageReleasesJSON); err != nil {
+			return runtime, fmt.Errorf("seed package releases: %w", err)
+		}
+		opsDesiredStore, desStoreErr := opsmongo.NewMongoAgentDesiredPackageStore(db.Handle())
+		if desStoreErr != nil {
+			return runtime, fmt.Errorf("initialize desired package store: %w", desStoreErr)
+		}
+		var opsPresigner opsport.ArtifactPresigner
+		if cfg.Artifacts.Enabled() {
+			signer, signErr := s3presign.NewPresigner(s3presign.Options{
+				Endpoint:        cfg.Artifacts.S3Endpoint,
+				PublicEndpoint:  cfg.Artifacts.PublicEndpoint,
+				Region:          cfg.Artifacts.S3Region,
+				Bucket:          cfg.Artifacts.S3Bucket,
+				UsePathStyle:    cfg.Artifacts.S3UsePathStyle,
+				AccessKeyID:     cfg.Artifacts.S3AccessKeyID,
+				SecretAccessKey: cfg.Artifacts.S3SecretAccessKey,
+				PresignTTL:      cfg.Artifacts.PresignTTL,
+			})
+			if signErr != nil {
+				return runtime, fmt.Errorf("initialize artifact presigner: %w", signErr)
+			}
+			if signer != nil {
+				opsPresigner = opsadapters.S3ArtifactPresigner{Signer: signer}
+			}
+		}
+		opsAudit := auditEmitFunc(runtime.natsClient, logger)
 		routes, handlerErr := identityhttp.NewEnrollmentRoutes(&identityhttp.EnrollmentUseCases{
 			Exchange: usecase.ExchangeInvitationUseCase{
 				Store:            enrollmentStore,
@@ -193,10 +230,18 @@ func wireRuntime(
 			RotateOTLP: &usecase.RotateOTLPCredentialUseCase{
 				Verifier: runtime.credentialStore,
 				Rotator:  runtime.credentialStore,
-				Audit:    auditEmitFunc(runtime.natsClient, logger),
+				Audit:    opsAudit,
 			},
-			Verifier:        runtime.credentialStore,
-			DesiredPackages: desiredPackages,
+			Verifier:                runtime.credentialStore,
+			DesiredPackages:         desiredPackages,
+			PerAgentDesiredPackages: desiredPackageBridge{store: opsDesiredStore},
+			PackageStatusRecorder: packageStatusBridge{
+				uc: opsusecase.ReportPackageStatusUseCase{
+					Store:   opsStore,
+					Desired: opsDesiredStore,
+					Audit:   opsAudit,
+				},
+			},
 		})
 		if handlerErr != nil {
 			return runtime, fmt.Errorf("initialize enrollment HTTP adapter: %w", handlerErr)
@@ -278,10 +323,6 @@ func wireRuntime(
 			return runtime, rolloutErr
 		}
 		rolloutGRPCHandler := rolloutDeps.grpcHandler
-		opsStore, opsStoreErr := opsmongo.NewMongoRestartOperationStore(db.Handle())
-		if opsStoreErr != nil {
-			return runtime, fmt.Errorf("initialize operations store: %w", opsStoreErr)
-		}
 		opsControl := opsadapters.IdentityControlClient{
 			Registry: registry,
 			Router:   router,
@@ -292,7 +333,11 @@ func wireRuntime(
 			Router:   router,
 		}
 		if callbacks != nil {
-			healthObserver := newQueuedHealthObserver(opsusecase.RestartHealthReconciler{Store: opsStore}, logger)
+			healthObserver := newQueuedHealthObserver(opsusecase.RestartHealthReconciler{
+				Store:   opsStore,
+				Desired: opsDesiredStore,
+				Audit:   opsAudit,
+			}, logger)
 			registry.SetHealthObserver(healthObserver)
 			resources.add("health observer", healthObserver.Stop)
 		}
@@ -312,12 +357,18 @@ func wireRuntime(
 				Control: opsControl,
 			},
 			Restart: opsusecase.RestartCollectorUseCase{
-				Control: opsControl,
-				Store:   opsStore,
+				Control:   opsControl,
+				Store:     opsStore,
+				Releases:  opsReleaseStore,
+				Desired:   opsDesiredStore,
+				Presigner: opsPresigner,
+				Audit:     opsAudit,
 			},
 			RestartQuery: opsusecase.GetRestartOperationUseCase{
 				Control: opsControl,
 				Store:   opsStore,
+				Desired: opsDesiredStore,
+				Audit:   opsAudit,
 			},
 		})
 		if opsGRPCErr != nil {

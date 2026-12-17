@@ -219,8 +219,8 @@ func TestRestartCollectorIdempotencyCooldownAndVerification(t *testing.T) {
 	if _, err := restartUC.Execute(context.Background(), RestartCollectorRequest{AgentID: agentID, IdempotencyKey: "k1", HostReboot: true, ActorID: "ops-1"}); !errors.As(err, &be) || be.Tag != "BRANCH[G06-P02-HostOSReboot]" {
 		t.Fatalf("expected HostOSReboot branch, got %v", err)
 	}
-	if _, err := restartUC.Execute(context.Background(), RestartCollectorRequest{AgentID: agentID, IdempotencyKey: "k1", UpgradeBinary: true, ActorID: "ops-1"}); !errors.As(err, &be) || be.Tag != "BRANCH[G06-P02-RemoteBinaryPackageUpgrade]" {
-		t.Fatalf("expected RemoteBinaryPackageUpgrade branch, got %v", err)
+	if _, err := restartUC.Execute(context.Background(), RestartCollectorRequest{AgentID: agentID, IdempotencyKey: "k1", UpgradeBinary: true, ActorID: "ops-1"}); !errors.Is(err, domain.ErrInvalidRequest) {
+		t.Fatalf("expected ErrInvalidRequest when upgrade_binary lacks target_version, got %v", err)
 	}
 
 	op, err := restartUC.Execute(context.Background(), RestartCollectorRequest{AgentID: agentID, IdempotencyKey: "idem-1", ActorID: "ops-1"})

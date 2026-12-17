@@ -716,6 +716,13 @@ type RestartCollectorResponse struct {
 	RequestedAt               *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=requested_at,json=requestedAt,proto3" json:"requested_at,omitempty"`
 	VerifiedAt                *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=verified_at,json=verifiedAt,proto3" json:"verified_at,omitempty"`
 	LastError                 string                 `protobuf:"bytes,8,opt,name=last_error,json=lastError,proto3" json:"last_error,omitempty"`
+	OperationType             string                 `protobuf:"bytes,9,opt,name=operation_type,json=operationType,proto3" json:"operation_type,omitempty"`
+	PackageName               string                 `protobuf:"bytes,10,opt,name=package_name,json=packageName,proto3" json:"package_name,omitempty"`
+	PreviousVersion           string                 `protobuf:"bytes,11,opt,name=previous_version,json=previousVersion,proto3" json:"previous_version,omitempty"`
+	TargetVersion             string                 `protobuf:"bytes,12,opt,name=target_version,json=targetVersion,proto3" json:"target_version,omitempty"`
+	NewVersion                string                 `protobuf:"bytes,13,opt,name=new_version,json=newVersion,proto3" json:"new_version,omitempty"`
+	PackageStatus             string                 `protobuf:"bytes,14,opt,name=package_status,json=packageStatus,proto3" json:"package_status,omitempty"`
+	RolledBack                bool                   `protobuf:"varint,15,opt,name=rolled_back,json=rolledBack,proto3" json:"rolled_back,omitempty"`
 	unknownFields             protoimpl.UnknownFields
 	sizeCache                 protoimpl.SizeCache
 }
@@ -806,6 +813,55 @@ func (x *RestartCollectorResponse) GetLastError() string {
 	return ""
 }
 
+func (x *RestartCollectorResponse) GetOperationType() string {
+	if x != nil {
+		return x.OperationType
+	}
+	return ""
+}
+
+func (x *RestartCollectorResponse) GetPackageName() string {
+	if x != nil {
+		return x.PackageName
+	}
+	return ""
+}
+
+func (x *RestartCollectorResponse) GetPreviousVersion() string {
+	if x != nil {
+		return x.PreviousVersion
+	}
+	return ""
+}
+
+func (x *RestartCollectorResponse) GetTargetVersion() string {
+	if x != nil {
+		return x.TargetVersion
+	}
+	return ""
+}
+
+func (x *RestartCollectorResponse) GetNewVersion() string {
+	if x != nil {
+		return x.NewVersion
+	}
+	return ""
+}
+
+func (x *RestartCollectorResponse) GetPackageStatus() string {
+	if x != nil {
+		return x.PackageStatus
+	}
+	return ""
+}
+
+func (x *RestartCollectorResponse) GetRolledBack() bool {
+	if x != nil {
+		return x.RolledBack
+	}
+	return false
+}
+
 type GetRestartOperationResponse struct {
 	state                     protoimpl.MessageState `protogen:"open.v1"`
 	OperationId               string                 `protobuf:"bytes,1,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
@@ -816,6 +872,13 @@ type GetRestartOperationResponse struct {
 	RequestedAt               *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=requested_at,json=requestedAt,proto3" json:"requested_at,omitempty"`
 	VerifiedAt                *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=verified_at,json=verifiedAt,proto3" json:"verified_at,omitempty"`
 	LastError                 string                 `protobuf:"bytes,8,opt,name=last_error,json=lastError,proto3" json:"last_error,omitempty"`
+	OperationType             string                 `protobuf:"bytes,9,opt,name=operation_type,json=operationType,proto3" json:"operation_type,omitempty"`
+	PackageName               string                 `protobuf:"bytes,10,opt,name=package_name,json=packageName,proto3" json:"package_name,omitempty"`
+	PreviousVersion           string                 `protobuf:"bytes,11,opt,name=previous_version,json=previousVersion,proto3" json:"previous_version,omitempty"`
+	TargetVersion             string                 `protobuf:"bytes,12,opt,name=target_version,json=targetVersion,proto3" json:"target_version,omitempty"`
+	NewVersion                string                 `protobuf:"bytes,13,opt,name=new_version,json=newVersion,proto3" json:"new_version,omitempty"`
+	PackageStatus             string                 `protobuf:"bytes,14,opt,name=package_status,json=packageStatus,proto3" json:"package_status,omitempty"`
+	RolledBack                bool                   `protobuf:"varint,15,opt,name=rolled_back,json=rolledBack,proto3" json:"rolled_back,omitempty"`
 	unknownFields             protoimpl.UnknownFields
 	sizeCache                 protoimpl.SizeCache
 }
@@ -906,6 +969,55 @@ func (x *GetRestartOperationResponse) GetLastError() string {
 	return ""
 }
 
+func (x *GetRestartOperationResponse) GetOperationType() string {
+	if x != nil {
+		return x.OperationType
+	}
+	return ""
+}
+
+func (x *GetRestartOperationResponse) GetPackageName() string {
+	if x != nil {
+		return x.PackageName
+	}
+	return ""
+}
+
+func (x *GetRestartOperationResponse) GetPreviousVersion() string {
+	if x != nil {
+		return x.PreviousVersion
+	}
+	return ""
+}
+
+func (x *GetRestartOperationResponse) GetTargetVersion() string {
+	if x != nil {
+		return x.TargetVersion
+	}
+	return ""
+}
+
+func (x *GetRestartOperationResponse) GetNewVersion() string {
+	if x != nil {
+		return x.NewVersion
+	}
+	return ""
+}
+
+func (x *GetRestartOperationResponse) GetPackageStatus() string {
+	if x != nil {
+		return x.PackageStatus
+	}
+	return ""
+}
+
+func (x *GetRestartOperationResponse) GetRolledBack() bool {
+	if x != nil {
+		return x.RolledBack
+	}
+	return false
+}
+
 var File_fleet_operations_v1_operations_proto protoreflect.FileDescriptor
 
 const file_fleet_operations_v1_operations_proto_rawDesc = "" +
@@ -976,7 +1088,7 @@ const file_fleet_operations_v1_operations_proto_rawDesc = "" +
 	"\x0eupgrade_binary\x18\x04 \x01(\bR\rupgradeBinary\x12%\n" +
 	"\x0etarget_version\x18\x05 \x01(\tR\rtargetVersion\"?\n" +
 	"\x1aGetRestartOperationRequest\x12!\n" +
-	"\foperation_id\x18\x01 \x01(\tR\voperationId\"\x85\x03\n" +
+	"\foperation_id\x18\x01 \x01(\tR\voperationId\"\x8a\x05\n" +
 	"\x18RestartCollectorResponse\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x19\n" +
 	"\bagent_id\x18\x02 \x01(\tR\aagentId\x12\x16\n" +
@@ -987,7 +1099,17 @@ const file_fleet_operations_v1_operations_proto_rawDesc = "" +
 	"\vverified_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"verifiedAt\x12\x1d\n" +
 	"\n" +
-	"last_error\x18\b \x01(\tR\tlastError\"\x88\x03\n" +
+	"last_error\x18\b \x01(\tR\tlastError\x12%\n" +
+	"\x0eoperation_type\x18\t \x01(\tR\roperationType\x12!\n" +
+	"\fpackage_name\x18\n" +
+	" \x01(\tR\vpackageName\x12)\n" +
+	"\x10previous_version\x18\v \x01(\tR\x0fpreviousVersion\x12%\n" +
+	"\x0etarget_version\x18\f \x01(\tR\rtargetVersion\x12\x1f\n" +
+	"\vnew_version\x18\r \x01(\tR\n" +
+	"newVersion\x12%\n" +
+	"\x0epackage_status\x18\x0e \x01(\tR\rpackageStatus\x12\x1f\n" +
+	"\vrolled_back\x18\x0f \x01(\bR\n" +
+	"rolledBack\"\x8d\x05\n" +
 	"\x1bGetRestartOperationResponse\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x19\n" +
 	"\bagent_id\x18\x02 \x01(\tR\aagentId\x12\x16\n" +
@@ -998,7 +1120,17 @@ const file_fleet_operations_v1_operations_proto_rawDesc = "" +
 	"\vverified_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"verifiedAt\x12\x1d\n" +
 	"\n" +
-	"last_error\x18\b \x01(\tR\tlastError2\x9f\x05\n" +
+	"last_error\x18\b \x01(\tR\tlastError\x12%\n" +
+	"\x0eoperation_type\x18\t \x01(\tR\roperationType\x12!\n" +
+	"\fpackage_name\x18\n" +
+	" \x01(\tR\vpackageName\x12)\n" +
+	"\x10previous_version\x18\v \x01(\tR\x0fpreviousVersion\x12%\n" +
+	"\x0etarget_version\x18\f \x01(\tR\rtargetVersion\x12\x1f\n" +
+	"\vnew_version\x18\r \x01(\tR\n" +
+	"newVersion\x12%\n" +
+	"\x0epackage_status\x18\x0e \x01(\tR\rpackageStatus\x12\x1f\n" +
+	"\vrolled_back\x18\x0f \x01(\bR\n" +
+	"rolledBack2\x9f\x05\n" +
 	"\x11OperationsService\x12z\n" +
 	"\x0fCaptureSnapshot\x122.arimms.fleet.operations.v1.CaptureSnapshotRequest\x1a3.arimms.fleet.operations.v1.CaptureSnapshotResponse\x12}\n" +
 	"\x10PreviewProcessor\x123.arimms.fleet.operations.v1.PreviewProcessorRequest\x1a4.arimms.fleet.operations.v1.PreviewProcessorResponse\x12\x86\x01\n" +

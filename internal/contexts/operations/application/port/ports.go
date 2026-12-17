@@ -18,7 +18,7 @@ type PreviewExecutor interface {
 	Execute(ctx context.Context, signal string, snapshotItems []string, draftProcessorYAML string) (afterItems []string, warnings []string, err error)
 }
 
-// AgentLiveHealth mirrors live OpAMP ComponentHealth state needed by Operations without coupling identity types.
+// AgentLiveHealth mirrors live OpAMP ComponentHealth and runtime platform state needed by Operations.
 type AgentLiveHealth struct {
 	Live               bool
 	RestartSupported   bool
@@ -27,6 +27,9 @@ type AgentLiveHealth struct {
 	Status             string
 	StatusTimeUnixNano uint64
 	LastError          string
+	OS                 string
+	Architecture       string
+	ServiceVersion     string
 	Components         []domain.ComponentHealth
 	ReportedAt         time.Time
 }
@@ -46,3 +49,24 @@ type RestartOperationStore interface {
 	UpdateVerification(ctx context.Context, op domain.RestartOperation) error
 	FindPendingByAgent(ctx context.Context, agentID string) ([]domain.RestartOperation, error)
 }
+
+// PackageReleaseStore resolves immutable binary artifact releases by (package_name, version, os, arch).
+type PackageReleaseStore interface {
+	Resolve(ctx context.Context, packageName, version, osName, arch string) (domain.PackageRelease, error)
+	Upsert(ctx context.Context, rel domain.PackageRelease) (domain.PackageRelease, error)
+}
+
+// AgentDesiredPackageStore persists active Mode B per-agent desired upgrade directives.
+type AgentDesiredPackageStore interface {
+	UpsertActive(ctx context.Context, pkg domain.AgentDesiredPackage) error
+	GetActive(ctx context.Context, agentID string) (domain.AgentDesiredPackage, bool, error)
+	MarkTerminal(ctx context.Context, agentID, operationID string, state domain.DesiredPackageState, updatedAt time.Time) error
+}
+
+// ArtifactPresigner creates temporary download URLs for object keys stored in MinIO or Cloudflare R2.
+type ArtifactPresigner interface {
+	PresignGetObject(objectKey string, now time.Time) (string, error)
+}
+
+// AuditEmitter records centralized Fleet audit events (for example via NATS JetStream).
+type AuditEmitter func(ctx context.Context, action, resourceType, resourceID string, meta map[string]string)
