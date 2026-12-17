@@ -153,57 +153,42 @@ func (v *MongoCredentialStore) VerifyOTLP(ctx context.Context, credential string
 	if len(credential) < 32 || len(credential) > 256 {
 		return domain.OTLPIdentity{}, domain.ErrCredentialRejected
 	}
-	if ctx == nil || v.client == nil || v.collection == nil || v.enrollments == nil || v.agents == nil {
+	if ctx == nil || v.collection == nil || v.enrollments == nil || v.agents == nil {
 		return domain.OTLPIdentity{}, domain.ErrIdentityUnavailable
 	}
-	session, err := v.client.StartSession()
-	if err != nil {
-		return domain.OTLPIdentity{}, domain.ErrIdentityUnavailable
-	}
-	defer session.EndSession(ctx)
 
-	result, err := session.WithTransaction(ctx, func(txCtx context.Context) (any, error) {
-		var found credentialRecord
-		err := v.collection.FindOne(txCtx, bson.M{
-			"credential_hash": digest(credential),
-			"scope":           string(domain.ScopeOTLPWrite),
-			"status":          string(domain.CredentialActive),
-		}).Decode(&found)
-		if errors.Is(err, mongo.ErrNoDocuments) {
-			return nil, domain.ErrCredentialRejected
-		}
-		if err != nil {
-			return nil, err
-		}
-		if found.ExpiresAt == nil || !found.ExpiresAt.After(v.now()) {
-			return nil, domain.ErrCredentialRejected
-		}
-		enrollment, trustErr := v.verifyActiveTrustAndLoadEnrollment(txCtx, found.AgentID, found.EnrollmentID, domain.ErrCredentialRejected)
-		if trustErr != nil {
-			return nil, trustErr
-		}
-		if _, principalErr := domain.NewPrincipal(found.AgentID, found.EnrollmentID, found.ID); principalErr != nil {
-			return nil, domain.ErrIdentityUnavailable
-		}
-		return domain.OTLPIdentity{
-			AgentID:      found.AgentID,
-			NodeID:       enrollment.NodeID,
-			CredentialID: found.ID,
-			Scope:        found.Scope,
-			ExpiresAt:    found.ExpiresAt,
-		}, nil
-	}, options.Transaction().SetReadConcern(readconcern.Snapshot()))
+	var found credentialRecord
+	err := v.collection.FindOne(ctx, bson.M{
+		"credential_hash": digest(credential),
+		"scope":           string(domain.ScopeOTLPWrite),
+		"status":          string(domain.CredentialActive),
+	}).Decode(&found)
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		return domain.OTLPIdentity{}, domain.ErrCredentialRejected
+	}
 	if err != nil {
-		if errors.Is(err, domain.ErrCredentialRejected) {
+		return domain.OTLPIdentity{}, domain.ErrIdentityUnavailable
+	}
+	if found.ExpiresAt == nil || !found.ExpiresAt.After(v.now()) {
+		return domain.OTLPIdentity{}, domain.ErrCredentialRejected
+	}
+	enrollment, trustErr := v.verifyActiveTrustAndLoadEnrollment(ctx, found.AgentID, found.EnrollmentID, domain.ErrCredentialRejected)
+	if trustErr != nil {
+		if errors.Is(trustErr, domain.ErrCredentialRejected) {
 			return domain.OTLPIdentity{}, domain.ErrCredentialRejected
 		}
 		return domain.OTLPIdentity{}, domain.ErrIdentityUnavailable
 	}
-	identity, ok := result.(domain.OTLPIdentity)
-	if !ok {
+	if _, principalErr := domain.NewPrincipal(found.AgentID, found.EnrollmentID, found.ID); principalErr != nil {
 		return domain.OTLPIdentity{}, domain.ErrIdentityUnavailable
 	}
-	return identity, nil
+	return domain.OTLPIdentity{
+		AgentID:      found.AgentID,
+		NodeID:       enrollment.NodeID,
+		CredentialID: found.ID,
+		Scope:        found.Scope,
+		ExpiresAt:    found.ExpiresAt,
+	}, nil
 }
 
 // BindAndAuthorize verifies active Agent/Enrollment/Credential trust and uses a
