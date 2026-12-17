@@ -17,9 +17,10 @@ import (
 type MongoObservationStore struct{ database *mongo.Database }
 
 var (
-	_ port.ObservationStore     = (*MongoObservationStore)(nil)
-	_ port.BulkObservationStore = (*MongoObservationStore)(nil)
-	_ port.AgentRuntimeReader   = (*MongoObservationStore)(nil)
+	_ port.ObservationStore        = (*MongoObservationStore)(nil)
+	_ port.BulkObservationStore    = (*MongoObservationStore)(nil)
+	_ port.AgentRuntimeReader      = (*MongoObservationStore)(nil)
+	_ port.BatchAgentRuntimeReader = (*MongoObservationStore)(nil)
 )
 
 func NewMongoObservationStore(database *mongo.Database) *MongoObservationStore {
@@ -168,17 +169,90 @@ func (s *MongoObservationStore) LoadAgentRuntime(ctx context.Context, id domain.
 		Active:  enrErr == nil,
 	}
 	if enrErr == nil {
-		snap.EnrollmentID = activeEnrollment.ID
-		if agent.EnrollmentID == activeEnrollment.ID {
-			if agent.LastSeenAt != nil {
-				snap.LastSeenAt = agent.LastSeenAt.UTC()
-			}
-			if agent.Observation != nil {
-				snap.Observation = agent.Observation.Clone()
-			}
-		}
+		snap = buildAgentRuntimeSnapshot(id, activeEnrollment.ID, &agent)
 	}
 	return snap, true, nil
+}
+
+// LoadAgentRuntimes batch-loads persisted identity + active enrollment snapshots for the given Agent IDs.
+func (s *MongoObservationStore) LoadAgentRuntimes(ctx context.Context, ids []domain.AgentID) (map[domain.AgentID]domain.AgentRuntimeSnapshot, error) {
+	out := make(map[domain.AgentID]domain.AgentRuntimeSnapshot, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	idStrings := make([]string, 0, len(ids))
+	seen := make(map[domain.AgentID]struct{}, len(ids))
+	for _, id := range ids {
+		if !id.Valid() {
+			continue
+		}
+		if _, exists := seen[id]; exists {
+			continue
+		}
+		seen[id] = struct{}{}
+		idStrings = append(idStrings, id.String())
+	}
+	if len(idStrings) == 0 {
+		return out, nil
+	}
+
+	agentCursor, err := s.database.Collection(agentsCollectionName).Find(ctx, bson.M{
+		"_id": bson.M{"$in": idStrings},
+	})
+	if err != nil {
+		return nil, domain.ErrEnrollmentUnavailable
+	}
+	var agentRows []agentRecord
+	if err := agentCursor.All(ctx, &agentRows); err != nil {
+		_ = agentCursor.Close(ctx)
+		return nil, domain.ErrEnrollmentUnavailable
+	}
+	_ = agentCursor.Close(ctx)
+
+	agentsByID := make(map[string]*agentRecord, len(agentRows))
+	for i := range agentRows {
+		agentsByID[agentRows[i].ID] = &agentRows[i]
+	}
+
+	enrCursor, err := s.database.Collection(enrollmentsCollectionName).Find(ctx, bson.M{
+		"agent_id": bson.M{"$in": idStrings},
+		"status":   string(domain.EnrollmentActive),
+	})
+	if err != nil {
+		return nil, domain.ErrEnrollmentUnavailable
+	}
+	var enrollments []enrollmentRecord
+	if err := enrCursor.All(ctx, &enrollments); err != nil {
+		_ = enrCursor.Close(ctx)
+		return nil, domain.ErrEnrollmentUnavailable
+	}
+	_ = enrCursor.Close(ctx)
+
+	for _, enr := range enrollments {
+		id, err := domain.ParseAgentID(enr.AgentID)
+		if err != nil {
+			continue
+		}
+		out[id] = buildAgentRuntimeSnapshot(id, enr.ID, agentsByID[enr.AgentID])
+	}
+	return out, nil
+}
+
+func buildAgentRuntimeSnapshot(id domain.AgentID, enrollmentID string, agent *agentRecord) domain.AgentRuntimeSnapshot {
+	snap := domain.AgentRuntimeSnapshot{
+		AgentID:      id,
+		EnrollmentID: enrollmentID,
+		Active:       true,
+	}
+	if agent != nil && agent.EnrollmentID == enrollmentID {
+		if agent.LastSeenAt != nil {
+			snap.LastSeenAt = agent.LastSeenAt.UTC()
+		}
+		if agent.Observation != nil {
+			snap.Observation = agent.Observation.Clone()
+		}
+	}
+	return snap
 }
 
 // ListActiveAgentRuntimes reads all ACTIVE enrollments joined with persisted identity_agents observations.
@@ -218,20 +292,7 @@ func (s *MongoObservationStore) ListActiveAgentRuntimes(ctx context.Context) ([]
 		if err != nil {
 			continue
 		}
-		snap := domain.AgentRuntimeSnapshot{
-			AgentID:      id,
-			EnrollmentID: row.EnrollmentID,
-			Active:       true,
-		}
-		if row.Agent != nil && row.Agent.EnrollmentID == row.EnrollmentID {
-			if row.Agent.LastSeenAt != nil {
-				snap.LastSeenAt = row.Agent.LastSeenAt.UTC()
-			}
-			if row.Agent.Observation != nil {
-				snap.Observation = row.Agent.Observation.Clone()
-			}
-		}
-		out = append(out, snap)
+		out = append(out, buildAgentRuntimeSnapshot(id, row.EnrollmentID, row.Agent))
 	}
 	return out, nil
 }

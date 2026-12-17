@@ -11,25 +11,29 @@ import (
 )
 
 type periodicDriftSweeper struct {
-	drift    rolloutusecase.DriftReconcilerUseCase
-	interval time.Duration
-	logger   *slog.Logger
-	cancel   context.CancelFunc
-	stopOnce sync.Once
-	done     chan struct{}
+	drift        rolloutusecase.DriftReconcilerUseCase
+	advanceWaves func(context.Context) (int, error)
+	interval     time.Duration
+	isLeader     func() bool
+	logger       *slog.Logger
+	cancel       context.CancelFunc
+	stopOnce     sync.Once
+	done         chan struct{}
 }
 
-func startPeriodicDriftSweeper(ctx context.Context, drift rolloutusecase.DriftReconcilerUseCase, interval time.Duration, logger *slog.Logger) *periodicDriftSweeper {
+func startPeriodicDriftSweeper(ctx context.Context, drift rolloutusecase.DriftReconcilerUseCase, advanceWaves func(context.Context) (int, error), interval time.Duration, isLeader func() bool, logger *slog.Logger) *periodicDriftSweeper {
 	if interval <= 0 {
 		interval = rolloutdomain.DefaultDriftSweepInterval
 	}
 	runCtx, cancel := context.WithCancel(ctx)
 	s := &periodicDriftSweeper{
-		drift:    drift,
-		interval: interval,
-		logger:   logger,
-		cancel:   cancel,
-		done:     make(chan struct{}),
+		drift:        drift,
+		advanceWaves: advanceWaves,
+		interval:     interval,
+		isLeader:     isLeader,
+		logger:       logger,
+		cancel:       cancel,
+		done:         make(chan struct{}),
 	}
 	go s.run(runCtx)
 	return s
@@ -45,8 +49,18 @@ func (s *periodicDriftSweeper) run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			if s.isLeader != nil && !s.isLeader() {
+				continue
+			}
 			sweepCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 			count, err := s.drift.RunPeriodicSweep(sweepCtx)
+			if s.advanceWaves != nil {
+				if progressed, waveErr := s.advanceWaves(sweepCtx); waveErr != nil && s.logger != nil {
+					s.logger.Warn("staged deployment progression sweep failed", "error", waveErr)
+				} else if progressed > 0 && s.logger != nil {
+					s.logger.Info("staged deployment progression updated deployments", "count", progressed)
+				}
+			}
 			cancel()
 			if err != nil && s.logger != nil {
 				s.logger.Warn("periodic policy drift sweep failed", "error", err)

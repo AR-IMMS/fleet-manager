@@ -18,6 +18,7 @@ const (
 type EnrollmentEventSweeper struct {
 	Store     port.EnrollmentEventStore
 	Publisher port.EnrollmentEventPublisher
+	IsLeader  func() bool
 	Interval  time.Duration
 	BatchSize int
 	Now       func() time.Time
@@ -49,6 +50,9 @@ func (s EnrollmentEventSweeper) Run(ctx context.Context) {
 // SweepOnce publishes pending enrollment completion events and marks event_published_at.
 func (s EnrollmentEventSweeper) SweepOnce(ctx context.Context) int {
 	if s.Store == nil || s.Publisher == nil || ctx.Err() != nil {
+		return 0
+	}
+	if s.IsLeader != nil && !s.IsLeader() {
 		return 0
 	}
 	limit := s.BatchSize

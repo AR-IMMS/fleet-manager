@@ -179,6 +179,7 @@ func buildInventorySummaryPipeline(
 	}
 
 	return mongo.Pipeline{
+		{{Key: "$project", Value: bson.M{"_id": 1, "enrollment_id": 1, "last_seen_at": 1}}},
 		{{Key: "$lookup", Value: enrollmentLookup}},
 		{{Key: "$addFields", Value: bson.M{
 			"selected": bson.M{"$arrayElemAt": bson.A{"$enrollments", 0}},

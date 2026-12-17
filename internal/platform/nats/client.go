@@ -15,6 +15,8 @@ const (
 	StreamEvents                  = "FLEET_EVENTS"
 	SubjectEnrollmentCompleted    = "fleet.enrollment.completed"
 	SubjectAgentRevoked           = "fleet.agent.revoked"
+	SubjectAuditEventPrefix       = "fleet.audit."
+	SubjectAuditEventWild         = "fleet.audit.>"
 	StreamCommands                = "FLEET_COMMANDS"
 	SubjectRolloutReconcilePrefix = "fleet.rollout.reconcile."
 	SubjectRolloutReconcileWild   = "fleet.rollout.reconcile.>"
@@ -31,12 +33,14 @@ type Options struct {
 	URL            string
 	Name           string
 	ConnectTimeout time.Duration
+	StreamReplicas int
 }
 
 // Client manages the NATS connection and JetStream context for Fleet Manager.
 type Client struct {
-	conn *nats.Conn
-	js   jetstream.JetStream
+	conn           *nats.Conn
+	js             jetstream.JetStream
+	streamReplicas int
 }
 
 // Connect establishes a NATS connection and ensures Fleet JetStream streams exist.
@@ -55,6 +59,10 @@ func Connect(ctx context.Context, opts Options) (*Client, error) {
 	if clientName == "" {
 		clientName = "fleet-manager"
 	}
+	replicas := opts.StreamReplicas
+	if replicas <= 0 {
+		replicas = 1
+	}
 
 	conn, err := nats.Connect(
 		opts.URL,
@@ -71,7 +79,7 @@ func Connect(ctx context.Context, opts Options) (*Client, error) {
 		conn.Close()
 		return nil, fmt.Errorf("initialize JetStream: %w", err)
 	}
-	c := &Client{conn: conn, js: js}
+	c := &Client{conn: conn, js: js, streamReplicas: replicas}
 	if err := c.EnsureStreams(ctx); err != nil {
 		conn.Close()
 		return nil, err
@@ -79,20 +87,29 @@ func Connect(ctx context.Context, opts Options) (*Client, error) {
 	return c, nil
 }
 
+// StreamReplicas returns the configured JetStream stream/KV replica count.
+func (c *Client) StreamReplicas() int {
+	if c == nil || c.streamReplicas <= 0 {
+		return 1
+	}
+	return c.streamReplicas
+}
+
 // EnsureStreams creates or reconciles FLEET_EVENTS and FLEET_COMMANDS streams.
 func (c *Client) EnsureStreams(ctx context.Context) error {
 	if c == nil || c.js == nil {
 		return errors.New("JetStream client is not initialized")
 	}
+	replicas := c.StreamReplicas()
 	if _, err := c.js.CreateOrUpdateStream(ctx, jetstream.StreamConfig{
 		Name:       StreamEvents,
-		Subjects:   []string{SubjectEnrollmentCompleted, SubjectAgentRevoked},
+		Subjects:   []string{SubjectEnrollmentCompleted, SubjectAgentRevoked, SubjectAuditEventWild},
 		Retention:  jetstream.LimitsPolicy,
 		Duplicates: 2 * time.Minute,
 		MaxAge:     7 * 24 * time.Hour,
 		MaxBytes:   256 * 1024 * 1024,
 		Storage:    jetstream.FileStorage,
-		Replicas:   1,
+		Replicas:   replicas,
 	}); err != nil {
 		return fmt.Errorf("ensure stream %s: %w", StreamEvents, err)
 	}
@@ -104,7 +121,7 @@ func (c *Client) EnsureStreams(ctx context.Context) error {
 		MaxAge:     24 * time.Hour,
 		MaxBytes:   256 * 1024 * 1024,
 		Storage:    jetstream.FileStorage,
-		Replicas:   1,
+		Replicas:   replicas,
 	}); err != nil {
 		return fmt.Errorf("ensure stream %s: %w", StreamCommands, err)
 	}

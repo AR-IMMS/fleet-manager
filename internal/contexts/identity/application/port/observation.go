@@ -31,3 +31,8 @@ type AgentRuntimeReader interface {
 	LoadAgentRuntime(ctx context.Context, id domain.AgentID) (domain.AgentRuntimeSnapshot, bool, error)
 	ListActiveAgentRuntimes(ctx context.Context) ([]domain.AgentRuntimeSnapshot, error)
 }
+
+// BatchAgentRuntimeReader optionally reads persisted runtime snapshots for a set of Agent IDs.
+type BatchAgentRuntimeReader interface {
+	LoadAgentRuntimes(ctx context.Context, ids []domain.AgentID) (map[domain.AgentID]domain.AgentRuntimeSnapshot, error)
+}
