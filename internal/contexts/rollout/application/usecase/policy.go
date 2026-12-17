@@ -34,6 +34,8 @@ type UpdatePolicyRequest struct {
 	Enabled           bool
 	ActorID           string
 	SelectorCEL       string
+	ClearSelectorCEL  bool
+	HasPriority       bool
 	Priority          int32
 	RemediationScript string
 }
@@ -92,7 +94,7 @@ func (uc PolicyUseCase) Create(ctx context.Context, req CreatePolicyRequest) (Po
 	if err != nil {
 		return PolicyEvaluationSummary{}, err
 	}
-	policy, err := domain.NewPolicy(policyID, req.Name, req.Selector, req.DesiredRevisionID, req.Enabled, req.ActorID, uc.nowUTC())
+	policy, err := domain.NewPolicyWithOptions(policyID, req.Name, req.Selector, req.SelectorCEL, req.Priority, req.DesiredRevisionID, req.Enabled, req.ActorID, uc.nowUTC())
 	if err != nil {
 		return PolicyEvaluationSummary{}, err
 	}
@@ -169,12 +171,38 @@ func (uc PolicyUseCase) Update(ctx context.Context, req UpdatePolicyRequest) (Po
 		}
 		updated.Name = trimmedName
 	}
-	if req.ClearSelector || len(req.Selector) > 0 {
+	if req.ClearSelector {
+		updated.Selector = map[string]string{}
+	}
+	if len(req.Selector) > 0 {
 		sel, sErr := domain.ValidateSelector(req.Selector)
 		if sErr != nil {
 			return PolicyEvaluationSummary{}, sErr
 		}
 		updated.Selector = sel
+	}
+	if req.ClearSelectorCEL {
+		updated.SelectorCEL = ""
+	}
+	if trimmedCEL := strings.TrimSpace(req.SelectorCEL); trimmedCEL != "" {
+		if cErr := domain.ValidateSelectorCEL(trimmedCEL); cErr != nil {
+			return PolicyEvaluationSummary{}, cErr
+		}
+		updated.SelectorCEL = trimmedCEL
+	}
+	if len(updated.Selector) == 0 && strings.TrimSpace(updated.SelectorCEL) == "" {
+		return PolicyEvaluationSummary{}, fmt.Errorf("%w: either selector or selector_cel must be provided", domain.ErrInvalidRequest)
+	}
+	if req.HasPriority {
+		if pErr := domain.ValidatePriority(req.Priority); pErr != nil {
+			return PolicyEvaluationSummary{}, pErr
+		}
+		updated.Priority = req.Priority
+	} else if req.Priority != 0 {
+		if pErr := domain.ValidatePriority(req.Priority); pErr != nil {
+			return PolicyEvaluationSummary{}, pErr
+		}
+		updated.Priority = req.Priority
 	}
 	if strings.TrimSpace(req.DesiredRevisionID) != "" {
 		if !domain.IsValidUUID(req.DesiredRevisionID) {
@@ -340,13 +368,7 @@ func (uc PolicyUseCase) evaluatePolicySummaryOnly(ctx context.Context, policy do
 	return res
 }
 
-func checkPolicyBranches(cel string, priority int32, script string) error {
-	if strings.TrimSpace(cel) != "" {
-		return domain.ErrComplexCELSelector()
-	}
-	if priority != 0 {
-		return domain.ErrPolicyPriorityAndMerge()
-	}
+func checkPolicyBranches(_, _ any, script string) error {
 	if strings.TrimSpace(script) != "" {
 		return domain.ErrCustomRemediationScripts()
 	}

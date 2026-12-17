@@ -50,11 +50,13 @@ func ErrCustomRemediationScripts() error {
 	)
 }
 
-// Policy maps exact-match Agent selector labels (os/env/host_tags) to one validated Configuration Revision.
+// Policy maps Agent selector labels and optional CEL expression to one validated Configuration Revision.
 type Policy struct {
 	PolicyID          string
 	Name              string
 	Selector          map[string]string
+	SelectorCEL       string
+	Priority          int32
 	DesiredRevisionID string
 	Enabled           bool
 	CreatedBy         string
@@ -62,17 +64,19 @@ type Policy struct {
 	UpdatedAt         time.Time
 }
 
-// AgentLabels carries normalized selector attributes for exact-match Policy matching.
+// AgentLabels carries normalized selector attributes for exact-match and CEL Policy matching.
 type AgentLabels struct {
 	AgentID  string
 	OS       string
+	Arch     string
 	Env      string
+	Hostname string
 	HostTags map[string]string
 }
 
-// Matches returns true iff every exact-match selector pair matches the Agent's labels.
+// Matches returns true iff all exact-match pairs and any CEL expression match the Agent's labels.
 func (p Policy) Matches(labels AgentLabels) bool {
-	if !p.Enabled || len(p.Selector) == 0 {
+	if !p.Enabled || (len(p.Selector) == 0 && strings.TrimSpace(p.SelectorCEL) == "") {
 		return false
 	}
 	for k, expected := range p.Selector {
@@ -89,7 +93,29 @@ func (p Policy) Matches(labels AgentLabels) bool {
 			return false
 		}
 	}
+	if celExpr := strings.TrimSpace(p.SelectorCEL); celExpr != "" {
+		ok, err := EvalSelectorCEL(celExpr, labels)
+		if err != nil || !ok {
+			return false
+		}
+	}
 	return true
+}
+
+func (p Policy) specificity() int {
+	score := len(p.Selector)
+	if strings.TrimSpace(p.SelectorCEL) != "" {
+		score++
+	}
+	return score
+}
+
+// ValidatePriority checks that Policy priority falls within [MinPolicyPriority, MaxPolicyPriority].
+func ValidatePriority(priority int32) error {
+	if priority < MinPolicyPriority || priority > MaxPolicyPriority {
+		return fmt.Errorf("%w: priority must be between %d and %d", ErrInvalidRequest, MinPolicyPriority, MaxPolicyPriority)
+	}
+	return nil
 }
 
 // ValidateSelector validates exact-match selector constraints (1..16 keys, non-empty ASCII keys & values).
@@ -109,8 +135,22 @@ func ValidateSelector(selector map[string]string) (map[string]string, error) {
 	return cleaned, nil
 }
 
-// NewPolicy validates inputs and constructs a new Policy entity.
+// NewPolicy validates inputs and constructs a default-priority exact-match Policy entity.
 func NewPolicy(policyID, name string, selector map[string]string, desiredRevisionID string, enabled bool, actorID string, now time.Time) (Policy, error) {
+	return NewPolicyWithOptions(policyID, name, selector, "", 0, desiredRevisionID, enabled, actorID, now)
+}
+
+// NewPolicyWithOptions validates exact-match selector and/or CEL expression + priority and constructs a Policy.
+func NewPolicyWithOptions(
+	policyID, name string,
+	selector map[string]string,
+	selectorCEL string,
+	priority int32,
+	desiredRevisionID string,
+	enabled bool,
+	actorID string,
+	now time.Time,
+) (Policy, error) {
 	if !IsValidUUID(policyID) {
 		return Policy{}, fmt.Errorf("%w: policy_id must be a canonical lowercase UUID", ErrInvalidRequest)
 	}
@@ -118,9 +158,25 @@ func NewPolicy(policyID, name string, selector map[string]string, desiredRevisio
 	if trimmedName == "" || len(trimmedName) > MaxPolicyNameLen {
 		return Policy{}, fmt.Errorf("%w: policy name must be 1..%d characters", ErrInvalidRequest, MaxPolicyNameLen)
 	}
-	cleanSelector, err := ValidateSelector(selector)
-	if err != nil {
+	if err := ValidatePriority(priority); err != nil {
 		return Policy{}, err
+	}
+	trimmedCEL := strings.TrimSpace(selectorCEL)
+	if len(selector) == 0 && trimmedCEL == "" {
+		return Policy{}, fmt.Errorf("%w: either selector or selector_cel must be provided", ErrInvalidRequest)
+	}
+	cleanSelector := map[string]string{}
+	if len(selector) > 0 {
+		var err error
+		cleanSelector, err = ValidateSelector(selector)
+		if err != nil {
+			return Policy{}, err
+		}
+	}
+	if trimmedCEL != "" {
+		if err := ValidateSelectorCEL(trimmedCEL); err != nil {
+			return Policy{}, err
+		}
 	}
 	if !IsValidUUID(desiredRevisionID) {
 		return Policy{}, fmt.Errorf("%w: desired_revision_id must be a canonical lowercase UUID", ErrInvalidRequest)
@@ -133,6 +189,8 @@ func NewPolicy(policyID, name string, selector map[string]string, desiredRevisio
 		PolicyID:          policyID,
 		Name:              trimmedName,
 		Selector:          cleanSelector,
+		SelectorCEL:       trimmedCEL,
+		Priority:          priority,
 		DesiredRevisionID: desiredRevisionID,
 		Enabled:           enabled,
 		CreatedBy:         actorID,
@@ -161,10 +219,11 @@ type PolicyResolution struct {
 	MatchedPolicies []Policy
 }
 
-// ResolveWinningPolicy selects at most one enabled matching Policy using deterministic tie-breaking:
-// 1. Selector specificity (len(Selector) DESC)
-// 2. Last update time (UpdatedAt DESC)
-// 3. Policy ID (PolicyID ASC)
+// ResolveWinningPolicy selects at most one enabled matching Policy using deterministic ordering:
+// 1. Explicit priority (Priority DESC)
+// 2. Selector specificity (specificity DESC)
+// 3. Last update time (UpdatedAt DESC)
+// 4. Policy ID (PolicyID ASC)
 func ResolveWinningPolicy(labels AgentLabels, policies []Policy) PolicyResolution {
 	var matched []Policy
 	for _, p := range policies {
@@ -176,8 +235,11 @@ func ResolveWinningPolicy(labels AgentLabels, policies []Policy) PolicyResolutio
 		return PolicyResolution{Matched: false}
 	}
 	sort.Slice(matched, func(i, j int) bool {
-		if len(matched[i].Selector) != len(matched[j].Selector) {
-			return len(matched[i].Selector) > len(matched[j].Selector)
+		if matched[i].Priority != matched[j].Priority {
+			return matched[i].Priority > matched[j].Priority
+		}
+		if matched[i].specificity() != matched[j].specificity() {
+			return matched[i].specificity() > matched[j].specificity()
 		}
 		if !matched[i].UpdatedAt.Equal(matched[j].UpdatedAt) {
 			return matched[i].UpdatedAt.After(matched[j].UpdatedAt)

@@ -107,6 +107,8 @@ func (h *Handler) UpdatePolicy(ctx context.Context, req *fleetrolloutv1.UpdatePo
 		DesiredRevisionID: req.GetDesiredRevisionId(),
 		ActorID:           caller.ActorID,
 		SelectorCEL:       req.GetSelectorCel(),
+		ClearSelectorCEL:  req.GetClearSelectorCel(),
+		HasPriority:       req.GetHasPriority(),
 		Priority:          req.GetPriority(),
 		RemediationScript: req.GetRemediationScript(),
 	}
@@ -166,5 +168,7 @@ func toProtoPolicy(p domain.Policy) *fleetrolloutv1.Policy {
 		CreatedBy:         p.CreatedBy,
 		CreatedAt:         timestamppb.New(p.CreatedAt),
 		UpdatedAt:         timestamppb.New(p.UpdatedAt),
+		SelectorCel:       p.SelectorCEL,
+		Priority:          p.Priority,
 	}
 }

@@ -60,13 +60,37 @@ func TestPolicyStoreCRUDAndPolicyAssignments(t *testing.T) {
 		t.Fatalf("expected ErrPolicyNameConflict, got %v", err)
 	}
 
-	// Reject empty selector at validator level too.
-	if _, rawErr := db.Collection(policiesCollectionName).InsertOne(ctx, bson.M{"_id": "55555555-5555-4555-8555-555555555559", "name": "bad", "selector": bson.M{}, "desired_revision_id": p1.DesiredRevisionID, "enabled": true, "created_by": "a", "created_at": now, "updated_at": now}); rawErr == nil {
-		t.Fatal("expected Mongo JSON schema to reject empty selector")
+	// Verify empty selector without selector_cel is rejected by domain constructor,
+	// while CEL-only policy with priority persists and round-trips through MongoDB.
+	if _, err := domain.NewPolicy("55555555-5555-4555-8555-555555555559", "bad-empty", nil, p1.DesiredRevisionID, true, "a", now); err == nil {
+		t.Fatal("expected domain.NewPolicy to reject empty selector without CEL")
+	}
+	pCEL, err := domain.NewPolicyWithOptions(
+		"55555555-5555-4555-8555-555555555553",
+		"cel-edge",
+		nil,
+		"os == 'linux' && arch == 'arm64'",
+		50,
+		p1.DesiredRevisionID,
+		true,
+		"admin-1",
+		now,
+	)
+	if err != nil {
+		t.Fatalf("NewPolicyWithOptions: %v", err)
+	}
+	if err := policyStore.Create(ctx, pCEL); err != nil {
+		t.Fatalf("create pCEL: %v", err)
+	}
+	gotCEL, err := policyStore.GetByID(ctx, pCEL.PolicyID)
+	if err != nil || gotCEL.SelectorCEL != pCEL.SelectorCEL || gotCEL.Priority != 50 {
+		t.Fatalf("unexpected CEL policy round-trip: %+v err=%v", gotCEL, err)
 	}
 
 	page, err := policyStore.List(ctx, port.PolicyListQuery{Limit: 10, HasEnabled: true, Enabled: true})
-	if err != nil || len(page.Items) != 1 || page.Items[0].PolicyID != p1.PolicyID {
+	if err != nil || len(page.Items) != 2 {
 		t.Fatalf("unexpected List page: %+v err=%v", page, err)
 	}
+	// Avoid unused import warnings if bson is no longer needed; keep test compiling cleanly.
+	_ = bson.M{}
 }

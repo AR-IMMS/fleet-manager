@@ -168,14 +168,8 @@ func TestPolicyEngineManualPrecedenceSpecificityAndDriftSweep(t *testing.T) {
 	policyStore := newMemPolicyStore()
 	policyUC := PolicyUseCase{Policies: policyStore, Revisions: revs, Agents: agents, Store: assignStore, Reconciler: disp}
 
-	// Branch guards.
+	// Branch guards (only CustomRemediationScripts remains deferred).
 	var be *brancherr.BranchError
-	if _, err := policyUC.Create(context.Background(), CreatePolicyRequest{Name: "b1", Selector: map[string]string{"os": "linux"}, DesiredRevisionID: rev1, Enabled: true, ActorID: "a", SelectorCEL: "os == 'linux'"}); !errors.As(err, &be) || be.Tag != "BRANCH[G07-P01-ComplexCELSelector]" {
-		t.Fatalf("expected ComplexCELSelector branch, got %v", err)
-	}
-	if _, err := policyUC.Create(context.Background(), CreatePolicyRequest{Name: "b2", Selector: map[string]string{"os": "linux"}, DesiredRevisionID: rev1, Enabled: true, ActorID: "a", Priority: 10}); !errors.As(err, &be) || be.Tag != "BRANCH[G07-P01-PolicyPriorityAndMergeEngine]" {
-		t.Fatalf("expected PolicyPriorityAndMergeEngine branch, got %v", err)
-	}
 	if _, err := policyUC.Create(context.Background(), CreatePolicyRequest{Name: "b3", Selector: map[string]string{"os": "linux"}, DesiredRevisionID: rev1, Enabled: true, ActorID: "a", RemediationScript: "rm -rf /"}); !errors.As(err, &be) || be.Tag != "BRANCH[G07-P02-CustomRemediationScripts]" {
 		t.Fatalf("expected CustomRemediationScripts branch, got %v", err)
 	}
@@ -538,5 +532,119 @@ func TestConcurrentDriftAndResetCannotOverwriteManualOwnership(t *testing.T) {
 	}
 	if final.ManagedBy != domain.ManagedByManual || final.OwnerID != "operator-manual" || final.DesiredRevisionID != rev2 {
 		t.Fatalf("MANUAL ownership was overwritten by concurrent drift/reset: %+v", final)
+	}
+}
+
+func TestPolicyPriorityAndCELSelector(t *testing.T) {
+	ctx := context.Background()
+	agentID := "99999999-9999-4999-8999-999999999991"
+	revBase := "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1"
+	revHigh := "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2"
+	hashBase := strings.Repeat("1", 64)
+	hashHigh := strings.Repeat("2", 64)
+
+	revs := fakeRevisions{items: map[string]port.RevisionSnapshot{
+		revBase: {RevisionID: revBase, SHA256: hashBase, RawYAML: "service:\n"},
+		revHigh: {RevisionID: revHigh, SHA256: hashHigh, RawYAML: "service:\n"},
+	}}
+	assignStore := &fakeStore{byAgent: map[string]domain.Assignment{}}
+	policyStore := newMemPolicyStore()
+	delivery := &fakeDelivery{
+		compat: port.CompatibilityCheck{EnrollmentID: "enroll-cel", Live: true, OS: "linux", Compatible: true},
+	}
+	agents := &memAgentDir{agents: map[string]port.LiveAgent{
+		agentID: {
+			AgentID:            agentID,
+			EnrollmentID:       "enroll-cel",
+			OS:                 "linux",
+			Arch:               "arm64",
+			Env:                "prod",
+			Hostname:           "edge-arm-01",
+			HostTags:           map[string]string{"tier": "canary", "zone": "ap-1"},
+			Online:             true,
+			ComponentsComplete: true,
+		},
+	}}
+	uc := AgentReconcilerUseCase{Revisions: revs, Delivery: delivery, Store: assignStore}
+	disp := &stubPolicyDispatcher{store: assignStore, uc: uc}
+	policyUC := PolicyUseCase{Policies: policyStore, Revisions: revs, Agents: agents, Store: assignStore, Reconciler: disp}
+
+	if _, err := policyUC.Create(ctx, CreatePolicyRequest{
+		Name:              "bad-cel",
+		DesiredRevisionID: revBase,
+		SelectorCEL:       "os == 'linux' &&",
+		Enabled:           true,
+		ActorID:           "admin-1",
+	}); !errors.Is(err, domain.ErrInvalidRequest) {
+		t.Fatalf("expected ErrInvalidRequest for invalid CEL syntax, got %v", err)
+	}
+	if _, err := policyUC.Create(ctx, CreatePolicyRequest{
+		Name:              "nonbool-cel",
+		DesiredRevisionID: revBase,
+		SelectorCEL:       "os + '-v1'",
+		Enabled:           true,
+		ActorID:           "admin-1",
+	}); !errors.Is(err, domain.ErrInvalidRequest) {
+		t.Fatalf("expected ErrInvalidRequest for non-bool CEL expression, got %v", err)
+	}
+
+	// Higher specificity exact-match policy (priority=0).
+	baseRes, err := policyUC.Create(ctx, CreatePolicyRequest{
+		Name:              "exact-linux-prod",
+		Selector:          map[string]string{"os": "linux", "env": "prod", "zone": "ap-1"},
+		DesiredRevisionID: revBase,
+		Priority:          0,
+		Enabled:           true,
+		ActorID:           "admin-1",
+	})
+	if err != nil {
+		t.Fatalf("create exact policy: %v", err)
+	}
+
+	// Higher priority CEL policy (priority=100) overrides higher-specificity priority=0 policy.
+	celRes, err := policyUC.Create(ctx, CreatePolicyRequest{
+		Name:              "canary-arm64-cel",
+		DesiredRevisionID: revHigh,
+		SelectorCEL:       "arch == 'arm64' && tags['tier'] == 'canary' && hostname.startsWith('edge-')",
+		Priority:          100,
+		Enabled:           true,
+		ActorID:           "admin-1",
+	})
+	if err != nil {
+		t.Fatalf("create CEL priority policy: %v", err)
+	}
+	if celRes.Policy.Priority != 100 || celRes.Policy.SelectorCEL == "" {
+		t.Fatalf("unexpected CEL policy fields: %+v", celRes.Policy)
+	}
+
+	gotAssign, err := assignStore.GetByAgentID(ctx, agentID)
+	if err != nil {
+		t.Fatalf("GetByAgentID: %v", err)
+	}
+	if gotAssign.OwnerID != celRes.Policy.PolicyID || gotAssign.DesiredRevisionID != revHigh {
+		t.Fatalf("expected priority=100 CEL policy (%s) to win over %s, got %+v", celRes.Policy.PolicyID, baseRes.Policy.PolicyID, gotAssign)
+	}
+
+	// Update CEL policy: switch back to exact selector, clear CEL, lower priority below 0.
+	updated, err := policyUC.Update(ctx, UpdatePolicyRequest{
+		PolicyID:         celRes.Policy.PolicyID,
+		Selector:         map[string]string{"os": "linux"},
+		ClearSelectorCEL: true,
+		HasPriority:      true,
+		Priority:         -10,
+		ActorID:          "admin-1",
+	})
+	if err != nil {
+		t.Fatalf("update CEL policy: %v", err)
+	}
+	if updated.Policy.Priority != -10 || updated.Policy.SelectorCEL != "" {
+		t.Fatalf("unexpected updated policy: %+v", updated.Policy)
+	}
+	gotAssign, err = assignStore.GetByAgentID(ctx, agentID)
+	if err != nil {
+		t.Fatalf("GetByAgentID after update: %v", err)
+	}
+	if gotAssign.OwnerID != baseRes.Policy.PolicyID || gotAssign.DesiredRevisionID != revBase {
+		t.Fatalf("expected base policy (%s) to reclaim winner after lowering priority, got %+v", baseRes.Policy.PolicyID, gotAssign)
 	}
 }

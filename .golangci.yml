@@ -263,6 +263,7 @@ linters:
             - "**/internal/contexts/rollout/domain/*.go"
           allow:
             - $gostd
+            - cel.dev/cel-go/cel
             - github.com/AR-IMMS/fleet-manager/internal/shared/brancherr
             - github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/domain
           deny:

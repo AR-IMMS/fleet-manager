@@ -25,6 +25,8 @@ type policyDoc struct {
 	PolicyID          string            `bson:"_id"`
 	Name              string            `bson:"name"`
 	Selector          map[string]string `bson:"selector"`
+	SelectorCEL       string            `bson:"selector_cel,omitempty"`
+	Priority          int32             `bson:"priority,omitempty"`
 	DesiredRevisionID string            `bson:"desired_revision_id"`
 	Enabled           bool              `bson:"enabled"`
 	CreatedBy         string            `bson:"created_by"`
@@ -164,10 +166,16 @@ func (s *MongoPolicyStore) Delete(ctx context.Context, policyID string) error {
 }
 
 func toPolicyDoc(p domain.Policy) policyDoc {
+	sel := p.Selector
+	if sel == nil {
+		sel = map[string]string{}
+	}
 	return policyDoc{
 		PolicyID:          p.PolicyID,
 		Name:              p.Name,
-		Selector:          p.Selector,
+		Selector:          sel,
+		SelectorCEL:       p.SelectorCEL,
+		Priority:          p.Priority,
 		DesiredRevisionID: p.DesiredRevisionID,
 		Enabled:           p.Enabled,
 		CreatedBy:         p.CreatedBy,
@@ -181,6 +189,8 @@ func fromPolicyDoc(d policyDoc) domain.Policy {
 		PolicyID:          d.PolicyID,
 		Name:              d.Name,
 		Selector:          d.Selector,
+		SelectorCEL:       d.SelectorCEL,
+		Priority:          d.Priority,
 		DesiredRevisionID: d.DesiredRevisionID,
 		Enabled:           d.Enabled,
 		CreatedBy:         d.CreatedBy,
