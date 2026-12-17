@@ -3,6 +3,7 @@ package port
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 )
@@ -55,4 +56,15 @@ type RevokeEnrollmentCommand struct {
 // complete enrollment gates.
 type EnrollmentCredentialRevoker interface {
 	RevokeEnrollment(context.Context, RevokeEnrollmentCommand) error
+}
+
+// OTLPCredentialRotator atomically replaces the active otlp.write credential for
+// one active enrollment generation.
+type OTLPCredentialRotator interface {
+	RotateOTLPCredential(
+		ctx context.Context,
+		agentID domain.AgentID,
+		enrollmentID, credentialID, token string,
+		issuedAt, expiresAt time.Time,
+	) error
 }

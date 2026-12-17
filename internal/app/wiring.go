@@ -169,6 +169,10 @@ func wireRuntime(
 				EventStore:       enrollmentStore,
 			},
 			Recover: usecase.RecoverEnrollmentUseCase{Store: enrollmentStore, Lifetimes: lifetimes},
+			RotateOTLP: &usecase.RotateOTLPCredentialUseCase{
+				Verifier: runtime.credentialStore,
+				Rotator:  runtime.credentialStore,
+			},
 		})
 		if handlerErr != nil {
 			return runtime, fmt.Errorf("initialize enrollment HTTP adapter: %w", handlerErr)

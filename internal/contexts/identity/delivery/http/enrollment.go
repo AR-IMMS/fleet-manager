@@ -19,8 +19,9 @@ const maxEnrollmentRequestBytes = 32 << 10
 // EnrollmentRoutes mounts Agent enrollment and optional OTLP introspection handlers.
 // It owns transport composition only; business actions live in use cases.
 type EnrollmentRoutes struct {
-	agent *AgentEnrollmentHandler
-	otlp  *OTLPIntrospectionHandler
+	agent  *AgentEnrollmentHandler
+	otlp   *OTLPIntrospectionHandler
+	rotate *CredentialRotationHandler
 }
 
 // NewEnrollmentRoutes constructs the Agent and OTLP HTTP routes.
@@ -28,18 +29,25 @@ func NewEnrollmentRoutes(dependencies *EnrollmentUseCases) (*EnrollmentRoutes, e
 	if dependencies == nil {
 		return nil, errors.New("enrollment handler dependencies are invalid")
 	}
-	return &EnrollmentRoutes{
+	routes := &EnrollmentRoutes{
 		agent: &AgentEnrollmentHandler{
 			exchangeUseCase: dependencies.Exchange,
 			recoverUseCase:  dependencies.Recover,
 		},
-	}, nil
+	}
+	if dependencies.RotateOTLP != nil {
+		routes.rotate = &CredentialRotationHandler{useCase: dependencies.RotateOTLP}
+	}
+	return routes, nil
 }
 
 // Mount registers Agent exchange/recovery and OTLP introspection routes.
 func (h *EnrollmentRoutes) Mount(router chi.Router) {
 	if h.otlp != nil {
 		router.Post("/internal/v1/otlp/credentials/introspect", h.otlp.introspectOTLP)
+	}
+	if h.rotate != nil {
+		router.Post("/v1/credentials/rotate", h.rotate.rotateOTLP)
 	}
 	router.Post("/v1/enrollment/exchanges", h.agent.exchange)
 	router.Post("/v1/enrollment/recoveries", h.agent.recover)
@@ -121,6 +129,7 @@ func writeEnrollmentProblem(w http.ResponseWriter, r *http.Request, status int, 
 
 // EnrollmentUseCases holds explicit HTTP handler dependencies, not business behavior.
 type EnrollmentUseCases struct {
-	Exchange usecase.ExchangeInvitationUseCase
-	Recover  usecase.RecoverEnrollmentUseCase
+	Exchange   usecase.ExchangeInvitationUseCase
+	Recover    usecase.RecoverEnrollmentUseCase
+	RotateOTLP *usecase.RotateOTLPCredentialUseCase
 }
