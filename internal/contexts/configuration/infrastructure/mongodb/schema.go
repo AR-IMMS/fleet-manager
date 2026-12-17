@@ -3,11 +3,10 @@ package mongodb
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"reflect"
 
+	platformmongo "github.com/AR-IMMS/fleet-manager/internal/platform/mongodb"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
@@ -29,26 +28,15 @@ func InitializeSchema(ctx context.Context, database *mongo.Database) error {
 	if database == nil {
 		return errors.New("configuration schema database is required")
 	}
-	validator := revisionCollectionValidator()
-	opts := options.CreateCollection().
-		SetValidator(validator).
-		SetValidationLevel("strict").
-		SetValidationAction("error")
-
-	if err := database.CreateCollection(ctx, revisionsCollectionName, opts); err != nil {
-		var cmdErr mongo.CommandError
-		if !errors.As(err, &cmdErr) || cmdErr.Code != 48 {
-			if inspectErr := verifyCollectionValidator(ctx, database, revisionsCollectionName, validator); inspectErr == nil {
-				goto ensureIndexes
-			}
-			return fmt.Errorf("initialize collection %q: %w", revisionsCollectionName, err)
-		}
-		if err := verifyCollectionValidator(ctx, database, revisionsCollectionName, validator); err != nil {
-			return err
-		}
+	if err := platformmongo.EnsureValidatedCollection(
+		ctx,
+		database,
+		revisionsCollectionName,
+		revisionCollectionValidator(),
+		platformmongo.AutoMigrateEnabled(),
+	); err != nil {
+		return err
 	}
-
-ensureIndexes:
 	if _, err := database.Collection(revisionsCollectionName).Indexes().CreateMany(ctx, revisionIndexes()); err != nil {
 		return fmt.Errorf("reconcile configuration revision indexes: %w", err)
 	}
@@ -102,54 +90,4 @@ func revisionIndexes() []mongo.IndexModel {
 			Options: options.Index().SetName("ix_config_revisions_source_cursor"),
 		},
 	}
-}
-
-type collectionMetadata struct {
-	Options struct {
-		ValidationLevel  string   `bson:"validationLevel"`
-		ValidationAction string   `bson:"validationAction"`
-		Validator        bson.Raw `bson:"validator"`
-	} `bson:"options"`
-}
-
-func verifyCollectionValidator(ctx context.Context, database *mongo.Database, name string, expected bson.M) error {
-	cursor, err := database.ListCollections(ctx, bson.M{"name": name})
-	if err != nil {
-		return fmt.Errorf("inspect collection %q validator: %w", name, err)
-	}
-	defer func() { _ = cursor.Close(ctx) }()
-
-	var docs []collectionMetadata
-	if err := cursor.All(ctx, &docs); err != nil {
-		return fmt.Errorf("decode collection %q metadata: %w", name, err)
-	}
-	if len(docs) != 1 {
-		return fmt.Errorf("collection %q missing after initialization", name)
-	}
-	if docs[0].Options.ValidationLevel != "strict" || docs[0].Options.ValidationAction != "error" {
-		return fmt.Errorf("collection %q has incompatible validation level/action", name)
-	}
-	expectedRaw, err := bson.Marshal(expected)
-	if err != nil {
-		return fmt.Errorf("marshal expected validator for %q: %w", name, err)
-	}
-	expectedJSON, err := bson.MarshalExtJSON(bson.Raw(expectedRaw), true, false)
-	if err != nil {
-		return fmt.Errorf("encode expected validator for %q: %w", name, err)
-	}
-	actualJSON, err := bson.MarshalExtJSON(docs[0].Options.Validator, true, false)
-	if err != nil {
-		return fmt.Errorf("encode actual validator for %q: %w", name, err)
-	}
-	var expectedNormalized, actualNormalized map[string]any
-	if err := json.Unmarshal(expectedJSON, &expectedNormalized); err != nil {
-		return fmt.Errorf("decode expected validator JSON for %q: %w", name, err)
-	}
-	if err := json.Unmarshal(actualJSON, &actualNormalized); err != nil {
-		return fmt.Errorf("decode actual validator JSON for %q: %w", name, err)
-	}
-	if !reflect.DeepEqual(expectedNormalized, actualNormalized) {
-		return fmt.Errorf("collection %q schema validator conflicts with this binary", name)
-	}
-	return nil
 }

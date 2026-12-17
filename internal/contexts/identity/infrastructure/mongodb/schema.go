@@ -2,11 +2,10 @@ package mongodb
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"reflect"
 
+	platformmongo "github.com/AR-IMMS/fleet-manager/internal/platform/mongodb"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
@@ -62,77 +61,7 @@ func rejectLegacyCollections(ctx context.Context, database *mongo.Database) erro
 }
 
 func ensureValidatedCollection(ctx context.Context, database *mongo.Database, spec collectionValidatorSpec) error {
-	opts := options.CreateCollection().
-		SetValidator(spec.validator).
-		SetValidationLevel("strict").
-		SetValidationAction("error")
-	err := database.CreateCollection(ctx, spec.name, opts)
-	if err == nil {
-		return nil
-	}
-	var cmdErr mongo.CommandError
-	if !errors.As(err, &cmdErr) || cmdErr.Code != 48 {
-		// Fall through to verify whether a concurrent creator just initialized it;
-		// any other failure will be surfaced by inspectCollectionOptions.
-		if inspectErr := verifyCollectionValidator(ctx, database, spec); inspectErr == nil {
-			return nil
-		}
-		return fmt.Errorf("initialize validated collection %q: %w", spec.name, err)
-	}
-	return verifyCollectionValidator(ctx, database, spec)
-}
-
-type collectionMetadata struct {
-	Options struct {
-		ValidationLevel  string   `bson:"validationLevel"`
-		ValidationAction string   `bson:"validationAction"`
-		Validator        bson.Raw `bson:"validator"`
-	} `bson:"options"`
-}
-
-func verifyCollectionValidator(ctx context.Context, database *mongo.Database, spec collectionValidatorSpec) error {
-	cursor, err := database.ListCollections(ctx, bson.M{"name": spec.name})
-	if err != nil {
-		return fmt.Errorf("inspect collection %q validator: %w", spec.name, err)
-	}
-	defer func() { _ = cursor.Close(ctx) }()
-
-	var docs []collectionMetadata
-	if err := cursor.All(ctx, &docs); err != nil {
-		return fmt.Errorf("decode collection %q metadata: %w", spec.name, err)
-	}
-	if len(docs) != 1 {
-		return fmt.Errorf("collection %q missing after initialization", spec.name)
-	}
-	if len(docs[0].Options.Validator) == 0 && docs[0].Options.ValidationLevel == "" {
-		return fmt.Errorf("collection %q is missing strict schema validation options", spec.name)
-	}
-	if docs[0].Options.ValidationLevel != "strict" || docs[0].Options.ValidationAction != "error" {
-		return fmt.Errorf("collection %q has incompatible validation level/action", spec.name)
-	}
-	expectedRaw, err := bson.Marshal(spec.validator)
-	if err != nil {
-		return fmt.Errorf("marshal expected validator for %q: %w", spec.name, err)
-	}
-	expectedJSON, err := bson.MarshalExtJSON(bson.Raw(expectedRaw), true, false)
-	if err != nil {
-		return fmt.Errorf("encode expected validator for %q: %w", spec.name, err)
-	}
-	actualJSON, err := bson.MarshalExtJSON(docs[0].Options.Validator, true, false)
-	if err != nil {
-		return fmt.Errorf("encode actual validator for %q: %w", spec.name, err)
-	}
-	var expectedNormalized, actualNormalized map[string]any
-	if err := json.Unmarshal(expectedJSON, &expectedNormalized); err != nil {
-		return fmt.Errorf("decode expected validator JSON for %q: %w", spec.name, err)
-	}
-	if err := json.Unmarshal(actualJSON, &actualNormalized); err != nil {
-		return fmt.Errorf("decode actual validator JSON for %q: %w", spec.name, err)
-	}
-	if !reflect.DeepEqual(expectedNormalized, actualNormalized) {
-		return fmt.Errorf("collection %q schema validator conflicts with this binary", spec.name)
-	}
-	return nil
+	return platformmongo.EnsureValidatedCollection(ctx, database, spec.name, spec.validator, platformmongo.AutoMigrateEnabled())
 }
 
 func ensureCollection(ctx context.Context, database *mongo.Database, name string) error {
