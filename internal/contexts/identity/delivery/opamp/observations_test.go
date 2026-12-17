@@ -1,6 +1,7 @@
 package opamp
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -18,5 +19,31 @@ func TestNormalizeReportDropsRawAndAmbiguousFields(t *testing.T) {
 	}
 	if omitted := normalizeReport(&protobufs.AgentToServer{}); omitted.Description != nil || omitted.Healthy != nil || omitted.RemoteConfigStatus != nil || omitted.EffectiveConfigPresent {
 		t.Fatal("omitted fields were fabricated")
+	}
+}
+
+func TestNormalizeReportParsesAndSanitizesConfiguredEnvKeys(t *testing.T) {
+	rep := normalizeReport(&protobufs.AgentToServer{
+		SequenceNum: 1,
+		AgentDescription: &protobufs.AgentDescription{
+			NonIdentifyingAttributes: []*protobufs.KeyValue{
+				stringAttribute("arimms.env_keys", "REDIS_PASSWORD, BAD-KEY, OTEL_GATEWAY_ENDPOINT, AR_IMMS_INTERNAL, API_KEY, REDIS_PASSWORD"),
+			},
+		},
+	})
+	want := []string{"API_KEY", "REDIS_PASSWORD"}
+	if rep.Description == nil || !slices.Equal(rep.Description.ConfiguredEnvKeys, want) {
+		t.Fatalf("ConfiguredEnvKeys = %v, want %v", rep.Description.ConfiguredEnvKeys, want)
+	}
+
+	dup := normalizeReport(&protobufs.AgentToServer{
+		SequenceNum: 2,
+		AgentDescription: &protobufs.AgentDescription{
+			IdentifyingAttributes:    []*protobufs.KeyValue{stringAttribute("arimms.env_keys", "API_KEY")},
+			NonIdentifyingAttributes: []*protobufs.KeyValue{stringAttribute("arimms.env_keys", "OTHER_KEY")},
+		},
+	})
+	if dup.Description != nil && len(dup.Description.ConfiguredEnvKeys) != 0 {
+		t.Fatalf("expected duplicate arimms.env_keys to fail closed, got %v", dup.Description.ConfiguredEnvKeys)
 	}
 }

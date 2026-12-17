@@ -77,6 +77,13 @@ func (uc AgentReconcilerUseCase) PrepareAndPersistDesiredWithPlan(ctx context.Co
 	if err != nil {
 		return domain.Assignment{}, port.RevisionSnapshot{}, false, err
 	}
+	if compat.Compatible && len(rev.ReferencedEnvVars) > 0 {
+		if missingEnv := domain.CheckMissingEnvVars(compat.ConfiguredEnvKeys, rev.ReferencedEnvVars); len(missingEnv) > 0 {
+			compat.Compatible = false
+			compat.Reason = "MISSING_ENV_VARS"
+			compat.MissingEnvVars = missingEnv
+		}
+	}
 	deferPush := false
 	if !compat.Live {
 		if !cmd.DeferIfOffline || compat.EnrollmentID == "" {
@@ -300,6 +307,9 @@ func (uc AgentReconcilerUseCase) GetAssignment(ctx context.Context, agentID stri
 }
 
 func formatIncompatibility(c port.CompatibilityCheck) error {
+	if len(c.MissingEnvVars) > 0 {
+		return fmt.Errorf("%w: %s (%s)", domain.ErrIncompatibleRuntime, c.Reason, strings.Join(c.MissingEnvVars, ", "))
+	}
 	if len(c.Missing) == 0 {
 		return fmt.Errorf("%w: %s", domain.ErrIncompatibleRuntime, c.Reason)
 	}

@@ -41,15 +41,18 @@ message GetAgentRuntimeResponse {
   repeated string advertised_capabilities = 7;
   RuntimeComponentInventory available_components = 8;
   map<string, string> host_tags = 9;
+  repeated string configured_env_keys = 10;
 }
 
 message CheckCompatibilityRequest {
   string agent_id = 1;
   repeated RuntimeComponentRef required_components = 2;
+  repeated string required_env_vars = 3;
 }
 
 message CheckCompatibilityResponse {
   bool compatible = 1;
   string reason = 2;
   repeated RuntimeComponentRef missing = 3;
+  repeated string missing_env_vars = 4;
 }

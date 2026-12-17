@@ -181,4 +181,30 @@ func TestRuntimeHandlerWithPersistedReaderOfflineAndOnline(t *testing.T) {
 	if err != nil || !compat.GetCompatible() || compat.GetReason() != "COMPATIBLE" {
 		t.Fatalf("expected COMPATIBLE from persisted reader, got %+v err=%v", compat, err)
 	}
+
+	// Required env vars missing -> MISSING_ENV_VARS; present -> COMPATIBLE.
+	compatMissingEnv, err := h.CheckCompatibility(context.Background(), &fleetidentityv1.CheckCompatibilityRequest{
+		AgentId:            agentID.String(),
+		RequiredComponents: []*fleetidentityv1.RuntimeComponentRef{{Kind: "receiver", Type: "otlp"}},
+		RequiredEnvVars:    []string{"REDIS_PASSWORD", "OTEL_GATEWAY_ENDPOINT"},
+	})
+	if err != nil || compatMissingEnv.GetCompatible() || compatMissingEnv.GetReason() != "MISSING_ENV_VARS" ||
+		len(compatMissingEnv.GetMissingEnvVars()) != 1 || compatMissingEnv.GetMissingEnvVars()[0] != "REDIS_PASSWORD" {
+		t.Fatalf("expected MISSING_ENV_VARS=[REDIS_PASSWORD], got %+v err=%v", compatMissingEnv, err)
+	}
+
+	snap.Observation.Description.ConfiguredEnvKeys = []string{"REDIS_PASSWORD"}
+	reader.snaps[agentID] = snap
+	rtWithEnv, err := h.GetAgentRuntime(context.Background(), &fleetidentityv1.GetAgentRuntimeRequest{AgentId: agentID.String()})
+	if err != nil || len(rtWithEnv.GetConfiguredEnvKeys()) != 1 || rtWithEnv.GetConfiguredEnvKeys()[0] != "REDIS_PASSWORD" {
+		t.Fatalf("expected configured_env_keys=[REDIS_PASSWORD], got %+v err=%v", rtWithEnv, err)
+	}
+	compatEnvOK, err := h.CheckCompatibility(context.Background(), &fleetidentityv1.CheckCompatibilityRequest{
+		AgentId:            agentID.String(),
+		RequiredComponents: []*fleetidentityv1.RuntimeComponentRef{{Kind: "receiver", Type: "otlp"}},
+		RequiredEnvVars:    []string{"REDIS_PASSWORD"},
+	})
+	if err != nil || !compatEnvOK.GetCompatible() || compatEnvOK.GetReason() != "COMPATIBLE" {
+		t.Fatalf("expected COMPATIBLE when env key configured, got %+v err=%v", compatEnvOK, err)
+	}
 }

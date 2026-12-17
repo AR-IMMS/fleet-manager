@@ -108,12 +108,16 @@ func (r *Registry) observeLocked(ctx context.Context, l *Lease, report Report, n
 		}
 		if previous.Description.OS != report.Description.OS ||
 			previous.Description.Env != report.Description.Env ||
-			!maps.Equal(previous.Description.HostTags, report.Description.HostTags) {
+			!maps.Equal(previous.Description.HostTags, report.Description.HostTags) ||
+			!slices.Equal(previous.Description.ConfiguredEnvKeys, report.Description.ConfiguredEnvKeys) {
 			descUpdated = true
 		}
 		clonedDesc := *report.Description
 		if clonedDesc.HostTags != nil {
 			clonedDesc.HostTags = maps.Clone(clonedDesc.HostTags)
+		}
+		if clonedDesc.ConfiguredEnvKeys != nil {
+			clonedDesc.ConfiguredEnvKeys = slices.Clone(clonedDesc.ConfiguredEnvKeys)
 		}
 		previous.Description = clonedDesc
 		previous.DescriptionAt = now

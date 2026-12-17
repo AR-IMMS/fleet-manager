@@ -290,3 +290,54 @@ func TestDeferIfOfflinePersistsPendingWithoutPushAndConverges(t *testing.T) {
 		t.Fatalf("expected CONVERGED assignment after status report, updated=%+v changed=%v err=%v", updated, changed, err)
 	}
 }
+
+func TestAssignRejectsMissingReferencedEnvVarsAndAcceptsWhenConfigured(t *testing.T) {
+	revEnv := "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+	h := strings.Repeat("c", 64)
+	revs := fakeRevisions{items: map[string]port.RevisionSnapshot{
+		revEnv: {
+			RevisionID:        revEnv,
+			SHA256:            h,
+			RawYAML:           "service:\n",
+			ReferencedEnvVars: []string{"REDIS_PASSWORD", "OTEL_GATEWAY_ENDPOINT"},
+		},
+	}}
+	store := newFakeStore()
+	delivery := &fakeDelivery{
+		compat: port.CompatibilityCheck{
+			EnrollmentID: "enroll-1",
+			Live:         true,
+			OS:           "linux",
+			Compatible:   true,
+		},
+	}
+	uc := AgentReconcilerUseCase{Store: store, Revisions: revs, Delivery: delivery}
+
+	_, err := uc.Assign(context.Background(), port.AssignCommand{
+		AgentID:        ucAgentID,
+		RevisionID:     revEnv,
+		ManagedBy:      domain.ManagedByManual,
+		OwnerID:        "op-1",
+		ActorID:        "op-1",
+		IdempotencyKey: "k-env-missing",
+	})
+	if !errors.Is(err, domain.ErrIncompatibleRuntime) || !strings.Contains(err.Error(), "MISSING_ENV_VARS") || !strings.Contains(err.Error(), "REDIS_PASSWORD") {
+		t.Fatalf("expected MISSING_ENV_VARS for REDIS_PASSWORD, got %v", err)
+	}
+	if delivery.pushedCount != 0 {
+		t.Fatalf("expected 0 pushes on missing env var, got %d", delivery.pushedCount)
+	}
+
+	delivery.compat.ConfiguredEnvKeys = []string{"REDIS_PASSWORD"}
+	assigned, err := uc.Assign(context.Background(), port.AssignCommand{
+		AgentID:        ucAgentID,
+		RevisionID:     revEnv,
+		ManagedBy:      domain.ManagedByManual,
+		OwnerID:        "op-1",
+		ActorID:        "op-1",
+		IdempotencyKey: "k-env-ok",
+	})
+	if err != nil || assigned.State != domain.AssignmentStatePending || delivery.pushedCount != 1 {
+		t.Fatalf("expected successful Assign when env var configured, assigned=%+v pushes=%d err=%v", assigned, delivery.pushedCount, err)
+	}
+}

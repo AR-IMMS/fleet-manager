@@ -14,11 +14,16 @@ import (
 	"github.com/open-telemetry/opamp-go/protobufs"
 )
 
-const maxRemoteConfigErrorRunes = 512
+const (
+	maxRemoteConfigErrorRunes = 512
+	maxEnvKeysAttributeBytes  = 4096
+	maxConfiguredEnvKeys      = 256
+)
 
 var (
 	bearerRedactPattern = regexp.MustCompile(`(?i)\b(bearer|basic|token)\s+[A-Za-z0-9._~+/=-]+`)
 	kvSecretRedactPat   = regexp.MustCompile(`(?i)\b(password|passwd|secret|token|api[_-]?key|access[_-]?key|client[_-]?secret)=([^\s,;]+)`)
+	envVarKeyPattern    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 )
 
 // normalizeReport translates only bounded, selected status evidence. Never copy
@@ -56,6 +61,16 @@ func normalizeReport(message *protobufs.AgentToServer) session.Report {
 					target = &normalized.Architecture
 				case "deployment.environment.name", "deployment.environment", "env":
 					target = &normalized.Env
+				case "arimms.env_keys":
+					if seen[key] {
+						normalized.ConfiguredEnvKeys = nil
+						continue
+					}
+					seen[key] = true
+					if value := attr.GetValue(); value != nil {
+						normalized.ConfiguredEnvKeys = parseConfiguredEnvKeys(value.GetStringValue())
+					}
+					continue
 				default:
 					if tagKey, ok := extractHostTagKey(key); ok {
 						if normalized.HostTags == nil {
@@ -177,6 +192,39 @@ func boundedAttribute(value string) string {
 		}
 	}
 	return strings.TrimSpace(value)
+}
+
+func parseConfiguredEnvKeys(raw string) []string {
+	if len(raw) == 0 || len(raw) > maxEnvKeysAttributeBytes || !utf8.ValidString(raw) {
+		return nil
+	}
+	for _, c := range raw {
+		if unicode.IsControl(c) {
+			return nil
+		}
+	}
+	parts := strings.Split(raw, ",")
+	seen := make(map[string]struct{}, len(parts))
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		k := strings.TrimSpace(p)
+		if k == "" || !envVarKeyPattern.MatchString(k) {
+			continue
+		}
+		if k == "OTEL_GATEWAY_ENDPOINT" || strings.HasPrefix(k, "AR_IMMS_") {
+			continue
+		}
+		if _, dup := seen[k]; dup {
+			continue
+		}
+		seen[k] = struct{}{}
+		out = append(out, k)
+		if len(out) >= maxConfiguredEnvKeys {
+			break
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 func normalizeHealth(health *protobufs.ComponentHealth) domain.ComponentHealthSummary {

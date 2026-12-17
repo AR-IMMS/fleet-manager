@@ -2,6 +2,7 @@ package grpc
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -146,7 +147,8 @@ func (h *RuntimeHandler) GetAgentRuntime(ctx context.Context, req *fleetidentity
 			Items:      items,
 			ReportedAt: reportedAt,
 		},
-		HostTags: obs.Description.HostTags,
+		HostTags:          obs.Description.HostTags,
+		ConfiguredEnvKeys: slices.Clone(obs.Description.ConfiguredEnvKeys),
 	}, nil
 }
 
@@ -190,18 +192,7 @@ func (h *RuntimeHandler) CheckCompatibility(ctx context.Context, req *fleetident
 			}, nil
 		}
 		res := obs.Components.Check(refs)
-		missing := make([]*fleetidentityv1.RuntimeComponentRef, 0, len(res.Missing))
-		for _, m := range res.Missing {
-			missing = append(missing, &fleetidentityv1.RuntimeComponentRef{
-				Kind: m.Kind,
-				Type: m.Type,
-			})
-		}
-		return &fleetidentityv1.CheckCompatibilityResponse{
-			Compatible: res.Compatible,
-			Reason:     res.Reason,
-			Missing:    missing,
-		}, nil
+		return finishCompatibilityResponse(res, obs.Description.ConfiguredEnvKeys, req.GetRequiredEnvVars()), nil
 	}
 
 	enrollmentID, online := h.sessions.CurrentEnrollmentID(id)
@@ -213,6 +204,14 @@ func (h *RuntimeHandler) CheckCompatibility(ctx context.Context, req *fleetident
 	}
 
 	res := h.sessions.CheckCompatibility(id, enrollmentID, refs, h.currentNow())
+	var configuredEnv []string
+	if obs, hasObs := h.sessions.GetObservation(id, enrollmentID); hasObs {
+		configuredEnv = obs.Description.ConfiguredEnvKeys
+	}
+	return finishCompatibilityResponse(res, configuredEnv, req.GetRequiredEnvVars()), nil
+}
+
+func finishCompatibilityResponse(res domain.CompatibilityResult, configuredEnv, requiredEnv []string) *fleetidentityv1.CheckCompatibilityResponse {
 	missing := make([]*fleetidentityv1.RuntimeComponentRef, 0, len(res.Missing))
 	for _, m := range res.Missing {
 		missing = append(missing, &fleetidentityv1.RuntimeComponentRef{
@@ -220,11 +219,25 @@ func (h *RuntimeHandler) CheckCompatibility(ctx context.Context, req *fleetident
 			Type: m.Type,
 		})
 	}
+	if !res.Compatible {
+		return &fleetidentityv1.CheckCompatibilityResponse{
+			Compatible: false,
+			Reason:     res.Reason,
+			Missing:    missing,
+		}
+	}
+	if missingEnv := domain.CheckMissingEnvVars(configuredEnv, requiredEnv); len(missingEnv) > 0 {
+		return &fleetidentityv1.CheckCompatibilityResponse{
+			Compatible:     false,
+			Reason:         "MISSING_ENV_VARS",
+			MissingEnvVars: missingEnv,
+		}
+	}
 	return &fleetidentityv1.CheckCompatibilityResponse{
-		Compatible: res.Compatible,
+		Compatible: true,
 		Reason:     res.Reason,
 		Missing:    missing,
-	}, nil
+	}
 }
 
 func isSupportedComponentKind(kind string) bool {

@@ -5,13 +5,14 @@ import "time"
 // Description contains only selected, bounded, reported resource attributes.
 // These values are evidence, never proof of Agent identity or Node placement.
 type Description struct {
-	ServiceName    string
-	ServiceVersion string
-	Hostname       string
-	OS             string
-	Architecture   string
-	Env            string
-	HostTags       map[string]string
+	ServiceName       string
+	ServiceVersion    string
+	Hostname          string
+	OS                string
+	Architecture      string
+	Env               string
+	HostTags          map[string]string
+	ConfiguredEnvKeys []string
 }
 
 // OnlineConnectivityWindow is the freshness window used to derive ONLINE vs OFFLINE

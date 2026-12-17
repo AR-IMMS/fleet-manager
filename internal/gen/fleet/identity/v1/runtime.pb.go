@@ -197,6 +197,7 @@ type GetAgentRuntimeResponse struct {
 	AdvertisedCapabilities []string                   `protobuf:"bytes,7,rep,name=advertised_capabilities,json=advertisedCapabilities,proto3" json:"advertised_capabilities,omitempty"`
 	AvailableComponents    *RuntimeComponentInventory `protobuf:"bytes,8,opt,name=available_components,json=availableComponents,proto3" json:"available_components,omitempty"`
 	HostTags               map[string]string          `protobuf:"bytes,9,rep,name=host_tags,json=hostTags,proto3" json:"host_tags,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	ConfiguredEnvKeys      []string                   `protobuf:"bytes,10,rep,name=configured_env_keys,json=configuredEnvKeys,proto3" json:"configured_env_keys,omitempty"`
 	unknownFields          protoimpl.UnknownFields
 	sizeCache              protoimpl.SizeCache
 }
@@ -294,10 +295,18 @@ func (x *GetAgentRuntimeResponse) GetHostTags() map[string]string {
 	return nil
 }
 
+func (x *GetAgentRuntimeResponse) GetConfiguredEnvKeys() []string {
+	if x != nil {
+		return x.ConfiguredEnvKeys
+	}
+	return nil
+}
+
 type CheckCompatibilityRequest struct {
 	state              protoimpl.MessageState `protogen:"open.v1"`
 	AgentId            string                 `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
 	RequiredComponents []*RuntimeComponentRef `protobuf:"bytes,2,rep,name=required_components,json=requiredComponents,proto3" json:"required_components,omitempty"`
+	RequiredEnvVars    []string               `protobuf:"bytes,3,rep,name=required_env_vars,json=requiredEnvVars,proto3" json:"required_env_vars,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -346,13 +355,21 @@ func (x *CheckCompatibilityRequest) GetRequiredComponents() []*RuntimeComponentR
 	return nil
 }
 
+func (x *CheckCompatibilityRequest) GetRequiredEnvVars() []string {
+	if x != nil {
+		return x.RequiredEnvVars
+	}
+	return nil
+}
+
 type CheckCompatibilityResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Compatible    bool                   `protobuf:"varint,1,opt,name=compatible,proto3" json:"compatible,omitempty"`
-	Reason        string                 `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
-	Missing       []*RuntimeComponentRef `protobuf:"bytes,3,rep,name=missing,proto3" json:"missing,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Compatible     bool                   `protobuf:"varint,1,opt,name=compatible,proto3" json:"compatible,omitempty"`
+	Reason         string                 `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	Missing        []*RuntimeComponentRef `protobuf:"bytes,3,rep,name=missing,proto3" json:"missing,omitempty"`
+	MissingEnvVars []string               `protobuf:"bytes,4,rep,name=missing_env_vars,json=missingEnvVars,proto3" json:"missing_env_vars,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *CheckCompatibilityResponse) Reset() {
@@ -406,6 +423,13 @@ func (x *CheckCompatibilityResponse) GetMissing() []*RuntimeComponentRef {
 	return nil
 }
 
+func (x *CheckCompatibilityResponse) GetMissingEnvVars() []string {
+	if x != nil {
+		return x.MissingEnvVars
+	}
+	return nil
+}
+
 var File_fleet_identity_v1_runtime_proto protoreflect.FileDescriptor
 
 const file_fleet_identity_v1_runtime_proto_rawDesc = "" +
@@ -421,7 +445,7 @@ const file_fleet_identity_v1_runtime_proto_rawDesc = "" +
 	"\vreported_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"reportedAt\"3\n" +
 	"\x16GetAgentRuntimeRequest\x12\x19\n" +
-	"\bagent_id\x18\x01 \x01(\tR\aagentId\"\xf2\x03\n" +
+	"\bagent_id\x18\x01 \x01(\tR\aagentId\"\xa2\x04\n" +
 	"\x17GetAgentRuntimeResponse\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x12\n" +
 	"\x04live\x18\x02 \x01(\bR\x04live\x12\x0e\n" +
@@ -431,19 +455,23 @@ const file_fleet_identity_v1_runtime_proto_rawDesc = "" +
 	"\x0fservice_version\x18\x06 \x01(\tR\x0eserviceVersion\x127\n" +
 	"\x17advertised_capabilities\x18\a \x03(\tR\x16advertisedCapabilities\x12f\n" +
 	"\x14available_components\x18\b \x01(\v23.arimms.fleet.identity.v1.RuntimeComponentInventoryR\x13availableComponents\x12\\\n" +
-	"\thost_tags\x18\t \x03(\v2?.arimms.fleet.identity.v1.GetAgentRuntimeResponse.HostTagsEntryR\bhostTags\x1a;\n" +
+	"\thost_tags\x18\t \x03(\v2?.arimms.fleet.identity.v1.GetAgentRuntimeResponse.HostTagsEntryR\bhostTags\x12.\n" +
+	"\x13configured_env_keys\x18\n" +
+	" \x03(\tR\x11configuredEnvKeys\x1a;\n" +
 	"\rHostTagsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x96\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xc2\x01\n" +
 	"\x19CheckCompatibilityRequest\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12^\n" +
-	"\x13required_components\x18\x02 \x03(\v2-.arimms.fleet.identity.v1.RuntimeComponentRefR\x12requiredComponents\"\x9d\x01\n" +
+	"\x13required_components\x18\x02 \x03(\v2-.arimms.fleet.identity.v1.RuntimeComponentRefR\x12requiredComponents\x12*\n" +
+	"\x11required_env_vars\x18\x03 \x03(\tR\x0frequiredEnvVars\"\xc7\x01\n" +
 	"\x1aCheckCompatibilityResponse\x12\x1e\n" +
 	"\n" +
 	"compatible\x18\x01 \x01(\bR\n" +
 	"compatible\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\x12G\n" +
-	"\amissing\x18\x03 \x03(\v2-.arimms.fleet.identity.v1.RuntimeComponentRefR\amissing2\x8e\x02\n" +
+	"\amissing\x18\x03 \x03(\v2-.arimms.fleet.identity.v1.RuntimeComponentRefR\amissing\x12(\n" +
+	"\x10missing_env_vars\x18\x04 \x03(\tR\x0emissingEnvVars2\x8e\x02\n" +
 	"\x13AgentRuntimeService\x12v\n" +
 	"\x0fGetAgentRuntime\x120.arimms.fleet.identity.v1.GetAgentRuntimeRequest\x1a1.arimms.fleet.identity.v1.GetAgentRuntimeResponse\x12\x7f\n" +
 	"\x12CheckCompatibility\x123.arimms.fleet.identity.v1.CheckCompatibilityRequest\x1a4.arimms.fleet.identity.v1.CheckCompatibilityResponseBQZOgithub.com/AR-IMMS/fleet-manager/internal/gen/fleet/identity/v1;fleetidentityv1b\x06proto3"
