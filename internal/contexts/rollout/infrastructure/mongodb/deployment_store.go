@@ -16,7 +16,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
-const maxOptimisticRetries = 24
+const deploymentTargetBatchSize = 500
 
 type deploymentDoc struct {
 	DeploymentID   string                `bson:"_id"`
@@ -26,7 +26,7 @@ type deploymentDoc struct {
 	RevisionHash   string                `bson:"revision_hash"`
 	ForceOverride  bool                  `bson:"force_override"`
 	Status         string                `bson:"status"`
-	Targets        []deploymentTargetDoc `bson:"targets"`
+	Targets        []deploymentTargetDoc `bson:"targets,omitempty"`
 	Summary        deploymentSummaryDoc  `bson:"summary"`
 	CreatedBy      string                `bson:"created_by"`
 	CreatedAt      time.Time             `bson:"created_at"`
@@ -34,6 +34,8 @@ type deploymentDoc struct {
 }
 
 type deploymentTargetDoc struct {
+	ID                 string    `bson:"_id,omitempty"`
+	DeploymentID       string    `bson:"deployment_id,omitempty"`
 	AgentID            string    `bson:"agent_id"`
 	ManagedBy          string    `bson:"managed_by,omitempty"`
 	State              string    `bson:"state"`
@@ -50,26 +52,32 @@ type deploymentSummaryDoc struct {
 	Skipped    int32 `bson:"skipped"`
 }
 
-// MongoDeploymentStore persists immutable-target bulk deployments in fleet_deployments.
+// MongoDeploymentStore persists bulk deployments in fleet_deployments and
+// individual target states in fleet_deployment_targets for contention-free updates.
 type MongoDeploymentStore struct {
-	col *mongo.Collection
+	col        *mongo.Collection
+	targetsCol *mongo.Collection
 }
 
-// NewMongoDeploymentStore constructs a MongoDeploymentStore backed by fleet_deployments.
+// NewMongoDeploymentStore constructs a MongoDeploymentStore backed by fleet_deployments
+// and fleet_deployment_targets.
 func NewMongoDeploymentStore(database *mongo.Database) (*MongoDeploymentStore, error) {
 	if database == nil {
 		return nil, errors.New("rollout mongodb database is required")
 	}
-	return &MongoDeploymentStore{col: database.Collection(deploymentsCollectionName)}, nil
+	return &MongoDeploymentStore{
+		col:        database.Collection(deploymentsCollectionName),
+		targetsCol: database.Collection(deploymentTargetsCollectionName),
+	}, nil
 }
 
-// CreateOrGetByIdempotencyKey inserts a new Deployment or returns an existing one when
-// both idempotency_key and canonical request_hash match (or ErrIdempotencyConflict on mismatch).
+// CreateOrGetByIdempotencyKey inserts a new Deployment metadata record and its
+// decoupled target documents, or returns an existing matching deployment.
 func (s *MongoDeploymentStore) CreateOrGetByIdempotencyKey(ctx context.Context, dep domain.Deployment) (domain.Deployment, bool, error) {
-	if s == nil || s.col == nil {
+	if s == nil || s.col == nil || s.targetsCol == nil {
 		return domain.Deployment{}, false, domain.ErrStoreUnavailable
 	}
-	doc := toDeploymentDoc(dep)
+	doc := toDeploymentHeaderDoc(dep)
 	if _, err := s.col.InsertOne(ctx, doc); err != nil {
 		if !mongo.IsDuplicateKeyError(err) {
 			return domain.Deployment{}, false, fmt.Errorf("%w: insert deployment: %v", domain.ErrStoreUnavailable, err)
@@ -85,14 +93,24 @@ func (s *MongoDeploymentStore) CreateOrGetByIdempotencyKey(ctx context.Context, 
 		if existing.RequestHash != dep.RequestHash {
 			return domain.Deployment{}, false, domain.ErrIdempotencyConflict
 		}
-		return fromDeploymentDoc(existing), true, nil
+		targets, loadErr := s.loadTargetsForDeployment(ctx, existing.DeploymentID, existing.Targets)
+		if loadErr != nil {
+			return domain.Deployment{}, false, loadErr
+		}
+		return fromDeploymentDocWithTargets(existing, targets), true, nil
 	}
-	return fromDeploymentDoc(doc), false, nil
+
+	if err := s.insertTargetsBatched(ctx, dep.DeploymentID, dep.Targets); err != nil {
+		_, _ = s.targetsCol.DeleteMany(ctx, bson.M{"deployment_id": dep.DeploymentID})
+		_, _ = s.col.DeleteOne(ctx, bson.M{"_id": dep.DeploymentID})
+		return domain.Deployment{}, false, err
+	}
+	return dep, false, nil
 }
 
-// GetByID fetches one Deployment document by primary UUID key.
+// GetByID fetches one Deployment document and its decoupled targets.
 func (s *MongoDeploymentStore) GetByID(ctx context.Context, deploymentID string) (domain.Deployment, error) {
-	if s == nil || s.col == nil {
+	if s == nil || s.col == nil || s.targetsCol == nil {
 		return domain.Deployment{}, domain.ErrStoreUnavailable
 	}
 	var doc deploymentDoc
@@ -102,12 +120,16 @@ func (s *MongoDeploymentStore) GetByID(ctx context.Context, deploymentID string)
 		}
 		return domain.Deployment{}, fmt.Errorf("%w: get deployment: %v", domain.ErrStoreUnavailable, err)
 	}
-	return fromDeploymentDoc(doc), nil
+	targets, err := s.loadTargetsForDeployment(ctx, doc.DeploymentID, doc.Targets)
+	if err != nil {
+		return domain.Deployment{}, err
+	}
+	return fromDeploymentDocWithTargets(doc, targets), nil
 }
 
 // List returns cursor-paginated Deployments sorted by (created_at DESC, _id DESC).
 func (s *MongoDeploymentStore) List(ctx context.Context, query port.DeploymentListQuery) (port.DeploymentPage, error) {
-	if s == nil || s.col == nil {
+	if s == nil || s.col == nil || s.targetsCol == nil {
 		return port.DeploymentPage{}, domain.ErrStoreUnavailable
 	}
 	limit := query.Limit
@@ -154,86 +176,246 @@ func (s *MongoDeploymentStore) List(ctx context.Context, query port.DeploymentLi
 		nextCursor = encodeDeploymentCursor(last.CreatedAt, last.DeploymentID)
 	}
 
+	targetsByDep, err := s.loadTargetsForDeployments(ctx, docs)
+	if err != nil {
+		return port.DeploymentPage{}, err
+	}
+
 	items := make([]domain.Deployment, 0, len(docs))
 	for _, doc := range docs {
-		items = append(items, fromDeploymentDoc(doc))
+		targets := targetsByDep[doc.DeploymentID]
+		if len(targets) == 0 && len(doc.Targets) > 0 {
+			targets = fromTargetDocs(doc.Targets)
+		}
+		items = append(items, fromDeploymentDocWithTargets(doc, targets))
 	}
 	return port.DeploymentPage{Items: items, NextCursor: nextCursor}, nil
 }
 
-// UpdateTarget updates one target's state inside a Deployment and recomputes summary/status
-// using bounded optimistic concurrency retries on updated_at so concurrent fan-out updates never lose counts.
+// UpdateTarget atomically updates one target in fleet_deployment_targets and adjusts
+// summary counters on fleet_deployments with $inc without rewriting target arrays.
 func (s *MongoDeploymentStore) UpdateTarget(
 	ctx context.Context,
 	deploymentID, agentID string,
 	update port.DeploymentTargetUpdate,
 ) (domain.Deployment, bool, error) {
-	if s == nil || s.col == nil {
+	if s == nil || s.col == nil || s.targetsCol == nil {
 		return domain.Deployment{}, false, domain.ErrStoreUnavailable
 	}
 
-	for attempt := 0; attempt < maxOptimisticRetries; attempt++ {
-		var doc deploymentDoc
-		if err := s.col.FindOne(ctx, bson.M{"_id": deploymentID}).Decode(&doc); err != nil {
-			if errors.Is(err, mongo.ErrNoDocuments) {
-				return domain.Deployment{}, false, domain.ErrDeploymentNotFound
-			}
-			return domain.Deployment{}, false, fmt.Errorf("%w: read deployment for update: %v", domain.ErrStoreUnavailable, err)
-		}
+	ts := update.UpdatedAt.UTC().Truncate(time.Millisecond)
+	if ts.IsZero() {
+		ts = time.Now().UTC().Truncate(time.Millisecond)
+	}
+	targetID := deploymentTargetKey(deploymentID, agentID)
+	filter := bson.M{"_id": targetID}
+	if update.OnlyIfCurrentState != "" {
+		filter["state"] = string(update.OnlyIfCurrentState)
+	}
 
-		dep := fromDeploymentDoc(doc)
-		targetIdx := -1
-		for i := range dep.Targets {
-			if dep.Targets[i].AgentID == agentID {
-				targetIdx = i
-				break
-			}
-		}
-		if targetIdx < 0 {
-			return domain.Deployment{}, false, domain.ErrDeploymentTargetNotFound
-		}
-		if update.OnlyIfCurrentState != "" && dep.Targets[targetIdx].State != update.OnlyIfCurrentState {
-			return dep, false, nil
-		}
+	setFields := bson.M{
+		"state":      string(update.State),
+		"updated_at": ts,
+	}
+	unsetFields := bson.M{}
+	if update.ManagedBy != "" {
+		setFields["managed_by"] = string(update.ManagedBy)
+	}
+	if update.SkipReason != "" {
+		setFields["skip_reason"] = update.SkipReason
+	} else {
+		unsetFields["skip_reason"] = ""
+	}
+	if update.PreviousRevisionID != "" {
+		setFields["previous_revision_id"] = update.PreviousRevisionID
+	}
+	if update.LastError != "" {
+		setFields["last_error"] = update.LastError
+	} else {
+		unsetFields["last_error"] = ""
+	}
+	updateDoc := bson.M{"$set": setFields}
+	if len(unsetFields) > 0 {
+		updateDoc["$unset"] = unsetFields
+	}
 
-		ts := nextMonotonicBSONTime(update.UpdatedAt, doc.UpdatedAt)
-		dep.Targets[targetIdx].State = update.State
-		if update.ManagedBy != "" {
-			dep.Targets[targetIdx].ManagedBy = update.ManagedBy
-		}
-		dep.Targets[targetIdx].SkipReason = update.SkipReason
-		if update.PreviousRevisionID != "" {
-			dep.Targets[targetIdx].PreviousRevisionID = update.PreviousRevisionID
-		}
-		dep.Targets[targetIdx].LastError = update.LastError
-		dep.Targets[targetIdx].UpdatedAt = ts
-
-		dep.Summary, dep.Status = domain.ComputeDeploymentSummary(dep.Targets)
-		dep.UpdatedAt = ts
-
-		nextDoc := toDeploymentDoc(dep)
-		res, err := s.col.ReplaceOne(ctx, bson.M{"_id": deploymentID, "updated_at": doc.UpdatedAt}, nextDoc)
-		if err != nil {
+	var prev deploymentTargetDoc
+	err := s.targetsCol.FindOneAndUpdate(
+		ctx,
+		filter,
+		updateDoc,
+		options.FindOneAndUpdate().SetReturnDocument(options.Before),
+	).Decode(&prev)
+	if err != nil {
+		if !errors.Is(err, mongo.ErrNoDocuments) {
 			return domain.Deployment{}, false, fmt.Errorf("%w: update deployment target: %v", domain.ErrStoreUnavailable, err)
 		}
-		if res.MatchedCount == 1 {
-			return fromDeploymentDoc(nextDoc), true, nil
+		var existing deploymentTargetDoc
+		checkErr := s.targetsCol.FindOne(ctx, bson.M{"_id": targetID}).Decode(&existing)
+		if checkErr == nil {
+			dep, getErr := s.GetByID(ctx, deploymentID)
+			if getErr != nil {
+				return domain.Deployment{}, false, getErr
+			}
+			return dep, false, nil
+		}
+		if !errors.Is(checkErr, mongo.ErrNoDocuments) {
+			return domain.Deployment{}, false, fmt.Errorf("%w: inspect deployment target: %v", domain.ErrStoreUnavailable, checkErr)
+		}
+		if count, countErr := s.col.CountDocuments(ctx, bson.M{"_id": deploymentID}); countErr == nil && count == 0 {
+			return domain.Deployment{}, false, domain.ErrDeploymentNotFound
+		}
+		return domain.Deployment{}, false, domain.ErrDeploymentTargetNotFound
+	}
+
+	incFields := bson.M{}
+	if prev.State != string(update.State) {
+		if prevField := summaryStateField(domain.TargetState(prev.State)); prevField != "" {
+			incFields[prevField] = int32(-1)
+		}
+		if nextField := summaryStateField(update.State); nextField != "" {
+			incFields[nextField] = int32(1)
 		}
 	}
-	return domain.Deployment{}, false, fmt.Errorf("%w: concurrent deployment update contention exceeded", domain.ErrStoreUnavailable)
+	headerUpdate := bson.M{"$max": bson.M{"updated_at": ts}}
+	if len(incFields) > 0 {
+		headerUpdate["$inc"] = incFields
+	}
+
+	var updatedHeader deploymentDoc
+	if err := s.col.FindOneAndUpdate(
+		ctx,
+		bson.M{"_id": deploymentID},
+		headerUpdate,
+		options.FindOneAndUpdate().SetReturnDocument(options.After),
+	).Decode(&updatedHeader); err != nil {
+		return domain.Deployment{}, false, fmt.Errorf("%w: update deployment summary: %v", domain.ErrStoreUnavailable, err)
+	}
+
+	if updatedHeader.Summary.Queued == 0 && updatedHeader.Status == string(domain.DeploymentStatusInProgress) {
+		finalStatus := domain.DeploymentStatusCompleted
+		if updatedHeader.Summary.Skipped > 0 {
+			finalStatus = domain.DeploymentStatusCompletedWithFailures
+		}
+		updatedHeader.Status = string(finalStatus)
+		_, _ = s.col.UpdateOne(
+			ctx,
+			bson.M{"_id": deploymentID, "summary.queued": int32(0)},
+			bson.M{"$set": bson.M{"status": string(finalStatus)}},
+		)
+	}
+
+	updatedTarget := deploymentTargetDoc{
+		AgentID:            agentID,
+		ManagedBy:          firstNonEmpty(string(update.ManagedBy), prev.ManagedBy),
+		State:              string(update.State),
+		SkipReason:         update.SkipReason,
+		PreviousRevisionID: firstNonEmpty(update.PreviousRevisionID, prev.PreviousRevisionID),
+		LastError:          update.LastError,
+		UpdatedAt:          ts,
+	}
+	return fromDeploymentDocWithTargets(updatedHeader, fromTargetDocs([]deploymentTargetDoc{updatedTarget})), true, nil
 }
 
-func nextMonotonicBSONTime(requested, prev time.Time) time.Time {
-	t := requested.UTC()
-	if t.IsZero() {
-		t = time.Now().UTC()
+func (s *MongoDeploymentStore) insertTargetsBatched(ctx context.Context, deploymentID string, targets []domain.DeploymentTarget) error {
+	for start := 0; start < len(targets); start += deploymentTargetBatchSize {
+		end := start + deploymentTargetBatchSize
+		if end > len(targets) {
+			end = len(targets)
+		}
+		batch := make([]any, 0, end-start)
+		for _, t := range targets[start:end] {
+			batch = append(batch, deploymentTargetDoc{
+				ID:                 deploymentTargetKey(deploymentID, t.AgentID),
+				DeploymentID:       deploymentID,
+				AgentID:            t.AgentID,
+				ManagedBy:          string(t.ManagedBy),
+				State:              string(t.State),
+				SkipReason:         t.SkipReason,
+				PreviousRevisionID: t.PreviousRevisionID,
+				LastError:          t.LastError,
+				UpdatedAt:          t.UpdatedAt.UTC().Truncate(time.Millisecond),
+			})
+		}
+		if _, err := s.targetsCol.InsertMany(ctx, batch); err != nil {
+			return fmt.Errorf("%w: insert deployment targets: %v", domain.ErrStoreUnavailable, err)
+		}
 	}
-	t = t.Truncate(time.Millisecond)
-	prevMS := prev.UTC().Truncate(time.Millisecond)
-	if !t.After(prevMS) {
-		t = prevMS.Add(time.Millisecond)
+	return nil
+}
+
+func (s *MongoDeploymentStore) loadTargetsForDeployment(ctx context.Context, deploymentID string, legacy []deploymentTargetDoc) ([]domain.DeploymentTarget, error) {
+	cursor, err := s.targetsCol.Find(
+		ctx,
+		bson.M{"deployment_id": deploymentID},
+		options.Find().SetSort(bson.D{{Key: "agent_id", Value: 1}}),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("%w: load deployment targets: %v", domain.ErrStoreUnavailable, err)
 	}
-	return t
+	defer func() { _ = cursor.Close(ctx) }()
+
+	var docs []deploymentTargetDoc
+	if err := cursor.All(ctx, &docs); err != nil {
+		return nil, fmt.Errorf("%w: decode deployment targets: %v", domain.ErrStoreUnavailable, err)
+	}
+	if len(docs) == 0 && len(legacy) > 0 {
+		return fromTargetDocs(legacy), nil
+	}
+	return fromTargetDocs(docs), nil
+}
+
+func (s *MongoDeploymentStore) loadTargetsForDeployments(ctx context.Context, docs []deploymentDoc) (map[string][]domain.DeploymentTarget, error) {
+	out := make(map[string][]domain.DeploymentTarget, len(docs))
+	if len(docs) == 0 {
+		return out, nil
+	}
+	ids := make([]string, 0, len(docs))
+	for _, doc := range docs {
+		ids = append(ids, doc.DeploymentID)
+	}
+	cursor, err := s.targetsCol.Find(
+		ctx,
+		bson.M{"deployment_id": bson.M{"$in": ids}},
+		options.Find().SetSort(bson.D{{Key: "deployment_id", Value: 1}, {Key: "agent_id", Value: 1}}),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("%w: batch load deployment targets: %v", domain.ErrStoreUnavailable, err)
+	}
+	defer func() { _ = cursor.Close(ctx) }()
+
+	var targetDocs []deploymentTargetDoc
+	if err := cursor.All(ctx, &targetDocs); err != nil {
+		return nil, fmt.Errorf("%w: decode batch deployment targets: %v", domain.ErrStoreUnavailable, err)
+	}
+	for _, td := range targetDocs {
+		out[td.DeploymentID] = append(out[td.DeploymentID], fromTargetDoc(td))
+	}
+	return out, nil
+}
+
+func deploymentTargetKey(deploymentID, agentID string) string {
+	return deploymentID + ":" + agentID
+}
+
+func summaryStateField(state domain.TargetState) string {
+	switch state {
+	case domain.TargetStateQueued:
+		return "summary.queued"
+	case domain.TargetStateDispatched:
+		return "summary.dispatched"
+	case domain.TargetStateSkipped:
+		return "summary.skipped"
+	default:
+		return ""
+	}
+}
+
+func firstNonEmpty(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
 }
 
 func encodeDeploymentCursor(createdAt time.Time, deploymentID string) string {
@@ -257,19 +439,7 @@ func decodeDeploymentCursor(cursor string) (time.Time, string, error) {
 	return time.UnixMilli(ms).UTC(), idPart, nil
 }
 
-func toDeploymentDoc(d domain.Deployment) deploymentDoc {
-	targets := make([]deploymentTargetDoc, 0, len(d.Targets))
-	for _, t := range d.Targets {
-		targets = append(targets, deploymentTargetDoc{
-			AgentID:            t.AgentID,
-			ManagedBy:          string(t.ManagedBy),
-			State:              string(t.State),
-			SkipReason:         t.SkipReason,
-			PreviousRevisionID: t.PreviousRevisionID,
-			LastError:          t.LastError,
-			UpdatedAt:          t.UpdatedAt.UTC().Truncate(time.Millisecond),
-		})
-	}
+func toDeploymentHeaderDoc(d domain.Deployment) deploymentDoc {
 	return deploymentDoc{
 		DeploymentID:   d.DeploymentID,
 		IdempotencyKey: d.IdempotencyKey,
@@ -278,7 +448,6 @@ func toDeploymentDoc(d domain.Deployment) deploymentDoc {
 		RevisionHash:   d.RevisionHash,
 		ForceOverride:  d.ForceOverride,
 		Status:         string(d.Status),
-		Targets:        targets,
 		Summary: deploymentSummaryDoc{
 			Total:      int32(d.Summary.Total),
 			Queued:     int32(d.Summary.Queued),
@@ -291,19 +460,27 @@ func toDeploymentDoc(d domain.Deployment) deploymentDoc {
 	}
 }
 
-func fromDeploymentDoc(doc deploymentDoc) domain.Deployment {
-	targets := make([]domain.DeploymentTarget, 0, len(doc.Targets))
-	for _, t := range doc.Targets {
-		targets = append(targets, domain.DeploymentTarget{
-			AgentID:            t.AgentID,
-			ManagedBy:          domain.ManagedBy(t.ManagedBy),
-			State:              domain.TargetState(t.State),
-			SkipReason:         t.SkipReason,
-			PreviousRevisionID: t.PreviousRevisionID,
-			LastError:          t.LastError,
-			UpdatedAt:          t.UpdatedAt.UTC(),
-		})
+func fromTargetDoc(t deploymentTargetDoc) domain.DeploymentTarget {
+	return domain.DeploymentTarget{
+		AgentID:            t.AgentID,
+		ManagedBy:          domain.ManagedBy(t.ManagedBy),
+		State:              domain.TargetState(t.State),
+		SkipReason:         t.SkipReason,
+		PreviousRevisionID: t.PreviousRevisionID,
+		LastError:          t.LastError,
+		UpdatedAt:          t.UpdatedAt.UTC(),
 	}
+}
+
+func fromTargetDocs(docs []deploymentTargetDoc) []domain.DeploymentTarget {
+	out := make([]domain.DeploymentTarget, 0, len(docs))
+	for _, t := range docs {
+		out = append(out, fromTargetDoc(t))
+	}
+	return out
+}
+
+func fromDeploymentDocWithTargets(doc deploymentDoc, targets []domain.DeploymentTarget) domain.Deployment {
 	return domain.Deployment{
 		DeploymentID:   doc.DeploymentID,
 		IdempotencyKey: doc.IdempotencyKey,

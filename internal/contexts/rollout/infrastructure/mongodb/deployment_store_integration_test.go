@@ -88,3 +88,81 @@ func TestMongoDeploymentStoreSchemaConcurrentUpdateAndPendingOffline(t *testing.
 		t.Fatalf("expected concurrent CAS summary 7 dispatched + 1 skipped, got %+v status=%s", got.Summary, got.Status)
 	}
 }
+
+func TestMongoDeploymentStoreHighConcurrency200TargetsZeroContention(t *testing.T) {
+	ctx, db := newRolloutTestDatabase(t)
+	if err := InitializeSchema(ctx, db); err != nil {
+		t.Fatalf("InitializeSchema failed: %v", err)
+	}
+	store, err := NewMongoDeploymentStore(db)
+	if err != nil {
+		t.Fatalf("NewMongoDeploymentStore failed: %v", err)
+	}
+
+	const total = 200
+	agentIDs := make([]string, 0, total)
+	for i := 0; i < total; i++ {
+		agentIDs = append(agentIDs, fmt.Sprintf("22222222-2222-4222-8222-%012d", i+1))
+	}
+	revID := "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+	revHash := strings.Repeat("b", 64)
+	depID := "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1"
+	now := time.Now().UTC()
+
+	dep, err := domain.NewDeployment(depID, "mongo-idem-200", domain.RevisionTarget{RevisionID: revID, SHA256: revHash}, agentIDs, false, "ops-1", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := store.CreateOrGetByIdempotencyKey(ctx, dep); err != nil {
+		t.Fatalf("create 200-target deployment: %v", err)
+	}
+
+	jobs := make(chan int, total)
+	for i := 0; i < total; i++ {
+		jobs <- i
+	}
+	close(jobs)
+
+	var wg sync.WaitGroup
+	errs := make(chan error, total)
+	for w := 0; w < 16; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for idx := range jobs {
+				st := domain.TargetStateDispatched
+				skip := ""
+				if idx%10 == 0 {
+					st = domain.TargetStateSkipped
+					skip = domain.SkipReasonOwnedByManual
+				}
+				_, updated, uErr := store.UpdateTarget(ctx, depID, agentIDs[idx], port.DeploymentTargetUpdate{
+					OnlyIfCurrentState: domain.TargetStateQueued,
+					State:              st,
+					ManagedBy:          domain.ManagedByManual,
+					SkipReason:         skip,
+					UpdatedAt:          now.Add(time.Duration(idx+1) * time.Millisecond),
+				})
+				if uErr != nil || !updated {
+					errs <- fmt.Errorf("target %d failed updated=%v err=%v", idx, updated, uErr)
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for uErr := range errs {
+		t.Fatal(uErr)
+	}
+
+	got, err := store.GetByID(ctx, depID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Summary.Total != 200 || got.Summary.Dispatched != 180 || got.Summary.Skipped != 20 || got.Summary.Queued != 0 {
+		t.Fatalf("unexpected 200-target summary: %+v", got.Summary)
+	}
+	if got.Status != domain.DeploymentStatusCompletedWithFailures {
+		t.Fatalf("expected COMPLETED_WITH_FAILURES, got %s", got.Status)
+	}
+}

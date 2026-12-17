@@ -36,7 +36,7 @@ const (
 	SkipReasonAgentNotFoundOrRevoked = "AGENT_NOT_FOUND_OR_REVOKED"
 	SkipReasonIncompatibleRuntime    = "INCOMPATIBLE_RUNTIME"
 
-	MaxDeploymentTargets         = 1000
+	MaxDeploymentTargets         = 10000
 	MaxIdempotencyKeyLength      = 128
 	DefaultDeploymentListLimit   = 20
 	MaxDeploymentListLimit       = 100

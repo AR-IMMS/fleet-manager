@@ -3,27 +3,27 @@ package mongodb
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"reflect"
 
+	platformmongo "github.com/AR-IMMS/fleet-manager/internal/platform/mongodb"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 const (
-	assignmentsCollectionName = "fleet_assignments"
-	deploymentsCollectionName = "fleet_deployments"
-	policiesCollectionName    = "fleet_policies"
+	assignmentsCollectionName       = "fleet_assignments"
+	deploymentsCollectionName       = "fleet_deployments"
+	deploymentTargetsCollectionName = "fleet_deployment_targets"
+	policiesCollectionName          = "fleet_policies"
 
 	uuidPattern   = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
 	sha256Pattern = "^[0-9a-f]{64}$"
 )
 
-// InitializeSchema creates fleet_assignments, fleet_deployments, and fleet_policies with strict JSON schema
-// validation and required authority/state/idempotency/policy indexes idempotently.
+// InitializeSchema creates fleet_assignments, fleet_deployments, fleet_deployment_targets,
+// and fleet_policies with strict JSON schema validation and required indexes idempotently.
 func InitializeSchema(ctx context.Context, database *mongo.Database) error {
 	if ctx == nil {
 		return errors.New("rollout schema context is required")
@@ -37,29 +37,16 @@ func InitializeSchema(ctx context.Context, database *mongo.Database) error {
 	if err := ensureCollection(ctx, database, deploymentsCollectionName, deploymentCollectionValidator(), deploymentIndexes()); err != nil {
 		return err
 	}
+	if err := ensureCollection(ctx, database, deploymentTargetsCollectionName, deploymentTargetCollectionValidator(), deploymentTargetIndexes()); err != nil {
+		return err
+	}
 	return ensureCollection(ctx, database, policiesCollectionName, policyCollectionValidator(), policyIndexes())
 }
 
 func ensureCollection(ctx context.Context, database *mongo.Database, name string, validator bson.M, indexes []mongo.IndexModel) error {
-	opts := options.CreateCollection().
-		SetValidator(validator).
-		SetValidationLevel("strict").
-		SetValidationAction("error")
-
-	if err := database.CreateCollection(ctx, name, opts); err != nil {
-		var cmdErr mongo.CommandError
-		if !errors.As(err, &cmdErr) || cmdErr.Code != 48 {
-			if inspectErr := verifyCollectionValidator(ctx, database, name, validator); inspectErr == nil {
-				goto ensureIndexes
-			}
-			return fmt.Errorf("initialize collection %q: %w", name, err)
-		}
-		if err := verifyCollectionValidator(ctx, database, name, validator); err != nil {
-			return err
-		}
+	if err := platformmongo.EnsureValidatedCollection(ctx, database, name, validator, platformmongo.AutoMigrateEnabled()); err != nil {
+		return err
 	}
-
-ensureIndexes:
 	if _, err := database.Collection(name).Indexes().CreateMany(ctx, indexes); err != nil {
 		return fmt.Errorf("reconcile rollout %q indexes: %w", name, err)
 	}
@@ -141,7 +128,7 @@ func deploymentCollectionValidator() bson.M {
 	return bson.M{
 		"$jsonSchema": bson.M{
 			"bsonType":             "object",
-			"required":             bson.A{"_id", "idempotency_key", "request_hash", "revision_id", "revision_hash", "force_override", "status", "targets", "summary", "created_by", "created_at", "updated_at"},
+			"required":             bson.A{"_id", "idempotency_key", "request_hash", "revision_id", "revision_hash", "force_override", "status", "summary", "created_by", "created_at", "updated_at"},
 			"additionalProperties": false,
 			"properties": bson.M{
 				"_id":             bson.M{"bsonType": "string", "pattern": uuidPattern},
@@ -157,6 +144,40 @@ func deploymentCollectionValidator() bson.M {
 				"created_at":      bson.M{"bsonType": "date"},
 				"updated_at":      bson.M{"bsonType": "date"},
 			},
+		},
+	}
+}
+
+func deploymentTargetCollectionValidator() bson.M {
+	return bson.M{
+		"$jsonSchema": bson.M{
+			"bsonType":             "object",
+			"required":             bson.A{"_id", "deployment_id", "agent_id", "state", "updated_at"},
+			"additionalProperties": false,
+			"properties": bson.M{
+				"_id":                  bson.M{"bsonType": "string", "minLength": int32(1)},
+				"deployment_id":        bson.M{"bsonType": "string", "pattern": uuidPattern},
+				"agent_id":             bson.M{"bsonType": "string", "pattern": uuidPattern},
+				"managed_by":           bson.M{"bsonType": "string", "enum": bson.A{"MANUAL", "POLICY"}},
+				"state":                bson.M{"bsonType": "string", "enum": bson.A{"QUEUED", "DISPATCHED", "SKIPPED"}},
+				"skip_reason":          bson.M{"bsonType": "string"},
+				"previous_revision_id": bson.M{"bsonType": "string", "pattern": uuidPattern},
+				"last_error":           bson.M{"bsonType": "string", "maxLength": int32(512)},
+				"updated_at":           bson.M{"bsonType": "date"},
+			},
+		},
+	}
+}
+
+func deploymentTargetIndexes() []mongo.IndexModel {
+	return []mongo.IndexModel{
+		{
+			Keys:    bson.D{{Key: "deployment_id", Value: 1}, {Key: "agent_id", Value: 1}},
+			Options: options.Index().SetName("ux_deployment_targets_dep_agent").SetUnique(true),
+		},
+		{
+			Keys:    bson.D{{Key: "deployment_id", Value: 1}, {Key: "state", Value: 1}},
+			Options: options.Index().SetName("ix_deployment_targets_dep_state"),
 		},
 	}
 }
@@ -213,54 +234,4 @@ func policyIndexes() []mongo.IndexModel {
 			Options: options.Index().SetName("ix_policies_desired_revision"),
 		},
 	}
-}
-
-type collectionMetadata struct {
-	Options struct {
-		ValidationLevel  string   `bson:"validationLevel"`
-		ValidationAction string   `bson:"validationAction"`
-		Validator        bson.Raw `bson:"validator"`
-	} `bson:"options"`
-}
-
-func verifyCollectionValidator(ctx context.Context, database *mongo.Database, name string, expected bson.M) error {
-	cursor, err := database.ListCollections(ctx, bson.M{"name": name})
-	if err != nil {
-		return fmt.Errorf("inspect collection %q validator: %w", name, err)
-	}
-	defer func() { _ = cursor.Close(ctx) }()
-
-	var docs []collectionMetadata
-	if err := cursor.All(ctx, &docs); err != nil {
-		return fmt.Errorf("decode collection %q metadata: %w", name, err)
-	}
-	if len(docs) != 1 {
-		return fmt.Errorf("collection %q missing after initialization", name)
-	}
-	if docs[0].Options.ValidationLevel != "strict" || docs[0].Options.ValidationAction != "error" {
-		return fmt.Errorf("collection %q has incompatible validation level/action", name)
-	}
-	expectedRaw, err := bson.Marshal(expected)
-	if err != nil {
-		return fmt.Errorf("marshal expected validator for %q: %w", name, err)
-	}
-	expectedJSON, err := bson.MarshalExtJSON(bson.Raw(expectedRaw), true, false)
-	if err != nil {
-		return fmt.Errorf("encode expected validator for %q: %w", name, err)
-	}
-	actualJSON, err := bson.MarshalExtJSON(docs[0].Options.Validator, true, false)
-	if err != nil {
-		return fmt.Errorf("encode actual validator for %q: %w", name, err)
-	}
-	var expectedNormalized, actualNormalized map[string]any
-	if err := json.Unmarshal(expectedJSON, &expectedNormalized); err != nil {
-		return fmt.Errorf("decode expected validator JSON for %q: %w", name, err)
-	}
-	if err := json.Unmarshal(actualJSON, &actualNormalized); err != nil {
-		return fmt.Errorf("decode actual validator JSON for %q: %w", name, err)
-	}
-	if !reflect.DeepEqual(expectedNormalized, actualNormalized) {
-		return fmt.Errorf("collection %q schema validator conflicts with this binary", name)
-	}
-	return nil
 }
