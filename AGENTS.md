@@ -1,9 +1,10 @@
 # AI Agent Guide — AR-IMMS Fleet Management Server
 
-This repository is the separate Go **Fleet Management Server**. Its target scope includes fleet registration and credentials, desired Collector configuration, durable revisions/publications, authenticated OpAMP sessions, observations, and fleet execution audit. The current baseline includes enrollment and authenticated identity/session behavior. Remote configuration and observations are deferred; read code and test evidence before claiming any target capability exists.
+This repository is the separate Go **Fleet Management Server**. Its scope includes fleet enrollment and credentials, desired Collector configuration, Stack Builder revisions/validation, durable publications, authenticated OpAMP sessions, observations, rollout waves/policies, day-2 operations, OTLP credential rotation, desired-package lookup, and centralized `fleet.audit.>` events. Always keep code and documentation synchronized and verify both against tests.
 
 ## Source of truth
 
+0. **Mandatory Policy:** Read [AI Coding Policy](docs/shared/engineering/AI_CODING_POLICY.md) before making any changes. Code and documentation (`docs/shared/` contracts/guides/runbooks and `docs/local/`) are **dual sources of truth** and must always be updated together.
 1. [Shared Fleet contract index](docs/shared/contracts/fleet-management/README.md) and [accepted architecture summary](docs/shared/architecture/fleet-management/overview.md).
 2. C01 enrollment/identity, C02 configuration, C03 observations, C04 OpAMP integration in that index. Keep **ACCEPTED** ownership separate from **PROPOSED/OPEN** wire details.
 3. [Local system overview](docs/local/architecture/system-overview.md), [clean architecture](docs/local/architecture/clean-architecture.md), [coding policy](docs/local/development/CODING_POLICY.md), and [quality gates](docs/local/development/QUALITY_GATES.md).
@@ -27,6 +28,7 @@ If older shared pages disagree with C01–C04 or the accepted Fleet overview, us
 - Keep Core and Fleet persistence separate. Do not implement Supervisor behavior or a second native-mode Collector owner.
 - Implement only reviewed contract details. Record unresolved wire/security decisions in the shared contract proposal and seek owner review before coupling code to them.
 - Make small, tested changes with failure paths and update relevant documentation.
+- **Docs-with-code rule:** Never let code and documentation drift. Update affected OpenAPI specs, gRPC/NATS/OpAMP contracts, runbooks, and `docs/local/` specs in the same task (or paired `shared-docs` PR) whenever APIs, schemas, env vars, or behavior change.
 
 ## Release guardrails
 
