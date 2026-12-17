@@ -38,6 +38,7 @@ func wireRolloutRuntime(
 	enrolledBridge *enrolledPolicyBridge,
 	liveRouter identityport.LiveCommandRouter,
 	natsClient *platformnats.Client,
+	isLeader func() bool,
 	logger *slog.Logger,
 	resources *lifecycle,
 ) (rolloutRuntimeDeps, error) {
@@ -102,6 +103,7 @@ func wireRolloutRuntime(
 		Reconciler:     rolloutDispatcher,
 		Runner:         deploymentDispatcher,
 		MaxConcurrency: rolloutdomain.DefaultBulkFanOutConcurrency,
+		Audit:          auditEmitFunc(natsClient, logger),
 	}
 	policyStore, policyStoreErr := rolloutmongo.NewMongoPolicyStore(db.Handle())
 	if policyStoreErr != nil {
@@ -120,6 +122,7 @@ func wireRolloutRuntime(
 		Agents:     agentDirectory,
 		Reconciler: rolloutDispatcher,
 		Policies:   policyUC,
+		Audit:      auditEmitFunc(natsClient, logger),
 	}
 	enrolledBridge.Bind(driftUC)
 	if callbacks != nil {
@@ -131,7 +134,7 @@ func wireRolloutRuntime(
 		registry.SetAgentConnectedObserver(connObserver)
 		resources.add("agent connected observer", connObserver.Stop)
 
-		sweeper := startPeriodicDriftSweeper(ctx, driftUC, rolloutdomain.DefaultDriftSweepInterval, logger)
+		sweeper := startPeriodicDriftSweeper(ctx, driftUC, deploymentUC.AdvanceScheduledAndWaves, rolloutdomain.DefaultDriftSweepInterval, isLeader, logger)
 		resources.add("policy drift sweeper", sweeper.Stop)
 	}
 	rolloutGRPCHandler, rolloutGRPCErr := rolloutgrpc.NewHandler(rolloutgrpc.Dependencies{

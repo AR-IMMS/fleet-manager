@@ -22,6 +22,8 @@ type EnrollmentConfig struct {
 	OpAMPEndpoint       string        `json:"opamp_endpoint" yaml:"opamp_endpoint"`
 	CoreClientCN        string        `json:"core_client_cn" yaml:"core_client_cn"`
 	OTLPIngressClientCN string        `json:"otlp_ingress_client_cn" yaml:"otlp_ingress_client_cn"`
+	DesiredPackageFile  string        `json:"desired_package_file" yaml:"desired_package_file"`
+	DesiredPackageJSON  string        `json:"-" yaml:"-"`
 }
 
 func loadEnrollmentConfig(reader env.Reader) (EnrollmentConfig, error) {
@@ -49,6 +51,8 @@ func loadEnrollmentConfig(reader env.Reader) (EnrollmentConfig, error) {
 	cfg.OpAMPEndpoint = reader.Optional("FLEET_ENROLLMENT_OPAMP_ENDPOINT")
 	cfg.CoreClientCN = reader.Optional("FLEET_ENROLLMENT_CORE_CLIENT_CN")
 	cfg.OTLPIngressClientCN = reader.Optional("FLEET_OTLP_INGRESS_CLIENT_CN")
+	cfg.DesiredPackageFile = reader.Optional("FLEET_ENROLLMENT_DESIRED_PACKAGE_FILE")
+	cfg.DesiredPackageJSON = reader.Optional("FLEET_ENROLLMENT_DESIRED_PACKAGE_JSON")
 	encodedKey := reader.Optional("FLEET_ENROLLMENT_ENCRYPTION_KEY")
 	if encodedKey != "" {
 		cfg.EncryptionKey, err = base64.RawStdEncoding.DecodeString(encodedKey)

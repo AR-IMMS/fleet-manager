@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"time"
 
 	configusecase "github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/application/usecase"
 	configgrpc "github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/delivery/grpc"
@@ -74,17 +75,29 @@ func wireRuntime(
 
 	resources.add("storage", db.Close)
 
+	var isLeader func() bool
 	if cfg.NATS.URL != "" {
 		runtime.natsClient, err = platformnats.Connect(ctx, platformnats.Options{
 			URL:            cfg.NATS.URL,
 			Name:           "fleet-manager",
 			ConnectTimeout: cfg.NATS.ConnectTimeout,
+			StreamReplicas: cfg.NATS.StreamReplicas,
 		})
 		if err != nil {
 			return runtime, fmt.Errorf("initialize NATS client: %w", err)
 		}
 		resources.add("nats", runtime.natsClient.Close)
 		logger.InfoContext(ctx, "NATS JetStream connected and streams reconciled")
+
+		leaderElector, leaderErr := platformnats.NewLeaderElector(ctx, runtime.natsClient.JetStream(), platformnats.LeaderElectorOptions{
+			Replicas: runtime.natsClient.StreamReplicas(),
+		}, logger)
+		if leaderErr != nil {
+			return runtime, fmt.Errorf("initialize NATS leader elector: %w", leaderErr)
+		}
+		leaderElector.Start(ctx)
+		resources.add("leader elector", leaderElector.Stop)
+		isLeader = leaderElector.IsLeader
 	}
 
 	if err := identitymongo.InitializeSchema(ctx, db.Handle()); err != nil {
@@ -158,7 +171,15 @@ func wireRuntime(
 		cancelUseCase := usecase.CancelInvitationUseCase{Store: enrollmentStore, Lifetimes: lifetimes}
 		revokeUseCase := usecase.RevokeAgentUseCase{Store: enrollmentStore, Router: router}
 		queriesUseCase := usecase.QueryEnrollmentUseCase{Reader: enrollmentStore, Lifetimes: lifetimes}
-		summaryUseCase := usecase.GetInventorySummaryUseCase{Reader: enrollmentStore, Sessions: registry}
+		summaryUseCase := usecase.GetInventorySummaryUseCase{
+			Reader:   enrollmentStore,
+			Sessions: registry,
+			Cache:    usecase.NewInventorySummaryCache(10 * time.Second),
+		}
+		desiredPackages, pkgErr := identityhttp.LoadDesiredPackageCatalog(cfg.Enrollment.DesiredPackageFile, cfg.Enrollment.DesiredPackageJSON)
+		if pkgErr != nil {
+			return runtime, fmt.Errorf("load desired package catalog: %w", pkgErr)
+		}
 		routes, handlerErr := identityhttp.NewEnrollmentRoutes(&identityhttp.EnrollmentUseCases{
 			Exchange: usecase.ExchangeInvitationUseCase{
 				Store:            enrollmentStore,
@@ -172,7 +193,10 @@ func wireRuntime(
 			RotateOTLP: &usecase.RotateOTLPCredentialUseCase{
 				Verifier: runtime.credentialStore,
 				Rotator:  runtime.credentialStore,
+				Audit:    auditEmitFunc(runtime.natsClient, logger),
 			},
+			Verifier:        runtime.credentialStore,
+			DesiredPackages: desiredPackages,
 		})
 		if handlerErr != nil {
 			return runtime, fmt.Errorf("initialize enrollment HTTP adapter: %w", handlerErr)
@@ -249,7 +273,7 @@ func wireRuntime(
 		if configGRPCErr != nil {
 			return runtime, fmt.Errorf("initialize configuration gRPC adapter: %w", configGRPCErr)
 		}
-		rolloutDeps, rolloutErr := wireRolloutRuntime(ctx, cfg, db, configStore, registry, observationStore, callbacks, enrolledBridge, router, runtime.natsClient, logger, resources)
+		rolloutDeps, rolloutErr := wireRolloutRuntime(ctx, cfg, db, configStore, registry, observationStore, callbacks, enrolledBridge, router, runtime.natsClient, isLeader, logger, resources)
 		if rolloutErr != nil {
 			return runtime, rolloutErr
 		}
@@ -326,6 +350,7 @@ func wireRuntime(
 			sweeper := usecase.EnrollmentEventSweeper{
 				Store:     enrollmentStore,
 				Publisher: eventPub,
+				IsLeader:  isLeader,
 				Logger:    logger,
 			}
 			go func() {

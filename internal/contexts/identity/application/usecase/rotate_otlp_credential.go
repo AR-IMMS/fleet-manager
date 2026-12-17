@@ -19,6 +19,7 @@ const defaultOTLPTTL = 90 * 24 * time.Hour
 type RotateOTLPCredentialUseCase struct {
 	Verifier port.IdentityVerifier
 	Rotator  port.OTLPCredentialRotator
+	Audit    func(ctx context.Context, action, resourceType, resourceID string, details map[string]string)
 	Now      func() time.Time
 	Entropy  io.Reader
 	TTL      time.Duration
@@ -59,6 +60,12 @@ func (u RotateOTLPCredentialUseCase) Execute(ctx context.Context, opampBearer, e
 			return domain.OTLPCredential{}, domain.ErrCredentialRejected
 		}
 		return domain.OTLPCredential{}, err
+	}
+	if u.Audit != nil {
+		u.Audit(ctx, "fleet.otlp.credential_rotated", "fleet.agent", principal.AgentID().String(), map[string]string{
+			"credential_id": credID,
+			"enrollment_id": principal.EnrollmentID(),
+		})
 	}
 	return domain.OTLPCredential{
 		ID:        credID,

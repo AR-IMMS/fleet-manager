@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/usecase"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 	"github.com/AR-IMMS/fleet-manager/internal/platform/httpapi"
@@ -19,9 +20,10 @@ const maxEnrollmentRequestBytes = 32 << 10
 // EnrollmentRoutes mounts Agent enrollment and optional OTLP introspection handlers.
 // It owns transport composition only; business actions live in use cases.
 type EnrollmentRoutes struct {
-	agent  *AgentEnrollmentHandler
-	otlp   *OTLPIntrospectionHandler
-	rotate *CredentialRotationHandler
+	agent          *AgentEnrollmentHandler
+	otlp           *OTLPIntrospectionHandler
+	rotate         *CredentialRotationHandler
+	desiredPackage *DesiredPackageHandler
 }
 
 // NewEnrollmentRoutes constructs the Agent and OTLP HTTP routes.
@@ -38,6 +40,12 @@ func NewEnrollmentRoutes(dependencies *EnrollmentUseCases) (*EnrollmentRoutes, e
 	if dependencies.RotateOTLP != nil {
 		routes.rotate = &CredentialRotationHandler{useCase: dependencies.RotateOTLP}
 	}
+	if dependencies.Verifier != nil {
+		routes.desiredPackage = &DesiredPackageHandler{
+			verifier: dependencies.Verifier,
+			catalog:  dependencies.DesiredPackages,
+		}
+	}
 	return routes, nil
 }
 
@@ -48,6 +56,9 @@ func (h *EnrollmentRoutes) Mount(router chi.Router) {
 	}
 	if h.rotate != nil {
 		router.Post("/v1/credentials/rotate", h.rotate.rotateOTLP)
+	}
+	if h.desiredPackage != nil {
+		router.Get("/v1/agents/self/desired-package", h.desiredPackage.desiredPackage)
 	}
 	router.Post("/v1/enrollment/exchanges", h.agent.exchange)
 	router.Post("/v1/enrollment/recoveries", h.agent.recover)
@@ -129,7 +140,9 @@ func writeEnrollmentProblem(w http.ResponseWriter, r *http.Request, status int, 
 
 // EnrollmentUseCases holds explicit HTTP handler dependencies, not business behavior.
 type EnrollmentUseCases struct {
-	Exchange   usecase.ExchangeInvitationUseCase
-	Recover    usecase.RecoverEnrollmentUseCase
-	RotateOTLP *usecase.RotateOTLPCredentialUseCase
+	Exchange        usecase.ExchangeInvitationUseCase
+	Recover         usecase.RecoverEnrollmentUseCase
+	RotateOTLP      *usecase.RotateOTLPCredentialUseCase
+	Verifier        port.IdentityVerifier
+	DesiredPackages *DesiredPackageCatalog
 }

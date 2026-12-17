@@ -16,6 +16,7 @@ type DriftReconcilerUseCase struct {
 	Agents     port.AgentDirectoryPort
 	Reconciler port.ReconcilerDispatcher
 	Policies   PolicyUseCase
+	Audit      func(ctx context.Context, action, resourceType, resourceID string, details map[string]string)
 	Now        func() time.Time
 }
 
@@ -99,9 +100,26 @@ func (d DriftReconcilerUseCase) RunPeriodicSweep(ctx context.Context) (int, erro
 		}
 	}
 
+	var liveByID map[string]port.LiveAgent
+	if batch, ok := d.Agents.(port.BatchAgentDirectoryPort); ok && len(candidates) > 0 {
+		candidateIDs := make([]string, 0, len(candidates))
+		for _, a := range candidates {
+			candidateIDs = append(candidateIDs, a.AgentID)
+		}
+		liveByID = batch.GetAgentsByIDs(ctx, candidateIDs)
+	}
+
 	reconciled := 0
 	for _, a := range candidates {
-		live, ok := d.Agents.GetAgent(a.AgentID)
+		var (
+			live port.LiveAgent
+			ok   bool
+		)
+		if liveByID != nil {
+			live, ok = liveByID[a.AgentID]
+		} else {
+			live, ok = d.Agents.GetAgent(a.AgentID)
+		}
 		if !ok || !live.Online || !live.ComponentsComplete {
 			continue
 		}
@@ -140,7 +158,13 @@ func (d DriftReconcilerUseCase) pushAssignment(ctx context.Context, a domain.Ass
 	if err != nil {
 		return false, err
 	}
-	_ = reason
+	if d.Audit != nil {
+		d.Audit(ctx, "fleet.drift.healed", "fleet.assignment", a.AgentID, map[string]string{
+			"reason":              reason,
+			"desired_revision_id": a.DesiredRevisionID,
+			"managed_by":          string(managedBy),
+		})
+	}
 	return true, nil
 }
 
