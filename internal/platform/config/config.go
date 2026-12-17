@@ -24,6 +24,7 @@ type Config struct {
 	GRPC            GRPCConfig       `json:"grpc" yaml:"grpc"`
 	Enrollment      EnrollmentConfig `json:"enrollment" yaml:"enrollment"`
 	Validator       ValidatorConfig  `json:"validator" yaml:"validator"`
+	Artifacts       ArtifactsConfig  `json:"artifacts" yaml:"artifacts"`
 }
 
 // LookupEnv is the environment lookup accepted by the configuration loader.
@@ -84,6 +85,10 @@ func LoadConfig(lookup env.LookupEnv) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	cfg.Artifacts, err = loadArtifactsConfig(env)
+	if err != nil {
+		return Config{}, err
+	}
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err
 	}
@@ -124,6 +129,9 @@ func (c Config) Validate() error {
 		return err
 	}
 	if err := c.Validator.Validate(); err != nil {
+		return err
+	}
+	if err := c.Artifacts.Validate(); err != nil {
 		return err
 	}
 	if c.Enrollment.Enabled && (c.HTTP.TLSCertFile == "" || c.HTTP.TLSKeyFile == "" || c.HTTP.ClientCAFile == "") {

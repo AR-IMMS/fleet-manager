@@ -482,6 +482,7 @@ linters:
             - github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain
             - github.com/AR-IMMS/fleet-manager/internal/shared
             - github.com/AR-IMMS/fleet-manager/internal/platform/mongodb
+            - github.com/AR-IMMS/fleet-manager/internal/platform/s3presign
             - go.mongodb.org/mongo-driver/v2
             - gopkg.in/yaml.v3
           deny:
