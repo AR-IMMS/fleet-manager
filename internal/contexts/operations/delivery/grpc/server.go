@@ -191,6 +191,13 @@ func (h *Handler) RestartCollector(ctx context.Context, req *fleetoperationsv1.R
 		NewStartTimeUnixNano:      op.NewStartTimeUnixNano,
 		RequestedAt:               timestamppb.New(op.RequestedAt),
 		LastError:                 op.LastError,
+		OperationType:             string(op.EffectiveType()),
+		PackageName:               op.PackageName,
+		PreviousVersion:           op.PreviousVersion,
+		TargetVersion:             op.TargetVersion,
+		NewVersion:                op.NewVersion,
+		PackageStatus:             string(op.PackageStatus),
+		RolledBack:                op.RolledBack,
 	}
 	if !op.VerifiedAt.IsZero() {
 		resp.VerifiedAt = timestamppb.New(op.VerifiedAt)
@@ -218,6 +225,13 @@ func (h *Handler) GetRestartOperation(ctx context.Context, req *fleetoperationsv
 		NewStartTimeUnixNano:      op.NewStartTimeUnixNano,
 		RequestedAt:               timestamppb.New(op.RequestedAt),
 		LastError:                 op.LastError,
+		OperationType:             string(op.EffectiveType()),
+		PackageName:               op.PackageName,
+		PreviousVersion:           op.PreviousVersion,
+		TargetVersion:             op.TargetVersion,
+		NewVersion:                op.NewVersion,
+		PackageStatus:             string(op.PackageStatus),
+		RolledBack:                op.RolledBack,
 	}
 	if !op.VerifiedAt.IsZero() {
 		resp.VerifiedAt = timestamppb.New(op.VerifiedAt)

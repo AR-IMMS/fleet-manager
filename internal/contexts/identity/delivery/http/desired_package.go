@@ -117,15 +117,18 @@ func isLoopbackHostname(host string) bool {
 // DesiredPackageHandler serves agent-authenticated desired binary upgrade metadata.
 type DesiredPackageHandler struct {
 	verifier port.IdentityVerifier
+	perAgent port.PerAgentDesiredPackageReader
 	catalog  *DesiredPackageCatalog
 }
 
 type desiredPackageResponse struct {
 	SchemaVersion int    `json:"schema_version"`
+	OperationID   string `json:"operation_id,omitempty"`
 	PackageName   string `json:"package_name"`
 	Version       string `json:"version"`
 	DownloadURL   string `json:"download_url"`
 	SHA256        string `json:"sha256"`
+	SizeBytes     int64  `json:"size_bytes,omitempty"`
 }
 
 func (h *DesiredPackageHandler) desiredPackage(w http.ResponseWriter, r *http.Request) {
@@ -139,9 +142,25 @@ func (h *DesiredPackageHandler) desiredPackage(w http.ResponseWriter, r *http.Re
 		writeEnrollmentProblem(w, r, http.StatusUnauthorized, "CREDENTIAL_REJECTED", "Missing or invalid OpAMP bearer token.")
 		return
 	}
-	if _, err := h.verifier.Verify(r.Context(), token); err != nil {
+	principal, err := h.verifier.Verify(r.Context(), token)
+	if err != nil {
 		writeEnrollmentProblem(w, r, http.StatusUnauthorized, "CREDENTIAL_REJECTED", "The OpAMP credential could not be verified.")
 		return
+	}
+	if h.perAgent != nil {
+		perAgentPkg, foundPerAgent, lookupErr := h.perAgent.GetActiveDesiredPackage(r.Context(), principal.AgentID().String())
+		if lookupErr == nil && foundPerAgent {
+			writeEnrollmentJSON(w, r, http.StatusOK, desiredPackageResponse{
+				SchemaVersion: 1,
+				OperationID:   perAgentPkg.OperationID,
+				PackageName:   perAgentPkg.PackageName,
+				Version:       perAgentPkg.Version,
+				DownloadURL:   perAgentPkg.DownloadURL,
+				SHA256:        perAgentPkg.SHA256,
+				SizeBytes:     perAgentPkg.SizeBytes,
+			})
+			return
+		}
 	}
 	osName := r.URL.Query().Get("os")
 	arch := r.URL.Query().Get("arch")

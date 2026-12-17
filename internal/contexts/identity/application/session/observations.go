@@ -234,6 +234,7 @@ func (r *Registry) observeLocked(ctx context.Context, l *Lease, report Report, n
 			Status:             previous.HealthDetail.Status,
 			LastError:          previous.HealthDetail.LastError,
 			StatusTimeUnixNano: previous.HealthDetail.StatusTimeUnixNano,
+			ServiceVersion:     previous.Description.ServiceVersion,
 			Components:         toPortHealthEntries(previous.HealthDetail.Components),
 			ReportedAt:         now,
 		}

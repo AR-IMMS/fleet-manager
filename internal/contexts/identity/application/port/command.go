@@ -35,6 +35,9 @@ type AgentHealthSnapshot struct {
 	Status             string
 	LastError          string
 	StatusTimeUnixNano uint64
+	OS                 string
+	Architecture       string
+	ServiceVersion     string
 	Components         []ComponentHealthEntry
 	ReportedAt         time.Time
 }
@@ -49,6 +52,7 @@ type HealthReportEvent struct {
 	Status             string
 	LastError          string
 	StatusTimeUnixNano uint64
+	ServiceVersion     string
 	Components         []ComponentHealthEntry
 	ReportedAt         time.Time
 }

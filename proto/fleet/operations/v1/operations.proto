@@ -107,6 +107,13 @@ message RestartCollectorResponse {
   google.protobuf.Timestamp requested_at = 6;
   google.protobuf.Timestamp verified_at = 7;
   string last_error = 8;
+  string operation_type = 9;
+  string package_name = 10;
+  string previous_version = 11;
+  string target_version = 12;
+  string new_version = 13;
+  string package_status = 14;
+  bool rolled_back = 15;
 }
 
 message GetRestartOperationResponse {
@@ -118,4 +125,11 @@ message GetRestartOperationResponse {
   google.protobuf.Timestamp requested_at = 6;
   google.protobuf.Timestamp verified_at = 7;
   string last_error = 8;
+  string operation_type = 9;
+  string package_name = 10;
+  string previous_version = 11;
+  string target_version = 12;
+  string new_version = 13;
+  string package_status = 14;
+  bool rolled_back = 15;
 }

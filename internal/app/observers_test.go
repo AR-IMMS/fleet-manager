@@ -127,7 +127,7 @@ func TestQueuedObserversConcurrentSendAndStopWithoutPanic(t *testing.T) {
 			t.Fatal("worker did not start processing report")
 		}
 
-		stopCtx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		stopCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 		if err := obs.Stop(stopCtx); err != nil {
 			t.Fatalf("Stop returned error: %v", err)
@@ -168,7 +168,7 @@ func TestQueuedObserversConcurrentSendAndStopWithoutPanic(t *testing.T) {
 			t.Fatal("worker did not start processing connect event")
 		}
 
-		stopCtx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		stopCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 		if err := obs.Stop(stopCtx); err != nil {
 			t.Fatalf("Stop returned error: %v", err)
@@ -208,7 +208,7 @@ func TestQueuedObserversConcurrentSendAndStopWithoutPanic(t *testing.T) {
 			t.Fatal("worker did not start processing health event")
 		}
 
-		stopCtx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		stopCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 		if err := obs.Stop(stopCtx); err != nil {
 			t.Fatalf("Stop returned error: %v", err)

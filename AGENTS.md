@@ -28,7 +28,7 @@ If older shared pages disagree with C01–C04 or the accepted Fleet overview, us
 - Keep Core and Fleet persistence separate. Do not implement Supervisor behavior or a second native-mode Collector owner.
 - Implement only reviewed contract details. Record unresolved wire/security decisions in the shared contract proposal and seek owner review before coupling code to them.
 - Make small, tested changes with failure paths and update relevant documentation.
-- **Docs-with-code rule:** Never let code and documentation drift. Update affected OpenAPI specs, gRPC/NATS/OpAMP contracts, runbooks, and `docs/local/` specs in the same task (or paired `shared-docs` PR) whenever APIs, schemas, env vars, or behavior change.
+- **Docs-with-code rule:** Never let code and documentation drift. Update affected OpenAPI specs, gRPC, NATS, and OpAMP contracts, runbooks, and `docs/local/` specs in the same task (or paired `shared-docs` PR) whenever APIs, schemas, env vars, or behavior change.
 
 ## Release guardrails
 

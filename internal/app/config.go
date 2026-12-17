@@ -27,6 +27,9 @@ type EnrollmentConfig = platformconfig.EnrollmentConfig
 // ValidatorConfig contains native OTel Collector validator settings.
 type ValidatorConfig = platformconfig.ValidatorConfig
 
+// ArtifactsConfig contains S3/MinIO/R2 artifact storage and release catalog settings.
+type ArtifactsConfig = platformconfig.ArtifactsConfig
+
 // LookupEnv reads a runtime setting.
 type LookupEnv = platformconfig.LookupEnv
 

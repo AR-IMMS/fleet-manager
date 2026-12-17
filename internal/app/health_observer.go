@@ -21,7 +21,7 @@ func newQueuedHealthObserver(reconciler opsusecase.RestartHealthReconciler, logg
 		5*time.Second,
 		logger,
 		func(ctx context.Context, event identityport.HealthReportEvent) {
-			if err := reconciler.OnHealthReported(ctx, event.AgentID.String(), event.Healthy, event.StartTimeUnixNano, event.ReportedAt); err != nil && logger != nil {
+			if err := reconciler.OnHealthReportedWithVersion(ctx, event.AgentID.String(), event.Healthy, event.StartTimeUnixNano, event.ServiceVersion, event.ReportedAt); err != nil && logger != nil {
 				logger.Warn("failed to reconcile restart health event", "agent_id", event.AgentID.String(), "error", err)
 			}
 		},
