@@ -20,6 +20,7 @@ type RevisionSnapshot struct {
 	SHA256             string
 	RawYAML            string
 	RequiredComponents []RevisionComponent
+	ReferencedEnvVars  []string
 }
 
 // RevisionReader reads validated immutable revisions from configuration storage.
@@ -35,6 +36,8 @@ type CompatibilityCheck struct {
 	Compatible             bool
 	Reason                 string
 	Missing                []RevisionComponent
+	ConfiguredEnvKeys      []string
+	MissingEnvVars         []string
 	LiveReportedHashHex    string
 	LiveEffectiveHashHex   string
 	LiveRemoteConfigStatus string
@@ -142,6 +145,12 @@ type DeploymentStore interface {
 	UpdateTarget(ctx context.Context, deploymentID, agentID string, update DeploymentTargetUpdate) (domain.Deployment, bool, error)
 }
 
+// StagedDeploymentStore optionally supports scheduled and multi-wave progression queries.
+type StagedDeploymentStore interface {
+	ListActiveStaged(ctx context.Context) ([]domain.Deployment, error)
+	UpdateDeploymentProgress(ctx context.Context, deploymentID string, status domain.DeploymentStatus, currentWave int, pausedReason string, updatedAt time.Time) error
+}
+
 // RunDeploymentCommand triggers bounded concurrent fan-out of a persisted Deployment.
 type RunDeploymentCommand struct {
 	DeploymentID   string   `json:"deployment_id"`
@@ -163,7 +172,9 @@ type LiveAgent struct {
 	EnrollmentID           string
 	Online                 bool
 	OS                     string
+	Arch                   string
 	Env                    string
+	Hostname               string
 	HostTags               map[string]string
 	ComponentsComplete     bool
 	EffectiveConfigHashHex string
@@ -175,7 +186,9 @@ func (a LiveAgent) Labels() domain.AgentLabels {
 	return domain.AgentLabels{
 		AgentID:  a.AgentID,
 		OS:       a.OS,
+		Arch:     a.Arch,
 		Env:      a.Env,
+		Hostname: a.Hostname,
 		HostTags: a.HostTags,
 	}
 }
@@ -184,6 +197,11 @@ func (a LiveAgent) Labels() domain.AgentLabels {
 type AgentDirectoryPort interface {
 	ListAgents() []LiveAgent
 	GetAgent(agentID string) (LiveAgent, bool)
+}
+
+// BatchAgentDirectoryPort optionally resolves a batch of active Agents in one round-trip.
+type BatchAgentDirectoryPort interface {
+	GetAgentsByIDs(ctx context.Context, agentIDs []string) map[string]LiveAgent
 }
 
 // PolicyListQuery controls descending cursor-paginated listing of Policies.

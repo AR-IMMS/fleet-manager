@@ -19,18 +19,27 @@ import (
 const deploymentTargetBatchSize = 500
 
 type deploymentDoc struct {
-	DeploymentID   string                `bson:"_id"`
-	IdempotencyKey string                `bson:"idempotency_key"`
-	RequestHash    string                `bson:"request_hash"`
-	RevisionID     string                `bson:"revision_id"`
-	RevisionHash   string                `bson:"revision_hash"`
-	ForceOverride  bool                  `bson:"force_override"`
-	Status         string                `bson:"status"`
-	Targets        []deploymentTargetDoc `bson:"targets,omitempty"`
-	Summary        deploymentSummaryDoc  `bson:"summary"`
-	CreatedBy      string                `bson:"created_by"`
-	CreatedAt      time.Time             `bson:"created_at"`
-	UpdatedAt      time.Time             `bson:"updated_at"`
+	DeploymentID            string                `bson:"_id"`
+	IdempotencyKey          string                `bson:"idempotency_key"`
+	RequestHash             string                `bson:"request_hash"`
+	RevisionID              string                `bson:"revision_id"`
+	RevisionHash            string                `bson:"revision_hash"`
+	ForceOverride           bool                  `bson:"force_override"`
+	Status                  string                `bson:"status"`
+	Strategy                string                `bson:"strategy,omitempty"`
+	CanaryPercent           uint32                `bson:"canary_percent,omitempty"`
+	WaveSize                uint32                `bson:"wave_size,omitempty"`
+	FailureThresholdPercent uint32                `bson:"failure_threshold_percent,omitempty"`
+	AutoRollback            bool                  `bson:"auto_rollback,omitempty"`
+	ScheduledAt             *time.Time            `bson:"scheduled_at,omitempty"`
+	CurrentWave             int                   `bson:"current_wave,omitempty"`
+	TotalWaves              int                   `bson:"total_waves,omitempty"`
+	PausedReason            string                `bson:"paused_reason,omitempty"`
+	Targets                 []deploymentTargetDoc `bson:"targets,omitempty"`
+	Summary                 deploymentSummaryDoc  `bson:"summary"`
+	CreatedBy               string                `bson:"created_by"`
+	CreatedAt               time.Time             `bson:"created_at"`
+	UpdatedAt               time.Time             `bson:"updated_at"`
 }
 
 type deploymentTargetDoc struct {
@@ -42,6 +51,7 @@ type deploymentTargetDoc struct {
 	SkipReason         string    `bson:"skip_reason,omitempty"`
 	PreviousRevisionID string    `bson:"previous_revision_id,omitempty"`
 	LastError          string    `bson:"last_error,omitempty"`
+	WaveIndex          int       `bson:"wave_index,omitempty"`
 	UpdatedAt          time.Time `bson:"updated_at"`
 }
 
@@ -312,9 +322,83 @@ func (s *MongoDeploymentStore) UpdateTarget(
 		SkipReason:         update.SkipReason,
 		PreviousRevisionID: firstNonEmpty(update.PreviousRevisionID, prev.PreviousRevisionID),
 		LastError:          update.LastError,
+		WaveIndex:          prev.WaveIndex,
 		UpdatedAt:          ts,
 	}
 	return fromDeploymentDocWithTargets(updatedHeader, fromTargetDocs([]deploymentTargetDoc{updatedTarget})), true, nil
+}
+
+// ListActiveStaged returns SCHEDULED deployments and IN_PROGRESS deployments with multiple waves.
+func (s *MongoDeploymentStore) ListActiveStaged(ctx context.Context) ([]domain.Deployment, error) {
+	if s == nil || s.col == nil || s.targetsCol == nil {
+		return nil, domain.ErrStoreUnavailable
+	}
+	filter := bson.M{
+		"$or": bson.A{
+			bson.M{"status": string(domain.DeploymentStatusScheduled)},
+			bson.M{"status": string(domain.DeploymentStatusInProgress), "total_waves": bson.M{"$gt": 1}},
+		},
+	}
+	cursor, err := s.col.Find(ctx, filter, options.Find().SetSort(bson.D{{Key: "created_at", Value: 1}}).SetLimit(100))
+	if err != nil {
+		return nil, fmt.Errorf("%w: list active staged deployments: %v", domain.ErrStoreUnavailable, err)
+	}
+	defer func() { _ = cursor.Close(ctx) }()
+
+	var docs []deploymentDoc
+	if err := cursor.All(ctx, &docs); err != nil {
+		return nil, fmt.Errorf("%w: decode staged deployments: %v", domain.ErrStoreUnavailable, err)
+	}
+	targetsByDep, err := s.loadTargetsForDeployments(ctx, docs)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]domain.Deployment, 0, len(docs))
+	for _, doc := range docs {
+		targets := targetsByDep[doc.DeploymentID]
+		if len(targets) == 0 && len(doc.Targets) > 0 {
+			targets = fromTargetDocs(doc.Targets)
+		}
+		items = append(items, fromDeploymentDocWithTargets(doc, targets))
+	}
+	return items, nil
+}
+
+// UpdateDeploymentProgress persists status, wave pointer, and optional pause/rollback reason.
+func (s *MongoDeploymentStore) UpdateDeploymentProgress(
+	ctx context.Context,
+	deploymentID string,
+	status domain.DeploymentStatus,
+	currentWave int,
+	pausedReason string,
+	updatedAt time.Time,
+) error {
+	if s == nil || s.col == nil {
+		return domain.ErrStoreUnavailable
+	}
+	ts := updatedAt.UTC().Truncate(time.Millisecond)
+	if ts.IsZero() {
+		ts = time.Now().UTC().Truncate(time.Millisecond)
+	}
+	setFields := bson.M{
+		"status":       string(status),
+		"current_wave": currentWave,
+		"updated_at":   ts,
+	}
+	update := bson.M{"$set": setFields}
+	if pausedReason != "" {
+		setFields["paused_reason"] = pausedReason
+	} else {
+		update["$unset"] = bson.M{"paused_reason": ""}
+	}
+	res, err := s.col.UpdateOne(ctx, bson.M{"_id": deploymentID}, update)
+	if err != nil {
+		return fmt.Errorf("%w: update deployment progress: %v", domain.ErrStoreUnavailable, err)
+	}
+	if res.MatchedCount == 0 {
+		return domain.ErrDeploymentNotFound
+	}
+	return nil
 }
 
 func (s *MongoDeploymentStore) insertTargetsBatched(ctx context.Context, deploymentID string, targets []domain.DeploymentTarget) error {
@@ -334,6 +418,7 @@ func (s *MongoDeploymentStore) insertTargetsBatched(ctx context.Context, deploym
 				SkipReason:         t.SkipReason,
 				PreviousRevisionID: t.PreviousRevisionID,
 				LastError:          t.LastError,
+				WaveIndex:          t.WaveIndex,
 				UpdatedAt:          t.UpdatedAt.UTC().Truncate(time.Millisecond),
 			})
 		}
@@ -440,14 +525,32 @@ func decodeDeploymentCursor(cursor string) (time.Time, string, error) {
 }
 
 func toDeploymentHeaderDoc(d domain.Deployment) deploymentDoc {
+	var schedAt *time.Time
+	if d.ScheduledAt != nil && !d.ScheduledAt.IsZero() {
+		cp := d.ScheduledAt.UTC().Truncate(time.Millisecond)
+		schedAt = &cp
+	}
+	totalWaves := d.TotalWaves
+	if totalWaves <= 0 {
+		totalWaves = 1
+	}
 	return deploymentDoc{
-		DeploymentID:   d.DeploymentID,
-		IdempotencyKey: d.IdempotencyKey,
-		RequestHash:    d.RequestHash,
-		RevisionID:     d.RevisionID,
-		RevisionHash:   d.RevisionHash,
-		ForceOverride:  d.ForceOverride,
-		Status:         string(d.Status),
+		DeploymentID:            d.DeploymentID,
+		IdempotencyKey:          d.IdempotencyKey,
+		RequestHash:             d.RequestHash,
+		RevisionID:              d.RevisionID,
+		RevisionHash:            d.RevisionHash,
+		ForceOverride:           d.ForceOverride,
+		Status:                  string(d.Status),
+		Strategy:                d.Strategy,
+		CanaryPercent:           d.CanaryPercent,
+		WaveSize:                d.WaveSize,
+		FailureThresholdPercent: d.FailureThresholdPercent,
+		AutoRollback:            d.AutoRollback,
+		ScheduledAt:             schedAt,
+		CurrentWave:             d.CurrentWave,
+		TotalWaves:              totalWaves,
+		PausedReason:            d.PausedReason,
 		Summary: deploymentSummaryDoc{
 			Total:      int32(d.Summary.Total),
 			Queued:     int32(d.Summary.Queued),
@@ -468,6 +571,7 @@ func fromTargetDoc(t deploymentTargetDoc) domain.DeploymentTarget {
 		SkipReason:         t.SkipReason,
 		PreviousRevisionID: t.PreviousRevisionID,
 		LastError:          t.LastError,
+		WaveIndex:          t.WaveIndex,
 		UpdatedAt:          t.UpdatedAt.UTC(),
 	}
 }
@@ -481,14 +585,36 @@ func fromTargetDocs(docs []deploymentTargetDoc) []domain.DeploymentTarget {
 }
 
 func fromDeploymentDocWithTargets(doc deploymentDoc, targets []domain.DeploymentTarget) domain.Deployment {
+	var schedAt *time.Time
+	if doc.ScheduledAt != nil && !doc.ScheduledAt.IsZero() {
+		cp := doc.ScheduledAt.UTC()
+		schedAt = &cp
+	}
+	totalWaves := doc.TotalWaves
+	if totalWaves <= 0 {
+		totalWaves = 1
+	}
+	strategy := doc.Strategy
+	if strategy == "" {
+		strategy = domain.StrategyImmediate
+	}
 	return domain.Deployment{
-		DeploymentID:   doc.DeploymentID,
-		IdempotencyKey: doc.IdempotencyKey,
-		RequestHash:    doc.RequestHash,
-		RevisionID:     doc.RevisionID,
-		RevisionHash:   doc.RevisionHash,
-		ForceOverride:  doc.ForceOverride,
-		Status:         domain.DeploymentStatus(doc.Status),
+		DeploymentID:            doc.DeploymentID,
+		IdempotencyKey:          doc.IdempotencyKey,
+		RequestHash:             doc.RequestHash,
+		RevisionID:              doc.RevisionID,
+		RevisionHash:            doc.RevisionHash,
+		ForceOverride:           doc.ForceOverride,
+		Status:                  domain.DeploymentStatus(doc.Status),
+		Strategy:                strategy,
+		CanaryPercent:           doc.CanaryPercent,
+		WaveSize:                doc.WaveSize,
+		FailureThresholdPercent: doc.FailureThresholdPercent,
+		AutoRollback:            doc.AutoRollback,
+		ScheduledAt:             schedAt,
+		CurrentWave:             doc.CurrentWave,
+		TotalWaves:              totalWaves,
+		PausedReason:            doc.PausedReason,
 		Summary: domain.DeploymentSummary{
 			Total:      int(doc.Summary.Total),
 			Queued:     int(doc.Summary.Queued),

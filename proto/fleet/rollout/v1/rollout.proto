@@ -122,6 +122,9 @@ enum DeploymentStatus {
   DEPLOYMENT_STATUS_IN_PROGRESS = 1;
   DEPLOYMENT_STATUS_COMPLETED = 2;
   DEPLOYMENT_STATUS_COMPLETED_WITH_FAILURES = 3;
+  DEPLOYMENT_STATUS_SCHEDULED = 4;
+  DEPLOYMENT_STATUS_PAUSED = 5;
+  DEPLOYMENT_STATUS_ROLLED_BACK = 6;
 }
 
 enum DeploymentTargetState {
@@ -150,6 +153,7 @@ message DeploymentTarget {
   string last_error = 6;
   google.protobuf.Timestamp updated_at = 7;
   AssignmentState assignment_state = 8;
+  uint32 wave_index = 9;
 }
 
 message Deployment {
@@ -163,6 +167,13 @@ message Deployment {
   string created_by = 8;
   google.protobuf.Timestamp created_at = 9;
   google.protobuf.Timestamp updated_at = 10;
+  string strategy = 11;
+  uint32 canary_percent = 12;
+  google.protobuf.Timestamp scheduled_at = 13;
+  uint32 current_wave = 14;
+  uint32 total_waves = 15;
+  string paused_reason = 16;
+  bool auto_rollback = 17;
 }
 
 message DeploymentSummaryItem {
@@ -175,6 +186,13 @@ message DeploymentSummaryItem {
   string created_by = 7;
   google.protobuf.Timestamp created_at = 8;
   google.protobuf.Timestamp updated_at = 9;
+  string strategy = 10;
+  uint32 canary_percent = 11;
+  google.protobuf.Timestamp scheduled_at = 12;
+  uint32 current_wave = 13;
+  uint32 total_waves = 14;
+  string paused_reason = 15;
+  bool auto_rollback = 16;
 }
 
 message CreateDeploymentRequest {
@@ -186,6 +204,9 @@ message CreateDeploymentRequest {
   uint32 canary_percent = 6;
   string strategy = 7;
   google.protobuf.Timestamp scheduled_at = 8;
+  bool auto_rollback = 9;
+  uint32 wave_size = 10;
+  uint32 failure_threshold_percent = 11;
 }
 
 message CreateDeploymentResponse {
@@ -235,6 +256,8 @@ message Policy {
   string created_by = 6;
   google.protobuf.Timestamp created_at = 7;
   google.protobuf.Timestamp updated_at = 8;
+  string selector_cel = 9;
+  int32 priority = 10;
 }
 
 message PolicyOverrideWarning {
@@ -300,6 +323,8 @@ message UpdatePolicyRequest {
   string selector_cel = 7;
   int32 priority = 8;
   string remediation_script = 9;
+  bool clear_selector_cel = 10;
+  bool has_priority = 11;
 }
 
 message UpdatePolicyResponse {

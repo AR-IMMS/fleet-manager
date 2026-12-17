@@ -109,10 +109,41 @@ func (s *memDeploymentStore) UpdateTarget(_ context.Context, deploymentID, agent
 	if !updated {
 		return domain.Deployment{}, false, domain.ErrDeploymentTargetNotFound
 	}
+	prevStatus := dep.Status
 	dep.Summary, dep.Status = domain.ComputeDeploymentSummary(dep.Targets)
+	if prevStatus == domain.DeploymentStatusScheduled || prevStatus == domain.DeploymentStatusPaused || prevStatus == domain.DeploymentStatusRolledBack {
+		dep.Status = prevStatus
+	}
 	dep.UpdatedAt = update.UpdatedAt.UTC()
 	s.byID[deploymentID] = dep
 	return dep.Clone(), true, nil
+}
+
+func (s *memDeploymentStore) ListActiveStaged(_ context.Context) ([]domain.Deployment, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []domain.Deployment
+	for _, d := range s.byID {
+		if d.Status == domain.DeploymentStatusScheduled || (d.Status == domain.DeploymentStatusInProgress && d.TotalWaves > 1) {
+			out = append(out, d.Clone())
+		}
+	}
+	return out, nil
+}
+
+func (s *memDeploymentStore) UpdateDeploymentProgress(_ context.Context, deploymentID string, status domain.DeploymentStatus, currentWave int, pausedReason string, updatedAt time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	dep, ok := s.byID[deploymentID]
+	if !ok {
+		return domain.ErrDeploymentNotFound
+	}
+	dep.Status = status
+	dep.CurrentWave = currentWave
+	dep.PausedReason = pausedReason
+	dep.UpdatedAt = updatedAt.UTC()
+	s.byID[deploymentID] = dep
+	return nil
 }
 
 type spyDeploymentRunner struct {
@@ -194,17 +225,10 @@ func TestDeploymentUseCaseCreateIdempotencyBranchGuardsAndRollbackOwnershipCheck
 		},
 	}
 
-	// Deferred branch guards
+	// Deferred branch guard (TargetQuery remains deferred)
 	var be *brancherr.BranchError
-	if _, err := uc.Create(context.Background(), CreateDeploymentRequest{CanaryPercent: 10}); !errors.As(err, &be) || be.Tag != "BRANCH[G04-P01-CanaryAndRingRollout]" {
-		t.Fatalf("expected Canary branch error, got %v", err)
-	}
 	if _, err := uc.Create(context.Background(), CreateDeploymentRequest{TargetQuery: "env=prod"}); !errors.As(err, &be) || be.Tag != "BRANCH[G04-P01-DynamicQueryTargetResolution]" {
 		t.Fatalf("expected DynamicQuery branch error, got %v", err)
-	}
-	ts := time.Now().Add(time.Hour)
-	if _, err := uc.Create(context.Background(), CreateDeploymentRequest{ScheduledAt: &ts}); !errors.As(err, &be) || be.Tag != "BRANCH[G04-P02-MaintenanceWindowScheduling]" {
-		t.Fatalf("expected MaintenanceWindow branch error, got %v", err)
 	}
 
 	// Create deployment starts fan-out once and deduplicates repeat calls with same payload.
@@ -374,5 +398,130 @@ func TestDeploymentUseCaseDynamicAssignmentJoinAndSkippedOutcomes(t *testing.T) 
 	page, err := uc.List(context.Background(), port.DeploymentListQuery{Status: domain.DeploymentStatusCompleted})
 	if err != nil || len(page.Items) != 1 || page.Items[0].Summary.Converged != 1 {
 		t.Fatalf("expected filtered List returning 1 COMPLETED deployment, got %+v err=%v", page, err)
+	}
+}
+
+func TestDeploymentUseCase_CanaryWaveScheduledAndAutoRollback(t *testing.T) {
+	h1 := strings.Repeat("1", 64)
+	agent1 := "11111111-1111-4111-8111-111111111111"
+	agent2 := "22222222-2222-4222-8222-222222222222"
+	agent3 := "33333333-3333-4333-8333-333333333333"
+	revs := fakeRevisions{items: map[string]port.RevisionSnapshot{
+		ucRev1ID: {RevisionID: ucRev1ID, SHA256: h1, RawYAML: "receivers:\n  nop:\n"},
+	}}
+
+	// 1. Scheduled future deployment waits until ScheduledAt passes before dispatching Wave 0.
+	var mu sync.Mutex
+	curTime := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
+	nowFn := func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return curTime
+	}
+	depStore := newMemDeploymentStore()
+	assignStore := newFakeStore()
+	runner := &spyDeploymentRunner{}
+	var rbCalls int
+	uc := DeploymentUseCase{
+		Revisions:   revs,
+		Deployments: depStore,
+		Assignments: assignStore,
+		Runner:      runner,
+		Reconciler: stubReconcilerDispatcher{
+			rollbackFn: func(_ context.Context, cmd port.RollbackCommand) (domain.Assignment, error) {
+				rbCalls++
+				return domain.Assignment{AgentID: cmd.AgentID, DesiredRevisionID: cmd.TargetRevisionID}, nil
+			},
+		},
+		Now: nowFn,
+	}
+
+	schedAt := curTime.Add(30 * time.Minute)
+	schedRes, err := uc.Create(context.Background(), CreateDeploymentRequest{
+		RevisionID:              ucRev1ID,
+		TargetAgentIDs:          []string{agent1, agent2, agent3},
+		Strategy:                domain.StrategyCanary,
+		CanaryPercent:           34, // ceil(3*0.34)=2 -> wave 0 has 2, wave 1 has 1
+		FailureThresholdPercent: 25,
+		AutoRollback:            true,
+		ScheduledAt:             &schedAt,
+		ActorID:                 "ops-1",
+		IdempotencyKey:          "canary-sched-1",
+	})
+	if err != nil {
+		t.Fatalf("Create(scheduled canary) error = %v", err)
+	}
+	if schedRes.Deployment.Status != domain.DeploymentStatusScheduled || schedRes.Deployment.TotalWaves != 2 || len(runner.started) != 0 {
+		t.Fatalf("expected SCHEDULED deployment with 2 waves and 0 dispatches, got status=%s waves=%d dispatches=%d",
+			schedRes.Deployment.Status, schedRes.Deployment.TotalWaves, len(runner.started))
+	}
+
+	// Before scheduledAt -> AdvanceScheduledAndWaves does nothing.
+	progressed, err := uc.AdvanceScheduledAndWaves(context.Background())
+	if err != nil || progressed != 0 || len(runner.started) != 0 {
+		t.Fatalf("expected no progression before scheduledAt, progressed=%d err=%v", progressed, err)
+	}
+
+	// Past scheduledAt -> starts Wave 0 (canary subset only).
+	mu.Lock()
+	curTime = schedAt.Add(time.Second)
+	mu.Unlock()
+	progressed, err = uc.AdvanceScheduledAndWaves(context.Background())
+	if err != nil || progressed != 1 || len(runner.started) != 1 {
+		t.Fatalf("expected Wave 0 dispatch after scheduledAt, progressed=%d started=%d err=%v", progressed, len(runner.started), err)
+	}
+	if len(runner.started[0].TargetAgentIDs) != 2 || runner.started[0].TargetAgentIDs[0] != agent1 || runner.started[0].TargetAgentIDs[1] != agent2 {
+		t.Fatalf("expected Wave 0 targets=[agent1 agent2], got %v", runner.started[0].TargetAgentIDs)
+	}
+
+	// 2. Converge Wave 0 -> advances to Wave 1.
+	_, _ = uc.RecordTargetAssignOutcome(context.Background(), schedRes.Deployment.DeploymentID, agent1, domain.Assignment{
+		AgentID: agent1, ManagedBy: domain.ManagedByManual, OwnerID: schedRes.Deployment.DeploymentID, DesiredHash: h1, PreviousRevisionID: ucRev2ID,
+	}, nil)
+	_, _ = uc.RecordTargetAssignOutcome(context.Background(), schedRes.Deployment.DeploymentID, agent2, domain.Assignment{
+		AgentID: agent2, ManagedBy: domain.ManagedByManual, OwnerID: schedRes.Deployment.DeploymentID, DesiredHash: h1, PreviousRevisionID: ucRev2ID,
+	}, nil)
+	for _, id := range []string{agent1, agent2} {
+		_ = assignStore.Upsert(context.Background(), domain.Assignment{
+			AgentID: id, EnrollmentID: "e-" + id, ManagedBy: domain.ManagedByManual, OwnerID: schedRes.Deployment.DeploymentID,
+			DesiredHash: h1, ReportedHash: h1, ReportedStatus: "APPLIED", ReportedHealthy: true,
+		})
+	}
+	progressed, err = uc.AdvanceScheduledAndWaves(context.Background())
+	if err != nil || progressed != 1 || len(runner.started) != 2 || len(runner.started[1].TargetAgentIDs) != 1 || runner.started[1].TargetAgentIDs[0] != agent3 {
+		t.Fatalf("expected advance to Wave 1 [agent3], progressed=%d started=%+v err=%v", progressed, runner.started, err)
+	}
+
+	// 3. Failure threshold breach on canary triggers auto-rollback -> ROLLED_BACK.
+	rbRes, err := uc.Create(context.Background(), CreateDeploymentRequest{
+		RevisionID:              ucRev1ID,
+		TargetAgentIDs:          []string{agent1, agent2, agent3},
+		Strategy:                domain.StrategyCanary,
+		CanaryPercent:           34,
+		FailureThresholdPercent: 20,
+		AutoRollback:            true,
+		ActorID:                 "ops-1",
+		IdempotencyKey:          "canary-rb-1",
+	})
+	if err != nil || len(runner.started) != 3 {
+		t.Fatalf("Create(auto-rollback canary) failed: err=%v started=%d", err, len(runner.started))
+	}
+	_, _ = uc.RecordTargetAssignOutcome(context.Background(), rbRes.Deployment.DeploymentID, agent1, domain.Assignment{
+		AgentID: agent1, ManagedBy: domain.ManagedByManual, OwnerID: rbRes.Deployment.DeploymentID, DesiredHash: h1, PreviousRevisionID: ucRev2ID,
+	}, nil)
+	_, _ = uc.RecordTargetAssignOutcome(context.Background(), rbRes.Deployment.DeploymentID, agent2, domain.Assignment{}, domain.ErrIncompatibleRuntime)
+	_ = assignStore.Upsert(context.Background(), domain.Assignment{
+		AgentID: agent1, EnrollmentID: "e-1", ManagedBy: domain.ManagedByManual, OwnerID: rbRes.Deployment.DeploymentID,
+		DesiredHash: h1, ReportedHash: h1, ReportedStatus: "FAILED", ReportedHealthy: false, LastError: "bad pipeline",
+	})
+
+	progressed, err = uc.AdvanceScheduledAndWaves(context.Background())
+	if err != nil || progressed != 1 {
+		t.Fatalf("expected auto-rollback progression, progressed=%d err=%v", progressed, err)
+	}
+	finalDep, _ := uc.Get(context.Background(), rbRes.Deployment.DeploymentID)
+	if finalDep.Status != domain.DeploymentStatusRolledBack || rbCalls != 1 || !strings.Contains(finalDep.PausedReason, "auto-rollback") {
+		t.Fatalf("expected ROLLED_BACK with 1 target rolled back, got status=%s reason=%q rbCalls=%d",
+			finalDep.Status, finalDep.PausedReason, rbCalls)
 	}
 }

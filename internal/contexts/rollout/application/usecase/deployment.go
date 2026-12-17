@@ -13,15 +13,18 @@ import (
 
 // CreateDeploymentRequest validates and initiates a snapshot-based bulk rollout.
 type CreateDeploymentRequest struct {
-	RevisionID     string
-	TargetAgentIDs []string
-	ForceOverride  bool
-	ActorID        string
-	IdempotencyKey string
-	TargetQuery    string
-	CanaryPercent  uint32
-	Strategy       string
-	ScheduledAt    *time.Time
+	RevisionID              string
+	TargetAgentIDs          []string
+	ForceOverride           bool
+	ActorID                 string
+	IdempotencyKey          string
+	TargetQuery             string
+	CanaryPercent           uint32
+	Strategy                string
+	ScheduledAt             *time.Time
+	AutoRollback            bool
+	WaveSize                uint32
+	FailureThresholdPercent uint32
 }
 
 // CreateDeploymentResult returns the persisted deployment snapshot and dedupe status.
@@ -55,6 +58,7 @@ type DeploymentUseCase struct {
 	Reconciler     port.ReconcilerDispatcher
 	Runner         port.DeploymentDispatcher
 	MaxConcurrency int
+	Audit          func(ctx context.Context, action, resourceType, resourceID string, details map[string]string)
 	Now            func() time.Time
 }
 
@@ -65,19 +69,13 @@ func (uc DeploymentUseCase) nowUTC() time.Time {
 	return time.Now().UTC()
 }
 
-// Create guards deferred rollout modes, freezes target_agent_ids into MongoDB, and triggers async fan-out.
+// Create validates rollout options, freezes target_agent_ids into MongoDB, and triggers Wave 0 fan-out (unless scheduled).
 func (uc DeploymentUseCase) Create(ctx context.Context, req CreateDeploymentRequest) (CreateDeploymentResult, error) {
 	if ctx == nil {
 		return CreateDeploymentResult{}, fmt.Errorf("%w: context is required", domain.ErrInvalidRequest)
 	}
-	if req.CanaryPercent > 0 || strings.TrimSpace(req.Strategy) != "" {
-		return CreateDeploymentResult{}, domain.ErrCanaryAndRingRollout()
-	}
 	if strings.TrimSpace(req.TargetQuery) != "" {
 		return CreateDeploymentResult{}, domain.ErrDynamicQueryTargetResolution()
-	}
-	if req.ScheduledAt != nil && !req.ScheduledAt.IsZero() {
-		return CreateDeploymentResult{}, domain.ErrMaintenanceWindowScheduling()
 	}
 	if uc.Revisions == nil || uc.Deployments == nil || uc.Runner == nil {
 		return CreateDeploymentResult{}, fmt.Errorf("%w: deployment dependencies are incomplete", domain.ErrStoreUnavailable)
@@ -104,12 +102,20 @@ func (uc DeploymentUseCase) Create(ctx context.Context, req CreateDeploymentRequ
 	if err != nil {
 		return CreateDeploymentResult{}, fmt.Errorf("%w: %v", domain.ErrStoreUnavailable, err)
 	}
-	dep, err := domain.NewDeployment(
+	dep, err := domain.NewDeploymentWithOptions(
 		depID,
 		req.IdempotencyKey,
 		domain.RevisionTarget{RevisionID: rev.RevisionID, SHA256: rev.SHA256},
 		targetIDs,
 		req.ForceOverride,
+		domain.DeploymentOptions{
+			Strategy:                req.Strategy,
+			CanaryPercent:           req.CanaryPercent,
+			WaveSize:                req.WaveSize,
+			FailureThresholdPercent: req.FailureThresholdPercent,
+			AutoRollback:            req.AutoRollback,
+			ScheduledAt:             req.ScheduledAt,
+		},
 		req.ActorID,
 		uc.nowUTC(),
 	)
@@ -121,23 +127,34 @@ func (uc DeploymentUseCase) Create(ctx context.Context, req CreateDeploymentRequ
 	if err != nil {
 		return CreateDeploymentResult{}, err
 	}
-	if !deduplicated {
-		maxConc := uc.MaxConcurrency
-		if maxConc <= 0 {
-			maxConc = domain.DefaultBulkFanOutConcurrency
+	if !deduplicated && stored.Status == domain.DeploymentStatusInProgress {
+		waveTargets := stored.WaveTargetIDs(0)
+		if len(waveTargets) == 0 {
+			waveTargets = targetIDs
 		}
-		if err := uc.Runner.StartDeployment(ctx, port.RunDeploymentCommand{
-			DeploymentID:   stored.DeploymentID,
-			RevisionID:     stored.RevisionID,
-			TargetAgentIDs: targetIDs,
-			ForceOverride:  stored.ForceOverride,
-			ActorID:        stored.CreatedBy,
-			MaxConcurrency: maxConc,
-		}); err != nil {
+		if err := uc.dispatchTargets(ctx, stored, waveTargets); err != nil {
 			return CreateDeploymentResult{}, err
 		}
 	}
 	return CreateDeploymentResult{Deployment: stored, Deduplicated: deduplicated}, nil
+}
+
+func (uc DeploymentUseCase) dispatchTargets(ctx context.Context, dep domain.Deployment, agentIDs []string) error {
+	if len(agentIDs) == 0 {
+		return nil
+	}
+	maxConc := uc.MaxConcurrency
+	if maxConc <= 0 {
+		maxConc = domain.DefaultBulkFanOutConcurrency
+	}
+	return uc.Runner.StartDeployment(ctx, port.RunDeploymentCommand{
+		DeploymentID:   dep.DeploymentID,
+		RevisionID:     dep.RevisionID,
+		TargetAgentIDs: agentIDs,
+		ForceOverride:  dep.ForceOverride,
+		ActorID:        dep.CreatedBy,
+		MaxConcurrency: maxConc,
+	})
 }
 
 // Get returns full details and dynamically joined per-target assignment convergence for a Deployment.
@@ -182,7 +199,10 @@ func (uc DeploymentUseCase) List(ctx context.Context, query port.DeploymentListQ
 	if query.Status != "" &&
 		query.Status != domain.DeploymentStatusInProgress &&
 		query.Status != domain.DeploymentStatusCompleted &&
-		query.Status != domain.DeploymentStatusCompletedWithFailures {
+		query.Status != domain.DeploymentStatusCompletedWithFailures &&
+		query.Status != domain.DeploymentStatusScheduled &&
+		query.Status != domain.DeploymentStatusPaused &&
+		query.Status != domain.DeploymentStatusRolledBack {
 		return port.DeploymentPage{}, fmt.Errorf("%w: unsupported deployment status %q", domain.ErrInvalidRequest, query.Status)
 	}
 	if query.Limit <= 0 {
@@ -378,6 +398,148 @@ func findDeploymentTarget(dep domain.Deployment, agentID string) (domain.Deploym
 		}
 	}
 	return domain.DeploymentTarget{}, false
+}
+
+// AdvanceScheduledAndWaves starts due scheduled deployments, advances settled canary/rolling
+// waves, and pauses or auto-rolls back deployments whose current wave exceeds its failure threshold.
+func (uc DeploymentUseCase) AdvanceScheduledAndWaves(ctx context.Context) (int, error) {
+	if ctx == nil || uc.Deployments == nil || uc.Runner == nil {
+		return 0, nil
+	}
+	stagedStore, ok := uc.Deployments.(port.StagedDeploymentStore)
+	if !ok {
+		return 0, nil
+	}
+	deps, err := stagedStore.ListActiveStaged(ctx)
+	if err != nil || len(deps) == 0 {
+		return 0, err
+	}
+
+	var assignments map[string]domain.Assignment
+	if uc.Assignments != nil {
+		if ids := collectDispatchedAgentIDs(deps); len(ids) > 0 {
+			assignments, err = uc.Assignments.FindByAgentIDs(ctx, ids)
+			if err != nil {
+				return 0, err
+			}
+		}
+	}
+
+	now := uc.nowUTC()
+	progressed := 0
+	for i := range deps {
+		dep := deps[i]
+		if dep.Status == domain.DeploymentStatusScheduled {
+			if dep.ScheduledAt != nil && now.Before(*dep.ScheduledAt) {
+				continue
+			}
+			if err := stagedStore.UpdateDeploymentProgress(ctx, dep.DeploymentID, domain.DeploymentStatusInProgress, 0, "", now); err != nil {
+				return progressed, err
+			}
+			if err := uc.dispatchTargets(ctx, dep, dep.WaveTargetIDs(0)); err != nil {
+				return progressed, err
+			}
+			if uc.Audit != nil {
+				uc.Audit(ctx, "fleet.deployment.scheduled_started", "fleet.deployment", dep.DeploymentID, map[string]string{"strategy": dep.Strategy})
+			}
+			progressed++
+			continue
+		}
+
+		if dep.Status != domain.DeploymentStatusInProgress || dep.TotalWaves <= 1 {
+			continue
+		}
+		if uc.Assignments != nil {
+			domain.EnrichDeploymentWithAssignments(&dep, assignments)
+		}
+		waveTotal, settled, failed, pendingQueue := evaluateWaveTargets(dep.Targets, dep.CurrentWave)
+		if waveTotal == 0 || pendingQueue > 0 {
+			continue
+		}
+		threshold := dep.FailureThresholdPercent
+		if threshold == 0 {
+			threshold = domain.DefaultFailureThresholdPercent
+		}
+		if failed > 0 && uint32(failed*100) >= uint32(waveTotal)*threshold {
+			nextStatus := domain.DeploymentStatusPaused
+			reason := fmt.Sprintf("paused: wave %d exceeded %d%% failure threshold (%d/%d failed)", dep.CurrentWave, threshold, failed, waveTotal)
+			if dep.AutoRollback {
+				uc.autoRollbackDeploymentTargets(ctx, dep)
+				nextStatus = domain.DeploymentStatusRolledBack
+				reason = fmt.Sprintf("auto-rollback: wave %d exceeded %d%% failure threshold (%d/%d failed)", dep.CurrentWave, threshold, failed, waveTotal)
+			}
+			if err := stagedStore.UpdateDeploymentProgress(ctx, dep.DeploymentID, nextStatus, dep.CurrentWave, reason, now); err != nil {
+				return progressed, err
+			}
+			if uc.Audit != nil {
+				action := "fleet.deployment.paused"
+				if dep.AutoRollback {
+					action = "fleet.deployment.auto_rolled_back"
+				}
+				uc.Audit(ctx, action, "fleet.deployment", dep.DeploymentID, map[string]string{"reason": reason})
+			}
+			progressed++
+			continue
+		}
+		if settled == waveTotal && dep.CurrentWave+1 < dep.TotalWaves {
+			nextWave := dep.CurrentWave + 1
+			if err := stagedStore.UpdateDeploymentProgress(ctx, dep.DeploymentID, domain.DeploymentStatusInProgress, nextWave, "", now); err != nil {
+				return progressed, err
+			}
+			if err := uc.dispatchTargets(ctx, dep, dep.WaveTargetIDs(nextWave)); err != nil {
+				return progressed, err
+			}
+			if uc.Audit != nil {
+				uc.Audit(ctx, "fleet.deployment.wave_advanced", "fleet.deployment", dep.DeploymentID, map[string]string{"wave": fmt.Sprintf("%d", nextWave)})
+			}
+			progressed++
+		}
+	}
+	return progressed, nil
+}
+
+func evaluateWaveTargets(targets []domain.DeploymentTarget, wave int) (total, settled, failed, pendingQueue int) {
+	for _, t := range targets {
+		if t.WaveIndex != wave {
+			continue
+		}
+		total++
+		switch t.State {
+		case domain.TargetStateQueued:
+			pendingQueue++
+		case domain.TargetStateSkipped:
+			settled++
+			if t.SkipReason == domain.SkipReasonIncompatibleRuntime {
+				failed++
+			}
+		case domain.TargetStateDispatched:
+			switch t.AssignmentState {
+			case domain.AssignmentStateConverged:
+				settled++
+			case domain.AssignmentStateError:
+				settled++
+				failed++
+			}
+		}
+	}
+	return total, settled, failed, pendingQueue
+}
+
+func (uc DeploymentUseCase) autoRollbackDeploymentTargets(ctx context.Context, dep domain.Deployment) {
+	if uc.Reconciler == nil {
+		return
+	}
+	for _, t := range dep.Targets {
+		if t.State != domain.TargetStateDispatched || t.PreviousRevisionID == "" {
+			continue
+		}
+		_, _ = uc.Reconciler.Rollback(ctx, port.RollbackCommand{
+			AgentID:          t.AgentID,
+			TargetRevisionID: t.PreviousRevisionID,
+			ActorID:          "auto-rollback",
+			IdempotencyKey:   fmt.Sprintf("auto-rb-%s-%s", dep.DeploymentID, t.AgentID),
+		})
+	}
 }
 
 func truncateTargetError(msg string) string {

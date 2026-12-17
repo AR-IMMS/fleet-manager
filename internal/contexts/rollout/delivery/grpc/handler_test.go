@@ -463,15 +463,15 @@ func TestRolloutServiceDeploymentsAndRollbackTargetE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Deferred branch checks on CreateDeployment.
+	// Deferred branch check on CreateDeployment (TargetQuery remains deferred).
 	_, err := client.CreateDeployment(ctx, &fleetrolloutv1.CreateDeploymentRequest{
 		RevisionId:     grpcRev2ID,
 		TargetAgentIds: []string{grpcAgentID},
-		IdempotencyKey: "idem-canary-000001",
-		CanaryPercent:  25,
+		IdempotencyKey: "idem-query-000001",
+		TargetQuery:    "env=prod",
 	})
 	if status.Code(err) != codes.Unimplemented {
-		t.Fatalf("expected Unimplemented for canary rollout, got %v", err)
+		t.Fatalf("expected Unimplemented for dynamic target_query rollout, got %v", err)
 	}
 
 	// CreateDeployment -> wait for fan-out -> verify GetDeployment + ListDeployments -> RollbackDeploymentTarget.
@@ -508,6 +508,17 @@ func TestRolloutServiceDeploymentsAndRollbackTargetE2E(t *testing.T) {
 		t.Fatalf("ListDeployments unexpected: %+v err=%v", listResp, err)
 	}
 
+	canaryResp, err := client.CreateDeployment(ctx, &fleetrolloutv1.CreateDeploymentRequest{
+		RevisionId:     grpcRev2ID,
+		TargetAgentIds: []string{grpcAgentID},
+		IdempotencyKey: "idem-canary-000002",
+		CanaryPercent:  25,
+		AutoRollback:   true,
+	})
+	if err != nil || canaryResp.GetDeployment().GetStrategy() != "canary" || canaryResp.GetDeployment().GetCanaryPercent() != 25 || !canaryResp.GetDeployment().GetAutoRollback() {
+		t.Fatalf("unexpected canary CreateDeployment response: %+v err=%v", canaryResp, err)
+	}
+
 	rbResp, err := client.RollbackDeploymentTarget(ctx, &fleetrolloutv1.RollbackDeploymentTargetRequest{
 		DeploymentId:   depID,
 		AgentId:        grpcAgentID,
@@ -528,13 +539,30 @@ func TestRolloutPolicyCRUDConflictAndBranchesGRPC(t *testing.T) {
 	ctx := metadata.NewOutgoingContext(context.Background(), metadata.Pairs(metadataActorIDKey, "policy-admin"))
 
 	if _, err := client.CreatePolicy(ctx, &fleetrolloutv1.CreatePolicyRequest{
-		Name:              "cel-bad",
+		Name:              "remediation-bad",
 		Selector:          map[string]string{"os": "linux"},
 		DesiredRevisionId: grpcRev1ID,
 		Enabled:           true,
-		SelectorCel:       "os == 'linux'",
-	}); status.Code(err) != codes.Unimplemented || extractBranchTag(err) != "BRANCH[G07-P01-ComplexCELSelector]" {
-		t.Fatalf("expected ComplexCELSelector Unimplemented, got %v", err)
+		RemediationScript: "rm -rf /",
+	}); status.Code(err) != codes.Unimplemented || extractBranchTag(err) != "BRANCH[G07-P02-CustomRemediationScripts]" {
+		t.Fatalf("expected CustomRemediationScripts Unimplemented, got %v", err)
+	}
+
+	celCreated, err := client.CreatePolicy(ctx, &fleetrolloutv1.CreatePolicyRequest{
+		Name:              "cel-priority-policy",
+		DesiredRevisionId: grpcRev1ID,
+		Enabled:           true,
+		SelectorCel:       "os == 'linux' && tags['tier'] == 'prod'",
+		Priority:          100,
+	})
+	if err != nil {
+		t.Fatalf("CreatePolicy CEL+Priority: %v", err)
+	}
+	if celCreated.GetPolicy().GetSelectorCel() != "os == 'linux' && tags['tier'] == 'prod'" || celCreated.GetPolicy().GetPriority() != 100 {
+		t.Fatalf("expected SelectorCel and Priority=100, got %+v", celCreated.GetPolicy())
+	}
+	if _, err := client.DeletePolicy(ctx, &fleetrolloutv1.DeletePolicyRequest{PolicyId: celCreated.GetPolicy().GetPolicyId()}); err != nil {
+		t.Fatalf("DeletePolicy CEL+Priority: %v", err)
 	}
 
 	p1, err := client.CreatePolicy(ctx, &fleetrolloutv1.CreatePolicyRequest{

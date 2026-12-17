@@ -130,6 +130,9 @@ const (
 	DeploymentStatus_DEPLOYMENT_STATUS_IN_PROGRESS             DeploymentStatus = 1
 	DeploymentStatus_DEPLOYMENT_STATUS_COMPLETED               DeploymentStatus = 2
 	DeploymentStatus_DEPLOYMENT_STATUS_COMPLETED_WITH_FAILURES DeploymentStatus = 3
+	DeploymentStatus_DEPLOYMENT_STATUS_SCHEDULED               DeploymentStatus = 4
+	DeploymentStatus_DEPLOYMENT_STATUS_PAUSED                  DeploymentStatus = 5
+	DeploymentStatus_DEPLOYMENT_STATUS_ROLLED_BACK             DeploymentStatus = 6
 )
 
 // Enum value maps for DeploymentStatus.
@@ -139,12 +142,18 @@ var (
 		1: "DEPLOYMENT_STATUS_IN_PROGRESS",
 		2: "DEPLOYMENT_STATUS_COMPLETED",
 		3: "DEPLOYMENT_STATUS_COMPLETED_WITH_FAILURES",
+		4: "DEPLOYMENT_STATUS_SCHEDULED",
+		5: "DEPLOYMENT_STATUS_PAUSED",
+		6: "DEPLOYMENT_STATUS_ROLLED_BACK",
 	}
 	DeploymentStatus_value = map[string]int32{
 		"DEPLOYMENT_STATUS_UNSPECIFIED":             0,
 		"DEPLOYMENT_STATUS_IN_PROGRESS":             1,
 		"DEPLOYMENT_STATUS_COMPLETED":               2,
 		"DEPLOYMENT_STATUS_COMPLETED_WITH_FAILURES": 3,
+		"DEPLOYMENT_STATUS_SCHEDULED":               4,
+		"DEPLOYMENT_STATUS_PAUSED":                  5,
+		"DEPLOYMENT_STATUS_ROLLED_BACK":             6,
 	}
 )
 
@@ -869,6 +878,7 @@ type DeploymentTarget struct {
 	LastError          string                 `protobuf:"bytes,6,opt,name=last_error,json=lastError,proto3" json:"last_error,omitempty"`
 	UpdatedAt          *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
 	AssignmentState    AssignmentState        `protobuf:"varint,8,opt,name=assignment_state,json=assignmentState,proto3,enum=arimms.fleet.rollout.v1.AssignmentState" json:"assignment_state,omitempty"`
+	WaveIndex          uint32                 `protobuf:"varint,9,opt,name=wave_index,json=waveIndex,proto3" json:"wave_index,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -959,6 +969,13 @@ func (x *DeploymentTarget) GetAssignmentState() AssignmentState {
 	return AssignmentState_ASSIGNMENT_STATE_UNSPECIFIED
 }
 
+func (x *DeploymentTarget) GetWaveIndex() uint32 {
+	if x != nil {
+		return x.WaveIndex
+	}
+	return 0
+}
+
 type Deployment struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	DeploymentId  string                 `protobuf:"bytes,1,opt,name=deployment_id,json=deploymentId,proto3" json:"deployment_id,omitempty"`
@@ -971,6 +988,13 @@ type Deployment struct {
 	CreatedBy     string                 `protobuf:"bytes,8,opt,name=created_by,json=createdBy,proto3" json:"created_by,omitempty"`
 	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	UpdatedAt     *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	Strategy      string                 `protobuf:"bytes,11,opt,name=strategy,proto3" json:"strategy,omitempty"`
+	CanaryPercent uint32                 `protobuf:"varint,12,opt,name=canary_percent,json=canaryPercent,proto3" json:"canary_percent,omitempty"`
+	ScheduledAt   *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=scheduled_at,json=scheduledAt,proto3" json:"scheduled_at,omitempty"`
+	CurrentWave   uint32                 `protobuf:"varint,14,opt,name=current_wave,json=currentWave,proto3" json:"current_wave,omitempty"`
+	TotalWaves    uint32                 `protobuf:"varint,15,opt,name=total_waves,json=totalWaves,proto3" json:"total_waves,omitempty"`
+	PausedReason  string                 `protobuf:"bytes,16,opt,name=paused_reason,json=pausedReason,proto3" json:"paused_reason,omitempty"`
+	AutoRollback  bool                   `protobuf:"varint,17,opt,name=auto_rollback,json=autoRollback,proto3" json:"auto_rollback,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1075,6 +1099,55 @@ func (x *Deployment) GetUpdatedAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *Deployment) GetStrategy() string {
+	if x != nil {
+		return x.Strategy
+	}
+	return ""
+}
+
+func (x *Deployment) GetCanaryPercent() uint32 {
+	if x != nil {
+		return x.CanaryPercent
+	}
+	return 0
+}
+
+func (x *Deployment) GetScheduledAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ScheduledAt
+	}
+	return nil
+}
+
+func (x *Deployment) GetCurrentWave() uint32 {
+	if x != nil {
+		return x.CurrentWave
+	}
+	return 0
+}
+
+func (x *Deployment) GetTotalWaves() uint32 {
+	if x != nil {
+		return x.TotalWaves
+	}
+	return 0
+}
+
+func (x *Deployment) GetPausedReason() string {
+	if x != nil {
+		return x.PausedReason
+	}
+	return ""
+}
+
+func (x *Deployment) GetAutoRollback() bool {
+	if x != nil {
+		return x.AutoRollback
+	}
+	return false
+}
+
 type DeploymentSummaryItem struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	DeploymentId  string                 `protobuf:"bytes,1,opt,name=deployment_id,json=deploymentId,proto3" json:"deployment_id,omitempty"`
@@ -1086,6 +1159,13 @@ type DeploymentSummaryItem struct {
 	CreatedBy     string                 `protobuf:"bytes,7,opt,name=created_by,json=createdBy,proto3" json:"created_by,omitempty"`
 	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	UpdatedAt     *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	Strategy      string                 `protobuf:"bytes,10,opt,name=strategy,proto3" json:"strategy,omitempty"`
+	CanaryPercent uint32                 `protobuf:"varint,11,opt,name=canary_percent,json=canaryPercent,proto3" json:"canary_percent,omitempty"`
+	ScheduledAt   *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=scheduled_at,json=scheduledAt,proto3" json:"scheduled_at,omitempty"`
+	CurrentWave   uint32                 `protobuf:"varint,13,opt,name=current_wave,json=currentWave,proto3" json:"current_wave,omitempty"`
+	TotalWaves    uint32                 `protobuf:"varint,14,opt,name=total_waves,json=totalWaves,proto3" json:"total_waves,omitempty"`
+	PausedReason  string                 `protobuf:"bytes,15,opt,name=paused_reason,json=pausedReason,proto3" json:"paused_reason,omitempty"`
+	AutoRollback  bool                   `protobuf:"varint,16,opt,name=auto_rollback,json=autoRollback,proto3" json:"auto_rollback,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1183,18 +1263,70 @@ func (x *DeploymentSummaryItem) GetUpdatedAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *DeploymentSummaryItem) GetStrategy() string {
+	if x != nil {
+		return x.Strategy
+	}
+	return ""
+}
+
+func (x *DeploymentSummaryItem) GetCanaryPercent() uint32 {
+	if x != nil {
+		return x.CanaryPercent
+	}
+	return 0
+}
+
+func (x *DeploymentSummaryItem) GetScheduledAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ScheduledAt
+	}
+	return nil
+}
+
+func (x *DeploymentSummaryItem) GetCurrentWave() uint32 {
+	if x != nil {
+		return x.CurrentWave
+	}
+	return 0
+}
+
+func (x *DeploymentSummaryItem) GetTotalWaves() uint32 {
+	if x != nil {
+		return x.TotalWaves
+	}
+	return 0
+}
+
+func (x *DeploymentSummaryItem) GetPausedReason() string {
+	if x != nil {
+		return x.PausedReason
+	}
+	return ""
+}
+
+func (x *DeploymentSummaryItem) GetAutoRollback() bool {
+	if x != nil {
+		return x.AutoRollback
+	}
+	return false
+}
+
 type CreateDeploymentRequest struct {
-	state          protoimpl.MessageState `protogen:"open.v1"`
-	RevisionId     string                 `protobuf:"bytes,1,opt,name=revision_id,json=revisionId,proto3" json:"revision_id,omitempty"`
-	TargetAgentIds []string               `protobuf:"bytes,2,rep,name=target_agent_ids,json=targetAgentIds,proto3" json:"target_agent_ids,omitempty"`
-	ForceOverride  bool                   `protobuf:"varint,3,opt,name=force_override,json=forceOverride,proto3" json:"force_override,omitempty"`
-	IdempotencyKey string                 `protobuf:"bytes,4,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"`
-	TargetQuery    string                 `protobuf:"bytes,5,opt,name=target_query,json=targetQuery,proto3" json:"target_query,omitempty"`
-	CanaryPercent  uint32                 `protobuf:"varint,6,opt,name=canary_percent,json=canaryPercent,proto3" json:"canary_percent,omitempty"`
-	Strategy       string                 `protobuf:"bytes,7,opt,name=strategy,proto3" json:"strategy,omitempty"`
-	ScheduledAt    *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=scheduled_at,json=scheduledAt,proto3" json:"scheduled_at,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	state                   protoimpl.MessageState `protogen:"open.v1"`
+	RevisionId              string                 `protobuf:"bytes,1,opt,name=revision_id,json=revisionId,proto3" json:"revision_id,omitempty"`
+	TargetAgentIds          []string               `protobuf:"bytes,2,rep,name=target_agent_ids,json=targetAgentIds,proto3" json:"target_agent_ids,omitempty"`
+	ForceOverride           bool                   `protobuf:"varint,3,opt,name=force_override,json=forceOverride,proto3" json:"force_override,omitempty"`
+	IdempotencyKey          string                 `protobuf:"bytes,4,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"`
+	TargetQuery             string                 `protobuf:"bytes,5,opt,name=target_query,json=targetQuery,proto3" json:"target_query,omitempty"`
+	CanaryPercent           uint32                 `protobuf:"varint,6,opt,name=canary_percent,json=canaryPercent,proto3" json:"canary_percent,omitempty"`
+	Strategy                string                 `protobuf:"bytes,7,opt,name=strategy,proto3" json:"strategy,omitempty"`
+	ScheduledAt             *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=scheduled_at,json=scheduledAt,proto3" json:"scheduled_at,omitempty"`
+	AutoRollback            bool                   `protobuf:"varint,9,opt,name=auto_rollback,json=autoRollback,proto3" json:"auto_rollback,omitempty"`
+	WaveSize                uint32                 `protobuf:"varint,10,opt,name=wave_size,json=waveSize,proto3" json:"wave_size,omitempty"`
+	FailureThresholdPercent uint32                 `protobuf:"varint,11,opt,name=failure_threshold_percent,json=failureThresholdPercent,proto3" json:"failure_threshold_percent,omitempty"`
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
 }
 
 func (x *CreateDeploymentRequest) Reset() {
@@ -1281,6 +1413,27 @@ func (x *CreateDeploymentRequest) GetScheduledAt() *timestamppb.Timestamp {
 		return x.ScheduledAt
 	}
 	return nil
+}
+
+func (x *CreateDeploymentRequest) GetAutoRollback() bool {
+	if x != nil {
+		return x.AutoRollback
+	}
+	return false
+}
+
+func (x *CreateDeploymentRequest) GetWaveSize() uint32 {
+	if x != nil {
+		return x.WaveSize
+	}
+	return 0
+}
+
+func (x *CreateDeploymentRequest) GetFailureThresholdPercent() uint32 {
+	if x != nil {
+		return x.FailureThresholdPercent
+	}
+	return 0
 }
 
 type CreateDeploymentResponse struct {
@@ -1681,6 +1834,8 @@ type Policy struct {
 	CreatedBy         string                 `protobuf:"bytes,6,opt,name=created_by,json=createdBy,proto3" json:"created_by,omitempty"`
 	CreatedAt         *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	UpdatedAt         *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	SelectorCel       string                 `protobuf:"bytes,9,opt,name=selector_cel,json=selectorCel,proto3" json:"selector_cel,omitempty"`
+	Priority          int32                  `protobuf:"varint,10,opt,name=priority,proto3" json:"priority,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
@@ -1769,6 +1924,20 @@ func (x *Policy) GetUpdatedAt() *timestamppb.Timestamp {
 		return x.UpdatedAt
 	}
 	return nil
+}
+
+func (x *Policy) GetSelectorCel() string {
+	if x != nil {
+		return x.SelectorCel
+	}
+	return ""
+}
+
+func (x *Policy) GetPriority() int32 {
+	if x != nil {
+		return x.Priority
+	}
+	return 0
 }
 
 type PolicyOverrideWarning struct {
@@ -2302,6 +2471,8 @@ type UpdatePolicyRequest struct {
 	SelectorCel       string                 `protobuf:"bytes,7,opt,name=selector_cel,json=selectorCel,proto3" json:"selector_cel,omitempty"`
 	Priority          int32                  `protobuf:"varint,8,opt,name=priority,proto3" json:"priority,omitempty"`
 	RemediationScript string                 `protobuf:"bytes,9,opt,name=remediation_script,json=remediationScript,proto3" json:"remediation_script,omitempty"`
+	ClearSelectorCel  bool                   `protobuf:"varint,10,opt,name=clear_selector_cel,json=clearSelectorCel,proto3" json:"clear_selector_cel,omitempty"`
+	HasPriority       bool                   `protobuf:"varint,11,opt,name=has_priority,json=hasPriority,proto3" json:"has_priority,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
@@ -2397,6 +2568,20 @@ func (x *UpdatePolicyRequest) GetRemediationScript() string {
 		return x.RemediationScript
 	}
 	return ""
+}
+
+func (x *UpdatePolicyRequest) GetClearSelectorCel() bool {
+	if x != nil {
+		return x.ClearSelectorCel
+	}
+	return false
+}
+
+func (x *UpdatePolicyRequest) GetHasPriority() bool {
+	if x != nil {
+		return x.HasPriority
+	}
+	return false
 }
 
 type UpdatePolicyResponse struct {
@@ -2612,7 +2797,7 @@ const file_fleet_rollout_v1_rollout_proto_rawDesc = "" +
 	"\askipped\x18\x04 \x01(\rR\askipped\x12\x18\n" +
 	"\apending\x18\x05 \x01(\rR\apending\x12\x1c\n" +
 	"\tconverged\x18\x06 \x01(\rR\tconverged\x12\x14\n" +
-	"\x05error\x18\a \x01(\rR\x05error\"\xb8\x03\n" +
+	"\x05error\x18\a \x01(\rR\x05error\"\xd7\x03\n" +
 	"\x10DeploymentTarget\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12A\n" +
 	"\n" +
@@ -2625,7 +2810,9 @@ const file_fleet_rollout_v1_rollout_proto_rawDesc = "" +
 	"last_error\x18\x06 \x01(\tR\tlastError\x129\n" +
 	"\n" +
 	"updated_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12S\n" +
-	"\x10assignment_state\x18\b \x01(\x0e2(.arimms.fleet.rollout.v1.AssignmentStateR\x0fassignmentState\"\x81\x04\n" +
+	"\x10assignment_state\x18\b \x01(\x0e2(.arimms.fleet.rollout.v1.AssignmentStateR\x0fassignmentState\x12\x1d\n" +
+	"\n" +
+	"wave_index\x18\t \x01(\rR\twaveIndex\"\x91\x06\n" +
 	"\n" +
 	"Deployment\x12#\n" +
 	"\rdeployment_id\x18\x01 \x01(\tR\fdeploymentId\x12\x1f\n" +
@@ -2642,7 +2829,15 @@ const file_fleet_rollout_v1_rollout_proto_rawDesc = "" +
 	"created_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x129\n" +
 	"\n" +
 	"updated_at\x18\n" +
-	" \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\"\xc7\x03\n" +
+	" \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12\x1a\n" +
+	"\bstrategy\x18\v \x01(\tR\bstrategy\x12%\n" +
+	"\x0ecanary_percent\x18\f \x01(\rR\rcanaryPercent\x12=\n" +
+	"\fscheduled_at\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\vscheduledAt\x12!\n" +
+	"\fcurrent_wave\x18\x0e \x01(\rR\vcurrentWave\x12\x1f\n" +
+	"\vtotal_waves\x18\x0f \x01(\rR\n" +
+	"totalWaves\x12#\n" +
+	"\rpaused_reason\x18\x10 \x01(\tR\fpausedReason\x12#\n" +
+	"\rauto_rollback\x18\x11 \x01(\bR\fautoRollback\"\xd7\x05\n" +
 	"\x15DeploymentSummaryItem\x12#\n" +
 	"\rdeployment_id\x18\x01 \x01(\tR\fdeploymentId\x12\x1f\n" +
 	"\vrevision_id\x18\x02 \x01(\tR\n" +
@@ -2656,7 +2851,16 @@ const file_fleet_rollout_v1_rollout_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x129\n" +
 	"\n" +
-	"updated_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\"\xd9\x02\n" +
+	"updated_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12\x1a\n" +
+	"\bstrategy\x18\n" +
+	" \x01(\tR\bstrategy\x12%\n" +
+	"\x0ecanary_percent\x18\v \x01(\rR\rcanaryPercent\x12=\n" +
+	"\fscheduled_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\vscheduledAt\x12!\n" +
+	"\fcurrent_wave\x18\r \x01(\rR\vcurrentWave\x12\x1f\n" +
+	"\vtotal_waves\x18\x0e \x01(\rR\n" +
+	"totalWaves\x12#\n" +
+	"\rpaused_reason\x18\x0f \x01(\tR\fpausedReason\x12#\n" +
+	"\rauto_rollback\x18\x10 \x01(\bR\fautoRollback\"\xd7\x03\n" +
 	"\x17CreateDeploymentRequest\x12\x1f\n" +
 	"\vrevision_id\x18\x01 \x01(\tR\n" +
 	"revisionId\x12(\n" +
@@ -2666,7 +2870,11 @@ const file_fleet_rollout_v1_rollout_proto_rawDesc = "" +
 	"\ftarget_query\x18\x05 \x01(\tR\vtargetQuery\x12%\n" +
 	"\x0ecanary_percent\x18\x06 \x01(\rR\rcanaryPercent\x12\x1a\n" +
 	"\bstrategy\x18\a \x01(\tR\bstrategy\x12=\n" +
-	"\fscheduled_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\vscheduledAt\"\x83\x01\n" +
+	"\fscheduled_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\vscheduledAt\x12#\n" +
+	"\rauto_rollback\x18\t \x01(\bR\fautoRollback\x12\x1b\n" +
+	"\twave_size\x18\n" +
+	" \x01(\rR\bwaveSize\x12:\n" +
+	"\x19failure_threshold_percent\x18\v \x01(\rR\x17failureThresholdPercent\"\x83\x01\n" +
 	"\x18CreateDeploymentResponse\x12C\n" +
 	"\n" +
 	"deployment\x18\x01 \x01(\v2#.arimms.fleet.rollout.v1.DeploymentR\n" +
@@ -2698,7 +2906,7 @@ const file_fleet_rollout_v1_rollout_proto_rawDesc = "" +
 	"\ftarget_state\x18\x03 \x01(\x0e2..arimms.fleet.rollout.v1.DeploymentTargetStateR\vtargetState\x12C\n" +
 	"\n" +
 	"assignment\x18\x04 \x01(\v2#.arimms.fleet.rollout.v1.AssignmentR\n" +
-	"assignment\"\xa0\x03\n" +
+	"assignment\"\xdf\x03\n" +
 	"\x06Policy\x12\x1b\n" +
 	"\tpolicy_id\x18\x01 \x01(\tR\bpolicyId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12I\n" +
@@ -2710,7 +2918,10 @@ const file_fleet_rollout_v1_rollout_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x129\n" +
 	"\n" +
-	"updated_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x1a;\n" +
+	"updated_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12!\n" +
+	"\fselector_cel\x18\t \x01(\tR\vselectorCel\x12\x1a\n" +
+	"\bpriority\x18\n" +
+	" \x01(\x05R\bpriority\x1a;\n" +
 	"\rSelectorEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x8e\x01\n" +
@@ -2756,7 +2967,7 @@ const file_fleet_rollout_v1_rollout_proto_rawDesc = "" +
 	"\x06policy\x18\x01 \x01(\v2\x1f.arimms.fleet.rollout.v1.PolicyR\x06policy\x12%\n" +
 	"\x0ematched_agents\x18\x02 \x03(\tR\rmatchedAgents\x12_\n" +
 	"\x13overridden_warnings\x18\x03 \x03(\v2..arimms.fleet.rollout.v1.PolicyOverrideWarningR\x12overriddenWarnings\x128\n" +
-	"\x18overridden_manual_agents\x18\x04 \x03(\tR\x16overriddenManualAgents\"\xcb\x03\n" +
+	"\x18overridden_manual_agents\x18\x04 \x03(\tR\x16overriddenManualAgents\"\x9c\x04\n" +
 	"\x13UpdatePolicyRequest\x12\x1b\n" +
 	"\tpolicy_id\x18\x01 \x01(\tR\bpolicyId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12V\n" +
@@ -2766,7 +2977,10 @@ const file_fleet_rollout_v1_rollout_proto_rawDesc = "" +
 	"\aenabled\x18\x06 \x01(\bH\x00R\aenabled\x88\x01\x01\x12!\n" +
 	"\fselector_cel\x18\a \x01(\tR\vselectorCel\x12\x1a\n" +
 	"\bpriority\x18\b \x01(\x05R\bpriority\x12-\n" +
-	"\x12remediation_script\x18\t \x01(\tR\x11remediationScript\x1a;\n" +
+	"\x12remediation_script\x18\t \x01(\tR\x11remediationScript\x12,\n" +
+	"\x12clear_selector_cel\x18\n" +
+	" \x01(\bR\x10clearSelectorCel\x12!\n" +
+	"\fhas_priority\x18\v \x01(\bR\vhasPriority\x1a;\n" +
 	"\rSelectorEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\n" +
@@ -2788,12 +3002,15 @@ const file_fleet_rollout_v1_rollout_proto_rawDesc = "" +
 	"\x1cASSIGNMENT_STATE_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18ASSIGNMENT_STATE_PENDING\x10\x01\x12\x1e\n" +
 	"\x1aASSIGNMENT_STATE_CONVERGED\x10\x02\x12\x1a\n" +
-	"\x16ASSIGNMENT_STATE_ERROR\x10\x03*\xa8\x01\n" +
+	"\x16ASSIGNMENT_STATE_ERROR\x10\x03*\x8a\x02\n" +
 	"\x10DeploymentStatus\x12!\n" +
 	"\x1dDEPLOYMENT_STATUS_UNSPECIFIED\x10\x00\x12!\n" +
 	"\x1dDEPLOYMENT_STATUS_IN_PROGRESS\x10\x01\x12\x1f\n" +
 	"\x1bDEPLOYMENT_STATUS_COMPLETED\x10\x02\x12-\n" +
-	")DEPLOYMENT_STATUS_COMPLETED_WITH_FAILURES\x10\x03*\xb1\x01\n" +
+	")DEPLOYMENT_STATUS_COMPLETED_WITH_FAILURES\x10\x03\x12\x1f\n" +
+	"\x1bDEPLOYMENT_STATUS_SCHEDULED\x10\x04\x12\x1c\n" +
+	"\x18DEPLOYMENT_STATUS_PAUSED\x10\x05\x12!\n" +
+	"\x1dDEPLOYMENT_STATUS_ROLLED_BACK\x10\x06*\xb1\x01\n" +
 	"\x15DeploymentTargetState\x12'\n" +
 	"#DEPLOYMENT_TARGET_STATE_UNSPECIFIED\x10\x00\x12\"\n" +
 	"\x1eDEPLOYMENT_TARGET_STATE_QUEUED\x10\x01\x12&\n" +
@@ -2890,61 +3107,63 @@ var file_fleet_rollout_v1_rollout_proto_depIdxs = []int32{
 	14, // 14: arimms.fleet.rollout.v1.Deployment.targets:type_name -> arimms.fleet.rollout.v1.DeploymentTarget
 	41, // 15: arimms.fleet.rollout.v1.Deployment.created_at:type_name -> google.protobuf.Timestamp
 	41, // 16: arimms.fleet.rollout.v1.Deployment.updated_at:type_name -> google.protobuf.Timestamp
-	2,  // 17: arimms.fleet.rollout.v1.DeploymentSummaryItem.status:type_name -> arimms.fleet.rollout.v1.DeploymentStatus
-	13, // 18: arimms.fleet.rollout.v1.DeploymentSummaryItem.summary:type_name -> arimms.fleet.rollout.v1.DeploymentSummary
-	41, // 19: arimms.fleet.rollout.v1.DeploymentSummaryItem.created_at:type_name -> google.protobuf.Timestamp
-	41, // 20: arimms.fleet.rollout.v1.DeploymentSummaryItem.updated_at:type_name -> google.protobuf.Timestamp
-	41, // 21: arimms.fleet.rollout.v1.CreateDeploymentRequest.scheduled_at:type_name -> google.protobuf.Timestamp
-	15, // 22: arimms.fleet.rollout.v1.CreateDeploymentResponse.deployment:type_name -> arimms.fleet.rollout.v1.Deployment
-	2,  // 23: arimms.fleet.rollout.v1.ListDeploymentsRequest.status:type_name -> arimms.fleet.rollout.v1.DeploymentStatus
-	16, // 24: arimms.fleet.rollout.v1.ListDeploymentsResponse.items:type_name -> arimms.fleet.rollout.v1.DeploymentSummaryItem
-	15, // 25: arimms.fleet.rollout.v1.GetDeploymentResponse.deployment:type_name -> arimms.fleet.rollout.v1.Deployment
-	3,  // 26: arimms.fleet.rollout.v1.RollbackDeploymentTargetResponse.target_state:type_name -> arimms.fleet.rollout.v1.DeploymentTargetState
-	4,  // 27: arimms.fleet.rollout.v1.RollbackDeploymentTargetResponse.assignment:type_name -> arimms.fleet.rollout.v1.Assignment
-	38, // 28: arimms.fleet.rollout.v1.Policy.selector:type_name -> arimms.fleet.rollout.v1.Policy.SelectorEntry
-	41, // 29: arimms.fleet.rollout.v1.Policy.created_at:type_name -> google.protobuf.Timestamp
-	41, // 30: arimms.fleet.rollout.v1.Policy.updated_at:type_name -> google.protobuf.Timestamp
-	25, // 31: arimms.fleet.rollout.v1.PolicySummaryItem.policy:type_name -> arimms.fleet.rollout.v1.Policy
-	39, // 32: arimms.fleet.rollout.v1.CreatePolicyRequest.selector:type_name -> arimms.fleet.rollout.v1.CreatePolicyRequest.SelectorEntry
-	25, // 33: arimms.fleet.rollout.v1.CreatePolicyResponse.policy:type_name -> arimms.fleet.rollout.v1.Policy
-	26, // 34: arimms.fleet.rollout.v1.CreatePolicyResponse.overridden_warnings:type_name -> arimms.fleet.rollout.v1.PolicyOverrideWarning
-	27, // 35: arimms.fleet.rollout.v1.ListPoliciesResponse.items:type_name -> arimms.fleet.rollout.v1.PolicySummaryItem
-	25, // 36: arimms.fleet.rollout.v1.GetPolicyResponse.policy:type_name -> arimms.fleet.rollout.v1.Policy
-	26, // 37: arimms.fleet.rollout.v1.GetPolicyResponse.overridden_warnings:type_name -> arimms.fleet.rollout.v1.PolicyOverrideWarning
-	40, // 38: arimms.fleet.rollout.v1.UpdatePolicyRequest.selector:type_name -> arimms.fleet.rollout.v1.UpdatePolicyRequest.SelectorEntry
-	25, // 39: arimms.fleet.rollout.v1.UpdatePolicyResponse.policy:type_name -> arimms.fleet.rollout.v1.Policy
-	26, // 40: arimms.fleet.rollout.v1.UpdatePolicyResponse.overridden_warnings:type_name -> arimms.fleet.rollout.v1.PolicyOverrideWarning
-	5,  // 41: arimms.fleet.rollout.v1.RolloutService.AssignAgent:input_type -> arimms.fleet.rollout.v1.AssignAgentRequest
-	7,  // 42: arimms.fleet.rollout.v1.RolloutService.GetAssignment:input_type -> arimms.fleet.rollout.v1.GetAssignmentRequest
-	9,  // 43: arimms.fleet.rollout.v1.RolloutService.RollbackAgent:input_type -> arimms.fleet.rollout.v1.RollbackAgentRequest
-	11, // 44: arimms.fleet.rollout.v1.RolloutService.ReleaseManualOwnership:input_type -> arimms.fleet.rollout.v1.ReleaseManualOwnershipRequest
-	17, // 45: arimms.fleet.rollout.v1.RolloutService.CreateDeployment:input_type -> arimms.fleet.rollout.v1.CreateDeploymentRequest
-	19, // 46: arimms.fleet.rollout.v1.RolloutService.ListDeployments:input_type -> arimms.fleet.rollout.v1.ListDeploymentsRequest
-	21, // 47: arimms.fleet.rollout.v1.RolloutService.GetDeployment:input_type -> arimms.fleet.rollout.v1.GetDeploymentRequest
-	23, // 48: arimms.fleet.rollout.v1.RolloutService.RollbackDeploymentTarget:input_type -> arimms.fleet.rollout.v1.RollbackDeploymentTargetRequest
-	28, // 49: arimms.fleet.rollout.v1.RolloutService.CreatePolicy:input_type -> arimms.fleet.rollout.v1.CreatePolicyRequest
-	30, // 50: arimms.fleet.rollout.v1.RolloutService.ListPolicies:input_type -> arimms.fleet.rollout.v1.ListPoliciesRequest
-	32, // 51: arimms.fleet.rollout.v1.RolloutService.GetPolicy:input_type -> arimms.fleet.rollout.v1.GetPolicyRequest
-	34, // 52: arimms.fleet.rollout.v1.RolloutService.UpdatePolicy:input_type -> arimms.fleet.rollout.v1.UpdatePolicyRequest
-	36, // 53: arimms.fleet.rollout.v1.RolloutService.DeletePolicy:input_type -> arimms.fleet.rollout.v1.DeletePolicyRequest
-	6,  // 54: arimms.fleet.rollout.v1.RolloutService.AssignAgent:output_type -> arimms.fleet.rollout.v1.AssignAgentResponse
-	8,  // 55: arimms.fleet.rollout.v1.RolloutService.GetAssignment:output_type -> arimms.fleet.rollout.v1.GetAssignmentResponse
-	10, // 56: arimms.fleet.rollout.v1.RolloutService.RollbackAgent:output_type -> arimms.fleet.rollout.v1.RollbackAgentResponse
-	12, // 57: arimms.fleet.rollout.v1.RolloutService.ReleaseManualOwnership:output_type -> arimms.fleet.rollout.v1.ReleaseManualOwnershipResponse
-	18, // 58: arimms.fleet.rollout.v1.RolloutService.CreateDeployment:output_type -> arimms.fleet.rollout.v1.CreateDeploymentResponse
-	20, // 59: arimms.fleet.rollout.v1.RolloutService.ListDeployments:output_type -> arimms.fleet.rollout.v1.ListDeploymentsResponse
-	22, // 60: arimms.fleet.rollout.v1.RolloutService.GetDeployment:output_type -> arimms.fleet.rollout.v1.GetDeploymentResponse
-	24, // 61: arimms.fleet.rollout.v1.RolloutService.RollbackDeploymentTarget:output_type -> arimms.fleet.rollout.v1.RollbackDeploymentTargetResponse
-	29, // 62: arimms.fleet.rollout.v1.RolloutService.CreatePolicy:output_type -> arimms.fleet.rollout.v1.CreatePolicyResponse
-	31, // 63: arimms.fleet.rollout.v1.RolloutService.ListPolicies:output_type -> arimms.fleet.rollout.v1.ListPoliciesResponse
-	33, // 64: arimms.fleet.rollout.v1.RolloutService.GetPolicy:output_type -> arimms.fleet.rollout.v1.GetPolicyResponse
-	35, // 65: arimms.fleet.rollout.v1.RolloutService.UpdatePolicy:output_type -> arimms.fleet.rollout.v1.UpdatePolicyResponse
-	37, // 66: arimms.fleet.rollout.v1.RolloutService.DeletePolicy:output_type -> arimms.fleet.rollout.v1.DeletePolicyResponse
-	54, // [54:67] is the sub-list for method output_type
-	41, // [41:54] is the sub-list for method input_type
-	41, // [41:41] is the sub-list for extension type_name
-	41, // [41:41] is the sub-list for extension extendee
-	0,  // [0:41] is the sub-list for field type_name
+	41, // 17: arimms.fleet.rollout.v1.Deployment.scheduled_at:type_name -> google.protobuf.Timestamp
+	2,  // 18: arimms.fleet.rollout.v1.DeploymentSummaryItem.status:type_name -> arimms.fleet.rollout.v1.DeploymentStatus
+	13, // 19: arimms.fleet.rollout.v1.DeploymentSummaryItem.summary:type_name -> arimms.fleet.rollout.v1.DeploymentSummary
+	41, // 20: arimms.fleet.rollout.v1.DeploymentSummaryItem.created_at:type_name -> google.protobuf.Timestamp
+	41, // 21: arimms.fleet.rollout.v1.DeploymentSummaryItem.updated_at:type_name -> google.protobuf.Timestamp
+	41, // 22: arimms.fleet.rollout.v1.DeploymentSummaryItem.scheduled_at:type_name -> google.protobuf.Timestamp
+	41, // 23: arimms.fleet.rollout.v1.CreateDeploymentRequest.scheduled_at:type_name -> google.protobuf.Timestamp
+	15, // 24: arimms.fleet.rollout.v1.CreateDeploymentResponse.deployment:type_name -> arimms.fleet.rollout.v1.Deployment
+	2,  // 25: arimms.fleet.rollout.v1.ListDeploymentsRequest.status:type_name -> arimms.fleet.rollout.v1.DeploymentStatus
+	16, // 26: arimms.fleet.rollout.v1.ListDeploymentsResponse.items:type_name -> arimms.fleet.rollout.v1.DeploymentSummaryItem
+	15, // 27: arimms.fleet.rollout.v1.GetDeploymentResponse.deployment:type_name -> arimms.fleet.rollout.v1.Deployment
+	3,  // 28: arimms.fleet.rollout.v1.RollbackDeploymentTargetResponse.target_state:type_name -> arimms.fleet.rollout.v1.DeploymentTargetState
+	4,  // 29: arimms.fleet.rollout.v1.RollbackDeploymentTargetResponse.assignment:type_name -> arimms.fleet.rollout.v1.Assignment
+	38, // 30: arimms.fleet.rollout.v1.Policy.selector:type_name -> arimms.fleet.rollout.v1.Policy.SelectorEntry
+	41, // 31: arimms.fleet.rollout.v1.Policy.created_at:type_name -> google.protobuf.Timestamp
+	41, // 32: arimms.fleet.rollout.v1.Policy.updated_at:type_name -> google.protobuf.Timestamp
+	25, // 33: arimms.fleet.rollout.v1.PolicySummaryItem.policy:type_name -> arimms.fleet.rollout.v1.Policy
+	39, // 34: arimms.fleet.rollout.v1.CreatePolicyRequest.selector:type_name -> arimms.fleet.rollout.v1.CreatePolicyRequest.SelectorEntry
+	25, // 35: arimms.fleet.rollout.v1.CreatePolicyResponse.policy:type_name -> arimms.fleet.rollout.v1.Policy
+	26, // 36: arimms.fleet.rollout.v1.CreatePolicyResponse.overridden_warnings:type_name -> arimms.fleet.rollout.v1.PolicyOverrideWarning
+	27, // 37: arimms.fleet.rollout.v1.ListPoliciesResponse.items:type_name -> arimms.fleet.rollout.v1.PolicySummaryItem
+	25, // 38: arimms.fleet.rollout.v1.GetPolicyResponse.policy:type_name -> arimms.fleet.rollout.v1.Policy
+	26, // 39: arimms.fleet.rollout.v1.GetPolicyResponse.overridden_warnings:type_name -> arimms.fleet.rollout.v1.PolicyOverrideWarning
+	40, // 40: arimms.fleet.rollout.v1.UpdatePolicyRequest.selector:type_name -> arimms.fleet.rollout.v1.UpdatePolicyRequest.SelectorEntry
+	25, // 41: arimms.fleet.rollout.v1.UpdatePolicyResponse.policy:type_name -> arimms.fleet.rollout.v1.Policy
+	26, // 42: arimms.fleet.rollout.v1.UpdatePolicyResponse.overridden_warnings:type_name -> arimms.fleet.rollout.v1.PolicyOverrideWarning
+	5,  // 43: arimms.fleet.rollout.v1.RolloutService.AssignAgent:input_type -> arimms.fleet.rollout.v1.AssignAgentRequest
+	7,  // 44: arimms.fleet.rollout.v1.RolloutService.GetAssignment:input_type -> arimms.fleet.rollout.v1.GetAssignmentRequest
+	9,  // 45: arimms.fleet.rollout.v1.RolloutService.RollbackAgent:input_type -> arimms.fleet.rollout.v1.RollbackAgentRequest
+	11, // 46: arimms.fleet.rollout.v1.RolloutService.ReleaseManualOwnership:input_type -> arimms.fleet.rollout.v1.ReleaseManualOwnershipRequest
+	17, // 47: arimms.fleet.rollout.v1.RolloutService.CreateDeployment:input_type -> arimms.fleet.rollout.v1.CreateDeploymentRequest
+	19, // 48: arimms.fleet.rollout.v1.RolloutService.ListDeployments:input_type -> arimms.fleet.rollout.v1.ListDeploymentsRequest
+	21, // 49: arimms.fleet.rollout.v1.RolloutService.GetDeployment:input_type -> arimms.fleet.rollout.v1.GetDeploymentRequest
+	23, // 50: arimms.fleet.rollout.v1.RolloutService.RollbackDeploymentTarget:input_type -> arimms.fleet.rollout.v1.RollbackDeploymentTargetRequest
+	28, // 51: arimms.fleet.rollout.v1.RolloutService.CreatePolicy:input_type -> arimms.fleet.rollout.v1.CreatePolicyRequest
+	30, // 52: arimms.fleet.rollout.v1.RolloutService.ListPolicies:input_type -> arimms.fleet.rollout.v1.ListPoliciesRequest
+	32, // 53: arimms.fleet.rollout.v1.RolloutService.GetPolicy:input_type -> arimms.fleet.rollout.v1.GetPolicyRequest
+	34, // 54: arimms.fleet.rollout.v1.RolloutService.UpdatePolicy:input_type -> arimms.fleet.rollout.v1.UpdatePolicyRequest
+	36, // 55: arimms.fleet.rollout.v1.RolloutService.DeletePolicy:input_type -> arimms.fleet.rollout.v1.DeletePolicyRequest
+	6,  // 56: arimms.fleet.rollout.v1.RolloutService.AssignAgent:output_type -> arimms.fleet.rollout.v1.AssignAgentResponse
+	8,  // 57: arimms.fleet.rollout.v1.RolloutService.GetAssignment:output_type -> arimms.fleet.rollout.v1.GetAssignmentResponse
+	10, // 58: arimms.fleet.rollout.v1.RolloutService.RollbackAgent:output_type -> arimms.fleet.rollout.v1.RollbackAgentResponse
+	12, // 59: arimms.fleet.rollout.v1.RolloutService.ReleaseManualOwnership:output_type -> arimms.fleet.rollout.v1.ReleaseManualOwnershipResponse
+	18, // 60: arimms.fleet.rollout.v1.RolloutService.CreateDeployment:output_type -> arimms.fleet.rollout.v1.CreateDeploymentResponse
+	20, // 61: arimms.fleet.rollout.v1.RolloutService.ListDeployments:output_type -> arimms.fleet.rollout.v1.ListDeploymentsResponse
+	22, // 62: arimms.fleet.rollout.v1.RolloutService.GetDeployment:output_type -> arimms.fleet.rollout.v1.GetDeploymentResponse
+	24, // 63: arimms.fleet.rollout.v1.RolloutService.RollbackDeploymentTarget:output_type -> arimms.fleet.rollout.v1.RollbackDeploymentTargetResponse
+	29, // 64: arimms.fleet.rollout.v1.RolloutService.CreatePolicy:output_type -> arimms.fleet.rollout.v1.CreatePolicyResponse
+	31, // 65: arimms.fleet.rollout.v1.RolloutService.ListPolicies:output_type -> arimms.fleet.rollout.v1.ListPoliciesResponse
+	33, // 66: arimms.fleet.rollout.v1.RolloutService.GetPolicy:output_type -> arimms.fleet.rollout.v1.GetPolicyResponse
+	35, // 67: arimms.fleet.rollout.v1.RolloutService.UpdatePolicy:output_type -> arimms.fleet.rollout.v1.UpdatePolicyResponse
+	37, // 68: arimms.fleet.rollout.v1.RolloutService.DeletePolicy:output_type -> arimms.fleet.rollout.v1.DeletePolicyResponse
+	56, // [56:69] is the sub-list for method output_type
+	43, // [43:56] is the sub-list for method input_type
+	43, // [43:43] is the sub-list for extension type_name
+	43, // [43:43] is the sub-list for extension extendee
+	0,  // [0:43] is the sub-list for field type_name
 }
 
 func init() { file_fleet_rollout_v1_rollout_proto_init() }

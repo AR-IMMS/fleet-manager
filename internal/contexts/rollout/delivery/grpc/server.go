@@ -150,15 +150,18 @@ func (h *Handler) CreateDeployment(ctx context.Context, req *fleetrolloutv1.Crea
 		scheduledAt = &t
 	}
 	res, err := h.deployments.Create(ctx, usecase.CreateDeploymentRequest{
-		RevisionID:     req.GetRevisionId(),
-		TargetAgentIDs: req.GetTargetAgentIds(),
-		ForceOverride:  req.GetForceOverride(),
-		ActorID:        caller.ActorID,
-		IdempotencyKey: caller.IdempotencyKey,
-		TargetQuery:    req.GetTargetQuery(),
-		CanaryPercent:  req.GetCanaryPercent(),
-		Strategy:       req.GetStrategy(),
-		ScheduledAt:    scheduledAt,
+		RevisionID:              req.GetRevisionId(),
+		TargetAgentIDs:          req.GetTargetAgentIds(),
+		ForceOverride:           req.GetForceOverride(),
+		ActorID:                 caller.ActorID,
+		IdempotencyKey:          caller.IdempotencyKey,
+		TargetQuery:             req.GetTargetQuery(),
+		CanaryPercent:           req.GetCanaryPercent(),
+		Strategy:                req.GetStrategy(),
+		ScheduledAt:             scheduledAt,
+		AutoRollback:            req.GetAutoRollback(),
+		WaveSize:                req.GetWaveSize(),
+		FailureThresholdPercent: req.GetFailureThresholdPercent(),
 	})
 	if err != nil {
 		return nil, mapError(err)
@@ -297,7 +300,12 @@ func toProtoDeployment(d domain.Deployment) *fleetrolloutv1.Deployment {
 			PreviousRevisionId: t.PreviousRevisionID,
 			LastError:          t.LastError,
 			UpdatedAt:          timestamppb.New(t.UpdatedAt),
+			WaveIndex:          uint32(t.WaveIndex),
 		})
+	}
+	var schedAt *timestamppb.Timestamp
+	if d.ScheduledAt != nil && !d.ScheduledAt.IsZero() {
+		schedAt = timestamppb.New(*d.ScheduledAt)
 	}
 	return &fleetrolloutv1.Deployment{
 		DeploymentId:  d.DeploymentID,
@@ -310,10 +318,21 @@ func toProtoDeployment(d domain.Deployment) *fleetrolloutv1.Deployment {
 		CreatedBy:     d.CreatedBy,
 		CreatedAt:     timestamppb.New(d.CreatedAt),
 		UpdatedAt:     timestamppb.New(d.UpdatedAt),
+		Strategy:      d.Strategy,
+		CanaryPercent: d.CanaryPercent,
+		ScheduledAt:   schedAt,
+		CurrentWave:   uint32(d.CurrentWave),
+		TotalWaves:    uint32(max(d.TotalWaves, 1)),
+		PausedReason:  d.PausedReason,
+		AutoRollback:  d.AutoRollback,
 	}
 }
 
 func toProtoDeploymentSummaryItem(d domain.Deployment) *fleetrolloutv1.DeploymentSummaryItem {
+	var schedAt *timestamppb.Timestamp
+	if d.ScheduledAt != nil && !d.ScheduledAt.IsZero() {
+		schedAt = timestamppb.New(*d.ScheduledAt)
+	}
 	return &fleetrolloutv1.DeploymentSummaryItem{
 		DeploymentId:  d.DeploymentID,
 		RevisionId:    d.RevisionID,
@@ -324,6 +343,13 @@ func toProtoDeploymentSummaryItem(d domain.Deployment) *fleetrolloutv1.Deploymen
 		CreatedBy:     d.CreatedBy,
 		CreatedAt:     timestamppb.New(d.CreatedAt),
 		UpdatedAt:     timestamppb.New(d.UpdatedAt),
+		Strategy:      d.Strategy,
+		CanaryPercent: d.CanaryPercent,
+		ScheduledAt:   schedAt,
+		CurrentWave:   uint32(d.CurrentWave),
+		TotalWaves:    uint32(max(d.TotalWaves, 1)),
+		PausedReason:  d.PausedReason,
+		AutoRollback:  d.AutoRollback,
 	}
 }
 
@@ -347,6 +373,12 @@ func toProtoDeploymentStatus(s domain.DeploymentStatus) fleetrolloutv1.Deploymen
 		return fleetrolloutv1.DeploymentStatus_DEPLOYMENT_STATUS_COMPLETED
 	case domain.DeploymentStatusCompletedWithFailures:
 		return fleetrolloutv1.DeploymentStatus_DEPLOYMENT_STATUS_COMPLETED_WITH_FAILURES
+	case domain.DeploymentStatusScheduled:
+		return fleetrolloutv1.DeploymentStatus_DEPLOYMENT_STATUS_SCHEDULED
+	case domain.DeploymentStatusPaused:
+		return fleetrolloutv1.DeploymentStatus_DEPLOYMENT_STATUS_PAUSED
+	case domain.DeploymentStatusRolledBack:
+		return fleetrolloutv1.DeploymentStatus_DEPLOYMENT_STATUS_ROLLED_BACK
 	default:
 		return fleetrolloutv1.DeploymentStatus_DEPLOYMENT_STATUS_UNSPECIFIED
 	}
@@ -362,6 +394,12 @@ func fromProtoDeploymentStatus(s fleetrolloutv1.DeploymentStatus) (domain.Deploy
 		return domain.DeploymentStatusCompleted, nil
 	case fleetrolloutv1.DeploymentStatus_DEPLOYMENT_STATUS_COMPLETED_WITH_FAILURES:
 		return domain.DeploymentStatusCompletedWithFailures, nil
+	case fleetrolloutv1.DeploymentStatus_DEPLOYMENT_STATUS_SCHEDULED:
+		return domain.DeploymentStatusScheduled, nil
+	case fleetrolloutv1.DeploymentStatus_DEPLOYMENT_STATUS_PAUSED:
+		return domain.DeploymentStatusPaused, nil
+	case fleetrolloutv1.DeploymentStatus_DEPLOYMENT_STATUS_ROLLED_BACK:
+		return domain.DeploymentStatusRolledBack, nil
 	default:
 		return "", fmt.Errorf("%w: unsupported deployment status", domain.ErrInvalidRequest)
 	}

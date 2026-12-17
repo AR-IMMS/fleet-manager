@@ -20,6 +20,19 @@ const (
 	DeploymentStatusInProgress            DeploymentStatus = "IN_PROGRESS"
 	DeploymentStatusCompleted             DeploymentStatus = "COMPLETED"
 	DeploymentStatusCompletedWithFailures DeploymentStatus = "COMPLETED_WITH_FAILURES"
+	DeploymentStatusScheduled             DeploymentStatus = "SCHEDULED"
+	DeploymentStatusPaused                DeploymentStatus = "PAUSED"
+	DeploymentStatusRolledBack            DeploymentStatus = "ROLLED_BACK"
+)
+
+const (
+	StrategyImmediate = "immediate"
+	StrategyCanary    = "canary"
+	StrategyRolling   = "rolling"
+
+	DefaultCanaryPercent           uint32 = 20
+	MaxCanaryPercent               uint32 = 50
+	DefaultFailureThresholdPercent uint32 = 20
 )
 
 // TargetState tracks the per-agent dispatch lifecycle state inside a bulk Deployment.
@@ -99,6 +112,7 @@ type DeploymentTarget struct {
 	SkipReason         string
 	PreviousRevisionID string
 	LastError          string
+	WaveIndex          int
 	UpdatedAt          time.Time
 }
 
@@ -115,23 +129,46 @@ type DeploymentSummary struct {
 
 // Deployment represents an immutable target snapshot bulk rollout operation.
 type Deployment struct {
-	DeploymentID   string
-	IdempotencyKey string
-	RequestHash    string
-	RevisionID     string
-	RevisionHash   string
-	ForceOverride  bool
-	Status         DeploymentStatus
-	Summary        DeploymentSummary
-	Targets        []DeploymentTarget
-	CreatedBy      string
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	DeploymentID            string
+	IdempotencyKey          string
+	RequestHash             string
+	RevisionID              string
+	RevisionHash            string
+	ForceOverride           bool
+	Status                  DeploymentStatus
+	Strategy                string
+	CanaryPercent           uint32
+	WaveSize                uint32
+	FailureThresholdPercent uint32
+	AutoRollback            bool
+	ScheduledAt             *time.Time
+	CurrentWave             int
+	TotalWaves              int
+	PausedReason            string
+	Summary                 DeploymentSummary
+	Targets                 []DeploymentTarget
+	CreatedBy               string
+	CreatedAt               time.Time
+	UpdatedAt               time.Time
+}
+
+// DeploymentOptions controls canary/wave phasing, scheduled start, and failure protection.
+type DeploymentOptions struct {
+	Strategy                string
+	CanaryPercent           uint32
+	WaveSize                uint32
+	FailureThresholdPercent uint32
+	AutoRollback            bool
+	ScheduledAt             *time.Time
 }
 
 // Clone returns a deep copy of Deployment.
 func (d Deployment) Clone() Deployment {
 	d.Targets = slices.Clone(d.Targets)
+	if d.ScheduledAt != nil {
+		cp := d.ScheduledAt.UTC()
+		d.ScheduledAt = &cp
+	}
 	return d
 }
 
@@ -188,6 +225,11 @@ func NormalizeTargetAgentIDs(ids []string) ([]string, error) {
 
 // ComputeDeploymentRequestHash hashes canonical sorted target IDs, revision ID, and force_override.
 func ComputeDeploymentRequestHash(revisionID string, targetIDs []string, forceOverride bool) string {
+	return ComputeDeploymentRequestHashWithOptions(revisionID, targetIDs, forceOverride, DeploymentOptions{})
+}
+
+// ComputeDeploymentRequestHashWithOptions extends the idempotency request hash with rollout strategy options.
+func ComputeDeploymentRequestHashWithOptions(revisionID string, targetIDs []string, forceOverride bool, opts DeploymentOptions) string {
 	sorted := slices.Clone(targetIDs)
 	slices.Sort(sorted)
 	var b strings.Builder
@@ -198,9 +240,135 @@ func ComputeDeploymentRequestHash(revisionID string, targetIDs []string, forceOv
 	} else {
 		b.WriteString("force=0|")
 	}
+	if opts.Strategy != "" || opts.CanaryPercent > 0 || opts.WaveSize > 0 || opts.FailureThresholdPercent > 0 || opts.AutoRollback || (opts.ScheduledAt != nil && !opts.ScheduledAt.IsZero()) {
+		var schedUnix int64
+		if opts.ScheduledAt != nil && !opts.ScheduledAt.IsZero() {
+			schedUnix = opts.ScheduledAt.UTC().UnixMilli()
+		}
+		fmt.Fprintf(&b, "strategy=%s|canary=%d|wave=%d|thresh=%d|rb=%t|sched=%d|",
+			strings.ToLower(strings.TrimSpace(opts.Strategy)),
+			opts.CanaryPercent,
+			opts.WaveSize,
+			opts.FailureThresholdPercent,
+			opts.AutoRollback,
+			schedUnix,
+		)
+	}
 	b.WriteString(strings.Join(sorted, ","))
 	sum := sha256.Sum256([]byte(b.String()))
 	return hex.EncodeToString(sum[:])
+}
+
+// NormalizeAndValidateDeploymentOptions validates rollout strategy, canary %, wave size, failure threshold, and schedule.
+func NormalizeAndValidateDeploymentOptions(opts DeploymentOptions, now time.Time) (DeploymentOptions, error) {
+	strategy := strings.ToLower(strings.TrimSpace(opts.Strategy))
+	if strategy == "" {
+		if opts.CanaryPercent > 0 {
+			strategy = StrategyCanary
+		} else if opts.WaveSize > 0 {
+			strategy = StrategyRolling
+		} else {
+			strategy = StrategyImmediate
+		}
+	}
+	switch strategy {
+	case StrategyImmediate:
+		if opts.CanaryPercent > 0 {
+			return DeploymentOptions{}, fmt.Errorf("%w: canary_percent cannot be set with immediate strategy", ErrInvalidRequest)
+		}
+	case StrategyCanary:
+		if opts.CanaryPercent == 0 {
+			opts.CanaryPercent = DefaultCanaryPercent
+		}
+		if opts.CanaryPercent > MaxCanaryPercent {
+			return DeploymentOptions{}, fmt.Errorf("%w: canary_percent must be between 1 and %d", ErrInvalidRequest, MaxCanaryPercent)
+		}
+	case StrategyRolling:
+		if opts.CanaryPercent > MaxCanaryPercent {
+			return DeploymentOptions{}, fmt.Errorf("%w: canary_percent must be <= %d", ErrInvalidRequest, MaxCanaryPercent)
+		}
+	default:
+		return DeploymentOptions{}, fmt.Errorf("%w: unsupported rollout strategy %q", ErrInvalidRequest, opts.Strategy)
+	}
+	if opts.FailureThresholdPercent > 100 {
+		return DeploymentOptions{}, fmt.Errorf("%w: failure_threshold_percent must be between 0 and 100", ErrInvalidRequest)
+	}
+	if opts.FailureThresholdPercent == 0 {
+		opts.FailureThresholdPercent = DefaultFailureThresholdPercent
+	}
+	var schedPtr *time.Time
+	if opts.ScheduledAt != nil && !opts.ScheduledAt.IsZero() {
+		sched := opts.ScheduledAt.UTC().Truncate(time.Millisecond)
+		if sched.Before(now.UTC().Add(-5 * time.Minute)) {
+			return DeploymentOptions{}, fmt.Errorf("%w: scheduled_at cannot be more than 5 minutes in the past", ErrInvalidRequest)
+		}
+		schedPtr = &sched
+	}
+	return DeploymentOptions{
+		Strategy:                strategy,
+		CanaryPercent:           opts.CanaryPercent,
+		WaveSize:                opts.WaveSize,
+		FailureThresholdPercent: opts.FailureThresholdPercent,
+		AutoRollback:            opts.AutoRollback,
+		ScheduledAt:             schedPtr,
+	}, nil
+}
+
+// PartitionTargetWaves assigns a deterministic 0-based wave index to each normalized agent ID.
+func PartitionTargetWaves(targetIDs []string, strategy string, canaryPercent, waveSize uint32) (map[string]int, int) {
+	waveByAgent := make(map[string]int, len(targetIDs))
+	n := len(targetIDs)
+	if n == 0 {
+		return waveByAgent, 1
+	}
+	switch strategy {
+	case StrategyCanary:
+		pct := canaryPercent
+		if pct == 0 {
+			pct = DefaultCanaryPercent
+		}
+		canaryCount := max(1, (n*int(pct)+99)/100)
+		if canaryCount >= n {
+			for _, id := range targetIDs {
+				waveByAgent[id] = 0
+			}
+			return waveByAgent, 1
+		}
+		for i, id := range targetIDs {
+			if i < canaryCount {
+				waveByAgent[id] = 0
+			} else {
+				waveByAgent[id] = 1
+			}
+		}
+		return waveByAgent, 2
+	case StrategyRolling:
+		size := int(waveSize)
+		if size <= 0 {
+			size = max(1, (n+3)/4)
+		}
+		totalWaves := (n + size - 1) / size
+		for i, id := range targetIDs {
+			waveByAgent[id] = i / size
+		}
+		return waveByAgent, totalWaves
+	default:
+		for _, id := range targetIDs {
+			waveByAgent[id] = 0
+		}
+		return waveByAgent, 1
+	}
+}
+
+// WaveTargetIDs returns agent IDs assigned to the requested wave index.
+func (d Deployment) WaveTargetIDs(wave int) []string {
+	var ids []string
+	for _, t := range d.Targets {
+		if t.WaveIndex == wave {
+			ids = append(ids, t.AgentID)
+		}
+	}
+	return ids
 }
 
 // ComputeDeploymentSummary aggregates dispatch + joined assignment states and derives DeploymentStatus.
@@ -252,15 +420,33 @@ func EnrichDeploymentWithAssignments(dep *Deployment, assignments map[string]Ass
 			dep.Targets[i].AssignmentState = AssignmentStatePending
 		}
 	}
+	prevStatus := dep.Status
 	dep.Summary, dep.Status = ComputeDeploymentSummary(dep.Targets)
+	if prevStatus == DeploymentStatusScheduled || prevStatus == DeploymentStatusPaused || prevStatus == DeploymentStatusRolledBack {
+		dep.Status = prevStatus
+	}
 }
 
-// NewDeployment constructs an immutable-target-snapshot Deployment initialized with QUEUED targets.
+// NewDeployment constructs an immediate Deployment initialized with QUEUED targets.
 func NewDeployment(
 	deploymentID, idempotencyKey string,
 	rev RevisionTarget,
 	targetAgentIDs []string,
 	forceOverride bool,
+	actorID string,
+	now time.Time,
+) (Deployment, error) {
+	return NewDeploymentWithOptions(deploymentID, idempotencyKey, rev, targetAgentIDs, forceOverride, DeploymentOptions{}, actorID, now)
+}
+
+// NewDeploymentWithOptions constructs an immutable-target-snapshot Deployment with optional
+// canary/rolling waves, maintenance schedule, and automatic rollback metadata.
+func NewDeploymentWithOptions(
+	deploymentID, idempotencyKey string,
+	rev RevisionTarget,
+	targetAgentIDs []string,
+	forceOverride bool,
+	rawOpts DeploymentOptions,
 	actorID string,
 	now time.Time,
 ) (Deployment, error) {
@@ -280,28 +466,58 @@ func NewDeployment(
 	if err != nil {
 		return Deployment{}, err
 	}
+	hasExplicitOpts := rawOpts.Strategy != "" || rawOpts.CanaryPercent > 0 || rawOpts.WaveSize > 0 || rawOpts.FailureThresholdPercent > 0 || rawOpts.AutoRollback || (rawOpts.ScheduledAt != nil && !rawOpts.ScheduledAt.IsZero())
+	var opts DeploymentOptions
+	var reqHash string
+	if hasExplicitOpts {
+		opts, err = NormalizeAndValidateDeploymentOptions(rawOpts, now)
+		if err != nil {
+			return Deployment{}, err
+		}
+		reqHash = ComputeDeploymentRequestHashWithOptions(rev.RevisionID, normalizedTargets, forceOverride, rawOpts)
+	} else {
+		opts = DeploymentOptions{
+			Strategy:                StrategyImmediate,
+			FailureThresholdPercent: DefaultFailureThresholdPercent,
+		}
+		reqHash = ComputeDeploymentRequestHash(rev.RevisionID, normalizedTargets, forceOverride)
+	}
+
+	waveByAgent, totalWaves := PartitionTargetWaves(normalizedTargets, opts.Strategy, opts.CanaryPercent, opts.WaveSize)
 	ts := now.UTC()
 	targets := make([]DeploymentTarget, 0, len(normalizedTargets))
 	for _, agentID := range normalizedTargets {
 		targets = append(targets, DeploymentTarget{
 			AgentID:   agentID,
 			State:     TargetStateQueued,
+			WaveIndex: waveByAgent[agentID],
 			UpdatedAt: ts,
 		})
 	}
 	summary, status := ComputeDeploymentSummary(targets)
+	if opts.ScheduledAt != nil && opts.ScheduledAt.After(ts) {
+		status = DeploymentStatusScheduled
+	}
 	return Deployment{
-		DeploymentID:   deploymentID,
-		IdempotencyKey: idempotencyKey,
-		RequestHash:    ComputeDeploymentRequestHash(rev.RevisionID, normalizedTargets, forceOverride),
-		RevisionID:     rev.RevisionID,
-		RevisionHash:   rev.SHA256,
-		ForceOverride:  forceOverride,
-		Status:         status,
-		Summary:        summary,
-		Targets:        targets,
-		CreatedBy:      actorID,
-		CreatedAt:      ts,
-		UpdatedAt:      ts,
+		DeploymentID:            deploymentID,
+		IdempotencyKey:          idempotencyKey,
+		RequestHash:             reqHash,
+		RevisionID:              rev.RevisionID,
+		RevisionHash:            rev.SHA256,
+		ForceOverride:           forceOverride,
+		Status:                  status,
+		Strategy:                opts.Strategy,
+		CanaryPercent:           opts.CanaryPercent,
+		WaveSize:                opts.WaveSize,
+		FailureThresholdPercent: opts.FailureThresholdPercent,
+		AutoRollback:            opts.AutoRollback,
+		ScheduledAt:             opts.ScheduledAt,
+		CurrentWave:             0,
+		TotalWaves:              totalWaves,
+		Summary:                 summary,
+		Targets:                 targets,
+		CreatedBy:               actorID,
+		CreatedAt:               ts,
+		UpdatedAt:               ts,
 	}, nil
 }
