@@ -112,10 +112,10 @@
       "required_components": [
         { "kind": "extension", "type": "bearertokenauth" },
         { "kind": "extension", "type": "file_storage" },
-        { "kind": "receiver", "type": "filelog" },
+        { "kind": "receiver", "type": "file_log" },
         { "kind": "receiver", "type": "journald" },
         { "kind": "processor", "type": "memory_limiter" },
-        { "kind": "processor", "type": "resourcedetection" },
+        { "kind": "processor", "type": "resource_detection" },
         { "kind": "processor", "type": "batch" },
         { "kind": "exporter", "type": "otlp_http" }
       ],
@@ -148,7 +148,7 @@
             }
           },
           {
-            "type": "filelog",
+            "type": "file_log",
             "config": {
               "include": ["{{log_glob}}"],
               "start_at": "end",
@@ -167,7 +167,7 @@
             }
           },
           {
-            "type": "resourcedetection",
+            "type": "resource_detection",
             "config": {
               "detectors": ["system", "env"],
               "override": false
@@ -201,8 +201,8 @@
         "pipelines": [
           {
             "signal": "logs",
-            "receivers": ["journald", "filelog"],
-            "processors": ["memory_limiter", "resourcedetection", "batch"],
+            "receivers": ["journald", "file_log"],
+            "processors": ["memory_limiter", "resource_detection", "batch"],
             "exporters": ["otlp_http"]
           }
         ]
@@ -230,10 +230,10 @@
       "required_components": [
         { "kind": "extension", "type": "bearertokenauth" },
         { "kind": "extension", "type": "file_storage" },
-        { "kind": "receiver", "type": "filelog" },
-        { "kind": "receiver", "type": "windowseventlog" },
+        { "kind": "receiver", "type": "file_log" },
+        { "kind": "receiver", "type": "windows_event_log" },
         { "kind": "processor", "type": "memory_limiter" },
-        { "kind": "processor", "type": "resourcedetection" },
+        { "kind": "processor", "type": "resource_detection" },
         { "kind": "processor", "type": "batch" },
         { "kind": "exporter", "type": "otlp_http" }
       ],
@@ -258,7 +258,7 @@
         ],
         "receivers": [
           {
-            "type": "windowseventlog",
+            "type": "windows_event_log",
             "config": {
               "channel": "{{channel}}",
               "start_at": "end",
@@ -266,7 +266,7 @@
             }
           },
           {
-            "type": "filelog",
+            "type": "file_log",
             "config": {
               "include": ["{{log_glob}}"],
               "start_at": "end",
@@ -285,7 +285,7 @@
             }
           },
           {
-            "type": "resourcedetection",
+            "type": "resource_detection",
             "config": {
               "detectors": ["system", "env"],
               "override": false
@@ -319,8 +319,8 @@
         "pipelines": [
           {
             "signal": "logs",
-            "receivers": ["windowseventlog", "filelog"],
-            "processors": ["memory_limiter", "resourcedetection", "batch"],
+            "receivers": ["windows_event_log", "file_log"],
+            "processors": ["memory_limiter", "resource_detection", "batch"],
             "exporters": ["otlp_http"]
           }
         ]
@@ -347,6 +347,7 @@
         { "kind": "extension", "type": "bearertokenauth" },
         { "kind": "receiver", "type": "host_metrics" },
         { "kind": "processor", "type": "memory_limiter" },
+        { "kind": "processor", "type": "resource_detection" },
         { "kind": "processor", "type": "batch" },
         { "kind": "exporter", "type": "otlp_http" }
       ],
@@ -387,6 +388,13 @@
             }
           },
           {
+            "type": "resource_detection",
+            "config": {
+              "detectors": ["system", "env"],
+              "override": false
+            }
+          },
+          {
             "type": "batch",
             "config": {
               "send_batch_size": 512,
@@ -415,7 +423,140 @@
           {
             "signal": "metrics",
             "receivers": ["host_metrics"],
-            "processors": ["memory_limiter", "batch"],
+            "processors": ["memory_limiter", "resource_detection", "batch"],
+            "exporters": ["otlp_http"]
+          }
+        ]
+      }
+    },
+    {
+      "template_id": "windows-host-lhm-otlp",
+      "name": "Windows Host Metrics + Exporters (WE & LHM) -> OTLP HTTP",
+      "description": "Dashboard-ready Windows baseline pipeline collecting OpenTelemetry host_metrics alongside windows_exporter (:9182) and Libre Hardware Monitor (:9190) sensors with resource_detection.",
+      "stack": "host",
+      "signal": "metrics",
+      "platforms": ["windows"],
+      "defaults": {
+        "collection_interval": "15s",
+        "scrape_interval": "15s"
+      },
+      "params_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "collection_interval": { "type": "string", "minLength": 1 },
+          "scrape_interval": { "type": "string", "minLength": 1 }
+        }
+      },
+      "required_components": [
+        { "kind": "extension", "type": "bearertokenauth" },
+        { "kind": "receiver", "type": "host_metrics" },
+        { "kind": "receiver", "type": "prometheus" },
+        { "kind": "processor", "type": "memory_limiter" },
+        { "kind": "processor", "type": "resource_detection" },
+        { "kind": "processor", "type": "batch" },
+        { "kind": "exporter", "type": "otlp_http" }
+      ],
+      "draft": {
+        "schema_version": "v1",
+        "extensions": [
+          {
+            "type": "bearertokenauth",
+            "name": "otlp",
+            "config": {
+              "filename": "${env:AR_IMMS_OTLP_TOKEN_FILE}"
+            }
+          }
+        ],
+        "receivers": [
+          {
+            "type": "host_metrics",
+            "config": {
+              "collection_interval": "{{collection_interval}}",
+              "scrapers": {
+                "cpu": {},
+                "disk": {},
+                "filesystem": {},
+                "load": {},
+                "memory": {},
+                "network": {}
+              }
+            }
+          },
+          {
+            "type": "prometheus",
+            "config": {
+              "config": {
+                "scrape_configs": [
+                  {
+                    "job_name": "windows-exporter",
+                    "scrape_interval": "{{scrape_interval}}",
+                    "static_configs": [
+                      {
+                        "targets": ["127.0.0.1:9182"]
+                      }
+                    ]
+                  },
+                  {
+                    "job_name": "libre-hardware-monitor",
+                    "scrape_interval": "{{scrape_interval}}",
+                    "static_configs": [
+                      {
+                        "targets": ["127.0.0.1:9190"]
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "processors": [
+          {
+            "type": "memory_limiter",
+            "config": {
+              "check_interval": "5s",
+              "limit_mib": 256,
+              "spike_limit_mib": 64
+            }
+          },
+          {
+            "type": "resource_detection",
+            "config": {
+              "detectors": ["system", "env"],
+              "override": false
+            }
+          },
+          {
+            "type": "batch",
+            "config": {
+              "send_batch_size": 512,
+              "timeout": "5s"
+            }
+          }
+        ],
+        "exporters": [
+          {
+            "type": "otlp_http",
+            "config": {
+              "endpoint": "https://${env:OTEL_GATEWAY_ENDPOINT}",
+              "encoding": "proto",
+              "compression": "gzip",
+              "auth": {
+                "authenticator": "bearertokenauth/otlp"
+              },
+              "tls": {
+                "ca_file": "${env:AR_IMMS_OTLP_CA_FILE}",
+                "insecure": false
+              }
+            }
+          }
+        ],
+        "pipelines": [
+          {
+            "signal": "metrics",
+            "receivers": ["host_metrics", "prometheus"],
+            "processors": ["memory_limiter", "resource_detection", "batch"],
             "exporters": ["otlp_http"]
           }
         ]
@@ -443,7 +584,7 @@
         { "kind": "extension", "type": "file_storage" },
         { "kind": "receiver", "type": "otlp" },
         { "kind": "processor", "type": "memory_limiter" },
-        { "kind": "processor", "type": "resourcedetection" },
+        { "kind": "processor", "type": "resource_detection" },
         { "kind": "processor", "type": "batch" },
         { "kind": "exporter", "type": "otlp_http" }
       ],
@@ -491,7 +632,7 @@
             }
           },
           {
-            "type": "resourcedetection",
+            "type": "resource_detection",
             "config": {
               "detectors": ["system", "env"],
               "override": false
@@ -535,13 +676,13 @@
           {
             "signal": "traces",
             "receivers": ["otlp"],
-            "processors": ["memory_limiter", "resourcedetection", "batch"],
+            "processors": ["memory_limiter", "resource_detection", "batch"],
             "exporters": ["otlp_http"]
           },
           {
             "signal": "logs",
             "receivers": ["otlp"],
-            "processors": ["memory_limiter", "resourcedetection", "batch"],
+            "processors": ["memory_limiter", "resource_detection", "batch"],
             "exporters": ["otlp_http"]
           }
         ]
@@ -669,6 +810,7 @@
         { "kind": "extension", "type": "bearertokenauth" },
         { "kind": "receiver", "type": "prometheus" },
         { "kind": "processor", "type": "memory_limiter" },
+        { "kind": "processor", "type": "resource_detection" },
         { "kind": "processor", "type": "batch" },
         { "kind": "exporter", "type": "otlp_http" }
       ],
@@ -713,6 +855,13 @@
             }
           },
           {
+            "type": "resource_detection",
+            "config": {
+              "detectors": ["system", "env"],
+              "override": false
+            }
+          },
+          {
             "type": "batch",
             "config": {
               "send_batch_size": 512,
@@ -741,7 +890,7 @@
           {
             "signal": "metrics",
             "receivers": ["prometheus"],
-            "processors": ["memory_limiter", "batch"],
+            "processors": ["memory_limiter", "resource_detection", "batch"],
             "exporters": ["otlp_http"]
           }
         ]
@@ -862,9 +1011,9 @@
       "required_components": [
         { "kind": "extension", "type": "bearertokenauth" },
         { "kind": "extension", "type": "file_storage" },
-        { "kind": "receiver", "type": "filelog" },
+        { "kind": "receiver", "type": "file_log" },
         { "kind": "processor", "type": "memory_limiter" },
-        { "kind": "processor", "type": "resourcedetection" },
+        { "kind": "processor", "type": "resource_detection" },
         { "kind": "processor", "type": "batch" },
         { "kind": "exporter", "type": "otlp_http" }
       ],
@@ -889,7 +1038,7 @@
         ],
         "receivers": [
           {
-            "type": "filelog",
+            "type": "file_log",
             "config": {
               "include": ["{{log_glob}}"],
               "start_at": "end",
@@ -908,7 +1057,7 @@
             }
           },
           {
-            "type": "resourcedetection",
+            "type": "resource_detection",
             "config": {
               "detectors": ["system", "env"],
               "override": false
@@ -942,8 +1091,8 @@
         "pipelines": [
           {
             "signal": "logs",
-            "receivers": ["filelog"],
-            "processors": ["memory_limiter", "resourcedetection", "batch"],
+            "receivers": ["file_log"],
+            "processors": ["memory_limiter", "resource_detection", "batch"],
             "exporters": ["otlp_http"]
           }
         ]
@@ -973,9 +1122,9 @@
       "required_components": [
         { "kind": "extension", "type": "bearertokenauth" },
         { "kind": "extension", "type": "file_storage" },
-        { "kind": "receiver", "type": "filelog" },
+        { "kind": "receiver", "type": "file_log" },
         { "kind": "processor", "type": "memory_limiter" },
-        { "kind": "processor", "type": "resourcedetection" },
+        { "kind": "processor", "type": "resource_detection" },
         { "kind": "processor", "type": "batch" },
         { "kind": "exporter", "type": "otlp_http" }
       ],
@@ -1000,7 +1149,7 @@
         ],
         "receivers": [
           {
-            "type": "filelog",
+            "type": "file_log",
             "config": {
               "include": ["{{log_glob}}"],
               "start_at": "end",
@@ -1019,7 +1168,7 @@
             }
           },
           {
-            "type": "resourcedetection",
+            "type": "resource_detection",
             "config": {
               "detectors": ["system", "env"],
               "override": false
@@ -1053,8 +1202,8 @@
         "pipelines": [
           {
             "signal": "logs",
-            "receivers": ["filelog"],
-            "processors": ["memory_limiter", "resourcedetection", "batch"],
+            "receivers": ["file_log"],
+            "processors": ["memory_limiter", "resource_detection", "batch"],
             "exporters": ["otlp_http"]
           }
         ]
@@ -1084,9 +1233,9 @@
       "required_components": [
         { "kind": "extension", "type": "bearertokenauth" },
         { "kind": "extension", "type": "file_storage" },
-        { "kind": "receiver", "type": "filelog" },
+        { "kind": "receiver", "type": "file_log" },
         { "kind": "processor", "type": "memory_limiter" },
-        { "kind": "processor", "type": "resourcedetection" },
+        { "kind": "processor", "type": "resource_detection" },
         { "kind": "processor", "type": "batch" },
         { "kind": "exporter", "type": "otlp_http" }
       ],
@@ -1111,7 +1260,7 @@
         ],
         "receivers": [
           {
-            "type": "filelog",
+            "type": "file_log",
             "config": {
               "include": ["{{log_glob}}"],
               "start_at": "end",
@@ -1130,7 +1279,7 @@
             }
           },
           {
-            "type": "resourcedetection",
+            "type": "resource_detection",
             "config": {
               "detectors": ["system", "env"],
               "override": false
@@ -1164,8 +1313,8 @@
         "pipelines": [
           {
             "signal": "logs",
-            "receivers": ["filelog"],
-            "processors": ["memory_limiter", "resourcedetection", "batch"],
+            "receivers": ["file_log"],
+            "processors": ["memory_limiter", "resource_detection", "batch"],
             "exporters": ["otlp_http"]
           }
         ]
@@ -1194,7 +1343,7 @@
         { "kind": "extension", "type": "bearertokenauth" },
         { "kind": "receiver", "type": "otlp" },
         { "kind": "processor", "type": "memory_limiter" },
-        { "kind": "processor", "type": "resourcedetection" },
+        { "kind": "processor", "type": "resource_detection" },
         { "kind": "processor", "type": "batch" },
         { "kind": "exporter", "type": "otlp_http" }
       ],
@@ -1234,7 +1383,7 @@
             }
           },
           {
-            "type": "resourcedetection",
+            "type": "resource_detection",
             "config": {
               "detectors": ["system", "env"],
               "override": false
@@ -1269,7 +1418,7 @@
           {
             "signal": "traces",
             "receivers": ["otlp"],
-            "processors": ["memory_limiter", "resourcedetection", "batch"],
+            "processors": ["memory_limiter", "resource_detection", "batch"],
             "exporters": ["otlp_http"]
           }
         ]
@@ -1298,7 +1447,7 @@
         { "kind": "extension", "type": "bearertokenauth" },
         { "kind": "receiver", "type": "otlp" },
         { "kind": "processor", "type": "memory_limiter" },
-        { "kind": "processor", "type": "resourcedetection" },
+        { "kind": "processor", "type": "resource_detection" },
         { "kind": "processor", "type": "batch" },
         { "kind": "exporter", "type": "otlp_http" }
       ],
@@ -1338,7 +1487,7 @@
             }
           },
           {
-            "type": "resourcedetection",
+            "type": "resource_detection",
             "config": {
               "detectors": ["system", "env"],
               "override": false
@@ -1373,7 +1522,7 @@
           {
             "signal": "logs",
             "receivers": ["otlp"],
-            "processors": ["memory_limiter", "resourcedetection", "batch"],
+            "processors": ["memory_limiter", "resource_detection", "batch"],
             "exporters": ["otlp_http"]
           }
         ]

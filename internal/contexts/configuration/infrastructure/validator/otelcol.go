@@ -160,7 +160,7 @@ func detectSingleForeignOSReceiverError(diagnostics []string) string {
 	joined := strings.Join(diagnostics, "\n")
 	switch {
 	case runtime.GOOS != "windows" && strings.Contains(joined, "windows eventlog receiver is only supported on Windows"):
-		return "windowseventlog"
+		return "windows_event_log"
 	case runtime.GOOS != "linux" && strings.Contains(joined, "journald is only supported on linux"):
 		return "journald"
 	default:
@@ -185,7 +185,8 @@ func substituteForeignOSReceiver(normalizedYAML, foreignType string) (string, bo
 	for i := 0; i+1 < len(receivers.Content); i += 2 {
 		id := strings.TrimSpace(receivers.Content[i].Value)
 		typ, _, _ := strings.Cut(id, "/")
-		if strings.TrimSpace(typ) != foreignType {
+		typ = strings.TrimSpace(typ)
+		if typ != foreignType && (foreignType != "windows_event_log" || typ != "windowseventlog") {
 			continue
 		}
 		replacementID := "nop/cross_os_" + strings.ReplaceAll(id, "/", "_")

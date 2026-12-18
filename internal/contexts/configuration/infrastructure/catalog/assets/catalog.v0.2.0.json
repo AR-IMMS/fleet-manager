@@ -25,7 +25,7 @@
     },
     {
       "kind": "receiver",
-      "type": "filelog",
+      "type": "file_log",
       "display_name": "Filelog Receiver",
       "description": "Tails and parses local host and container log files with durable offset checkpointing.",
       "supported_signals": ["logs"],
@@ -277,7 +277,7 @@
     },
     {
       "kind": "receiver",
-      "type": "windowseventlog",
+      "type": "windows_event_log",
       "display_name": "Windows Event Log Receiver",
       "description": "Collects Windows Event Log channels with durable bookmark checkpointing.",
       "supported_signals": ["logs"],
@@ -412,7 +412,7 @@
     },
     {
       "kind": "processor",
-      "type": "resourcedetection",
+      "type": "resource_detection",
       "display_name": "Resource Detection Processor",
       "description": "Detects host, OS, environment, and container resource metadata at the edge.",
       "supported_signals": ["traces", "metrics", "logs"],

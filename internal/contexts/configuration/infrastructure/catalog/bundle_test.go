@@ -136,7 +136,7 @@ func TestInstantiateBundleHappyPathsAndDeterminism(t *testing.T) {
 			t.Fatalf("expected 2 renamed filelog receivers, got %+v", doc.Receivers)
 		}
 		gotIDs := []string{doc.Receivers[0].ID(), doc.Receivers[1].ID()}
-		if !slices.Equal(gotIDs, []string{"filelog/postgres-logs-otlp", "filelog/redis-logs-otlp"}) {
+		if !slices.Equal(gotIDs, []string{"file_log/postgres-logs-otlp", "file_log/redis-logs-otlp"}) {
 			t.Fatalf("unexpected renamed receiver IDs: %v", gotIDs)
 		}
 		compiled, err := compiler.Compile(context.Background(), bundle.DraftJSON)

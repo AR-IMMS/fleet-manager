@@ -40,7 +40,7 @@ var blockedWindowsPrefixes = []string{
 }
 
 // PathGuard walks OTel YAML ASTs to enforce host filesystem path safety on
-// filelog receivers and file_storage extensions.
+// file_log/filelog receivers and file_storage extensions.
 type PathGuard struct{}
 
 // NewPathGuard constructs an AST-based PathGuard.
@@ -48,7 +48,7 @@ func NewPathGuard() PathGuard {
 	return PathGuard{}
 }
 
-// Check rejects unsafe filelog paths/globs and confines file_storage.directory
+// Check rejects unsafe file_log paths/globs and confines file_storage.directory
 // to ${env:AR_IMMS_COLLECTOR_STORAGE_DIR}.
 func (PathGuard) Check(normalizedYAML string) error {
 	root, err := parseSingleYAMLDocument(normalizedYAML)
@@ -75,7 +75,7 @@ func (PathGuard) Check(normalizedYAML string) error {
 func inspectFilelogReceivers(receivers *yaml.Node) error {
 	for i := 0; i+1 < len(receivers.Content); i += 2 {
 		compID := strings.TrimSpace(receivers.Content[i].Value)
-		if !isComponentType(compID, "filelog") {
+		if !isComponentType(compID, "file_log") && !isComponentType(compID, "filelog") {
 			continue
 		}
 		cfg := derefAlias(receivers.Content[i+1])
