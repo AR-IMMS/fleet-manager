@@ -238,21 +238,21 @@ func TestSyntheticPlaceholdersAndCrossOSSubstitution(t *testing.T) {
 	rawYAML := `receivers:
   journald:
     directory: /var/log/journal
-  filelog:
+  file_log:
     include: [/var/log/app.log]
 exporters:
   nop: {}
 service:
   pipelines:
     logs:
-      receivers: [journald, filelog]
+      receivers: [journald, file_log]
       exporters: [nop]
 `
 	sub, ok := substituteForeignOSReceiver(rawYAML, "journald")
 	if !ok {
 		t.Fatal("expected substituteForeignOSReceiver to match journald")
 	}
-	if strings.Contains(sub, "\n  journald:") || !strings.Contains(sub, "nop/cross_os_journald:") || !strings.Contains(sub, "filelog") {
+	if strings.Contains(sub, "\n  journald:") || !strings.Contains(sub, "nop/cross_os_journald:") || !strings.Contains(sub, "file_log") {
 		t.Fatalf("unexpected substituted YAML:\n%s", sub)
 	}
 }

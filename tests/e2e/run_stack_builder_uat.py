@@ -561,10 +561,10 @@ def main(argv: list[str] | None = None) -> int:
         st, _, cat_resp = http_request("GET", f"{core_url}/api/v1/fleet/catalog/components?kind=receiver", headers=auth_headers())
         assert st == 200, f"Catalog list failed: {st} {cat_resp}"
         cat_by_type = {c["type"]: c for c in cat_resp["data"]["items"]}
-        assert cat_by_type["journald"]["platforms"] == ["linux"] and cat_by_type["windowseventlog"]["platforms"] == ["windows"], f"Unexpected platforms: journald={cat_by_type.get('journald')} win={cat_by_type.get('windowseventlog')}"
+        assert cat_by_type["journald"]["platforms"] == ["linux"] and cat_by_type["windows_event_log"]["platforms"] == ["windows"], f"Unexpected platforms: journald={cat_by_type.get('journald')} win={cat_by_type.get('windows_event_log')}"
         st, _, rt1 = http_request("GET", f"{core_url}/api/v1/fleet/agents/{agent_ids[1]}/runtime", headers=auth_headers())
         assert st == 200 and rt1["data"].get("os") in ("windows", "linux"), f"Runtime OS check failed: {st} {rt1}"
-        rec.record_uat("UAT-07", True, f"Catalog OS metadata verified (journald=linux, windowseventlog=windows) vs live agent os={rt1['data'].get('os')}")
+        rec.record_uat("UAT-07", True, f"Catalog OS metadata verified (journald=linux, windows_event_log=windows) vs live agent os={rt1['data'].get('os')}")
 
         # UAT-08 & UAT-09: Compatibility-check pass & fail
         st, _, compat_ok = http_request("POST", f"{core_url}/api/v1/fleet/agents/{agent_ids[1]}/compatibility-check", {"required_components": bdata["required_components"]}, auth_headers())

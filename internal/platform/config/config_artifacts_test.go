@@ -28,14 +28,14 @@ func TestLoadArtifactsConfigDefaults(t *testing.T) {
 
 func TestLoadArtifactsConfigDisabledWithProductionPlaceholders(t *testing.T) {
 	values := map[string]string{
-		"FLEET_ARTIFACTS_S3_ENDPOINT":       "",
-		"FLEET_ARTIFACTS_PUBLIC_ENDPOINT":   "",
-		"FLEET_ARTIFACTS_S3_BUCKET":         "",
-		"FLEET_ARTIFACTS_S3_ACCESS_KEY_ID":  "",
+		"FLEET_ARTIFACTS_S3_ENDPOINT":          "",
+		"FLEET_ARTIFACTS_PUBLIC_ENDPOINT":      "",
+		"FLEET_ARTIFACTS_S3_BUCKET":            "",
+		"FLEET_ARTIFACTS_S3_ACCESS_KEY_ID":     "",
 		"FLEET_ARTIFACTS_S3_SECRET_ACCESS_KEY": "",
-		"FLEET_ARTIFACTS_S3_REGION":         "auto",
-		"FLEET_ARTIFACTS_S3_USE_PATH_STYLE": "false",
-		"FLEET_ARTIFACTS_PRESIGN_TTL":       "15m",
+		"FLEET_ARTIFACTS_S3_REGION":            "auto",
+		"FLEET_ARTIFACTS_S3_USE_PATH_STYLE":    "false",
+		"FLEET_ARTIFACTS_PRESIGN_TTL":          "15m",
 	}
 	cfg, err := loadArtifactsConfig(newTestEnvReader(t, values))
 	if err != nil {

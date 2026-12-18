@@ -65,7 +65,7 @@ func TestEmbeddedRepositoryParityAndCopyOnCreate(t *testing.T) {
 		t.Fatalf("unexpected page1: %+v err=%v", page1, err)
 	}
 	page2, err := repo.ListTemplates(context.Background(), port.TemplateListQuery{Cursor: page1.NextCursor, Limit: 10})
-	if err != nil || len(page2.Items) != 3 || page2.NextCursor != "" {
+	if err != nil || len(page2.Items) != 4 || page2.NextCursor != "" {
 		t.Fatalf("unexpected page2: %+v err=%v", page2, err)
 	}
 
@@ -74,9 +74,9 @@ func TestEmbeddedRepositoryParityAndCopyOnCreate(t *testing.T) {
 	if !ok || !slices.Equal(journald.Platforms, []string{"linux"}) {
 		t.Fatalf("expected journald platforms [linux], got %+v ok=%v", journald, ok)
 	}
-	winEvent, ok := repo.LookupComponent(context.Background(), domain.KindReceiver, "windowseventlog")
+	winEvent, ok := repo.LookupComponent(context.Background(), domain.KindReceiver, "windows_event_log")
 	if !ok || !slices.Equal(winEvent.Platforms, []string{"windows"}) {
-		t.Fatalf("expected windowseventlog platforms [windows], got %+v ok=%v", winEvent, ok)
+		t.Fatalf("expected windows_event_log platforms [windows], got %+v ok=%v", winEvent, ok)
 	}
 	redisLogs, err := repo.GetTemplate(context.Background(), "redis-logs-otlp")
 	if err != nil || redisLogs.Stack != domain.StackRedis || redisLogs.Signal != domain.SignalLogs || !slices.Equal(redisLogs.Platforms, []string{"linux"}) {
@@ -123,15 +123,15 @@ func assertBuilderParity(t *testing.T, rawBuilder []byte, repo *EmbeddedReposito
 		"redisreceiver":              "redis",
 		"prometheusreceiver":         "prometheus",
 		"postgresqlreceiver":         "postgresql",
-		"filelogreceiver":            "filelog",
+		"filelogreceiver":            "file_log",
 		"journaldreceiver":           "journald",
-		"windowseventlogreceiver":    "windowseventlog",
+		"windowseventlogreceiver":    "windows_event_log",
 		"attributesprocessor":        "attributes",
 		"batchprocessor":             "batch",
 		"filterprocessor":            "filter",
 		"memorylimiterprocessor":     "memory_limiter",
 		"resourceprocessor":          "resource",
-		"resourcedetectionprocessor": "resourcedetection",
+		"resourcedetectionprocessor": "resource_detection",
 		"transformprocessor":         "transform",
 		"nopexporter":                "nop",
 		"otlpexporter":               "otlp_grpc",
@@ -296,8 +296,8 @@ func TestAllStarterTemplatesValidateWithRealOtelcol(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListTemplates failed: %v", err)
 	}
-	if len(page.Items) != 13 {
-		t.Fatalf("expected 13 starter templates, got %d", len(page.Items))
+	if len(page.Items) != 14 {
+		t.Fatalf("expected 14 starter templates, got %d", len(page.Items))
 	}
 
 	for _, tmpl := range page.Items {

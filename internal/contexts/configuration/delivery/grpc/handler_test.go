@@ -331,13 +331,13 @@ func TestConfigurationServiceCatalogTemplatesAndComposerE2E(t *testing.T) {
 		t.Fatalf("missing expected catalog flags docker_stats=%v host_metrics=%v opamp=%v journald=%v", sawDockerStats, sawHostMetrics, sawOpAMPManaged, sawJournaldLinux)
 	}
 
-	// 2. ListTemplates pagination (13 starter templates)
+	// 2. ListTemplates pagination (14 starter templates)
 	p1, err := client.ListTemplates(context.Background(), &fleetconfigv1.ListTemplatesRequest{Limit: 10})
 	if err != nil || len(p1.GetItems()) != 10 || p1.GetNextCursor() == "" {
 		t.Fatalf("unexpected templates page1: %+v err=%v", p1, err)
 	}
 	p2, err := client.ListTemplates(context.Background(), &fleetconfigv1.ListTemplatesRequest{Cursor: p1.GetNextCursor(), Limit: 10})
-	if err != nil || len(p2.GetItems()) != 3 || p2.GetNextCursor() != "" {
+	if err != nil || len(p2.GetItems()) != 4 || p2.GetNextCursor() != "" {
 		t.Fatalf("unexpected templates page2: %+v err=%v", p2, err)
 	}
 	var sawRedisMetrics bool
@@ -400,10 +400,10 @@ func TestConfigurationServiceCatalogTemplatesAndComposerE2E(t *testing.T) {
 	}
 
 	shuffledJSON := `{
-		"pipelines": [{"exporters": ["otlp_http"], "processors": ["memory_limiter", "batch"], "receivers": ["host_metrics"], "signal": "metrics"}],
+		"pipelines": [{"exporters": ["otlp_http"], "processors": ["memory_limiter", "resource_detection", "batch"], "receivers": ["host_metrics"], "signal": "metrics"}],
 		"exporters": [{"config": {"auth": {"authenticator": "bearertokenauth/otlp"}, "compression": "gzip", "encoding": "proto", "endpoint": "https://${env:OTEL_GATEWAY_ENDPOINT}", "tls": {"ca_file": "${env:AR_IMMS_OTLP_CA_FILE}", "insecure": false}}, "type": "otlp_http"}],
 		"extensions": [{"config": {"filename": "${env:AR_IMMS_OTLP_TOKEN_FILE}"}, "name": "otlp", "type": "bearertokenauth"}],
-		"processors": [{"config": {"spike_limit_mib": 64, "limit_mib": 256, "check_interval": "5s"}, "type": "memory_limiter"}, {"config": {"timeout": "5s", "send_batch_size": 512}, "type": "batch"}],
+		"processors": [{"config": {"spike_limit_mib": 64, "limit_mib": 256, "check_interval": "5s"}, "type": "memory_limiter"}, {"config": {"override": false, "detectors": ["system", "env"]}, "type": "resource_detection"}, {"config": {"timeout": "5s", "send_batch_size": 512}, "type": "batch"}],
 		"receivers": [{"config": {"scrapers": {"network": {}, "memory": {}, "load": {}, "filesystem": {}, "disk": {}, "cpu": {}}, "collection_interval": "15s"}, "type": "host_metrics"}],
 		"schema_version": "v1"
 	}`

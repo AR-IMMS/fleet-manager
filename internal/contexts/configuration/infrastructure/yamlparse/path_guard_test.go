@@ -79,6 +79,14 @@ func TestPathGuardBlocksUnsafePaths(t *testing.T) {
 			yaml: "receivers:\n  filelog:\n    include: ['C:\\Users\\Alice\\AppData\\Local\\Temp\\*']\n",
 		},
 		{
+			name: "linux_file_log_etc_shadow",
+			yaml: "receivers:\n  file_log:\n    include: [/etc/shadow]\n",
+		},
+		{
+			name: "windows_file_log_sam_config",
+			yaml: "receivers:\n  file_log/app:\n    include: ['C:\\Windows\\System32\\config\\SAM']\n",
+		},
+		{
 			name: "file_storage_missing_directory",
 			yaml: "extensions:\n  file_storage:\n    timeout: 10s\n",
 		},
