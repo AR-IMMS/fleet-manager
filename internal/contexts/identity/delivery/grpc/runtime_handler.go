@@ -149,6 +149,13 @@ func (h *RuntimeHandler) GetAgentRuntime(ctx context.Context, req *fleetidentity
 		},
 		HostTags:          obs.Description.HostTags,
 		ConfiguredEnvKeys: slices.Clone(obs.Description.ConfiguredEnvKeys),
+		CpuArch:           obs.Description.Architecture,
+		OsVersion:         obs.Description.OSVersion,
+		Vendor:            obs.Description.Vendor,
+		SerialNumber:      obs.Description.SerialNumber,
+		PrimaryIp:         obs.Description.PrimaryIP,
+		IpAddresses:       slices.Clone(obs.Description.IPAddresses),
+		Hostname:          obs.Description.Hostname,
 	}, nil
 }
 

@@ -141,6 +141,11 @@ func wireRuntime(
 	}
 	observationStore := identitymongo.NewMongoObservationStore(db.Handle())
 	registry.SetObservationStore(observationStore)
+	if runtime.natsClient != nil {
+		hwObserver := newAsyncHardwareObserver(ctx, runtime.natsClient, logger)
+		registry.SetHardwareObserver(hwObserver)
+		resources.add("hardware observer", hwObserver.Stop)
+	}
 	if cfg.Enabled {
 		if err := registry.StartObservationPersistence(4, logger); err != nil {
 			return runtime, fmt.Errorf("start observation persistence: %w", err)

@@ -198,6 +198,13 @@ type GetAgentRuntimeResponse struct {
 	AvailableComponents    *RuntimeComponentInventory `protobuf:"bytes,8,opt,name=available_components,json=availableComponents,proto3" json:"available_components,omitempty"`
 	HostTags               map[string]string          `protobuf:"bytes,9,rep,name=host_tags,json=hostTags,proto3" json:"host_tags,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	ConfiguredEnvKeys      []string                   `protobuf:"bytes,10,rep,name=configured_env_keys,json=configuredEnvKeys,proto3" json:"configured_env_keys,omitempty"`
+	CpuArch                string                     `protobuf:"bytes,11,opt,name=cpu_arch,json=cpuArch,proto3" json:"cpu_arch,omitempty"`
+	OsVersion              string                     `protobuf:"bytes,12,opt,name=os_version,json=osVersion,proto3" json:"os_version,omitempty"`
+	Vendor                 string                     `protobuf:"bytes,13,opt,name=vendor,proto3" json:"vendor,omitempty"`
+	SerialNumber           string                     `protobuf:"bytes,14,opt,name=serial_number,json=serialNumber,proto3" json:"serial_number,omitempty"`
+	PrimaryIp              string                     `protobuf:"bytes,15,opt,name=primary_ip,json=primaryIp,proto3" json:"primary_ip,omitempty"`
+	IpAddresses            []string                   `protobuf:"bytes,16,rep,name=ip_addresses,json=ipAddresses,proto3" json:"ip_addresses,omitempty"`
+	Hostname               string                     `protobuf:"bytes,17,opt,name=hostname,proto3" json:"hostname,omitempty"`
 	unknownFields          protoimpl.UnknownFields
 	sizeCache              protoimpl.SizeCache
 }
@@ -300,6 +307,55 @@ func (x *GetAgentRuntimeResponse) GetConfiguredEnvKeys() []string {
 		return x.ConfiguredEnvKeys
 	}
 	return nil
+}
+
+func (x *GetAgentRuntimeResponse) GetCpuArch() string {
+	if x != nil {
+		return x.CpuArch
+	}
+	return ""
+}
+
+func (x *GetAgentRuntimeResponse) GetOsVersion() string {
+	if x != nil {
+		return x.OsVersion
+	}
+	return ""
+}
+
+func (x *GetAgentRuntimeResponse) GetVendor() string {
+	if x != nil {
+		return x.Vendor
+	}
+	return ""
+}
+
+func (x *GetAgentRuntimeResponse) GetSerialNumber() string {
+	if x != nil {
+		return x.SerialNumber
+	}
+	return ""
+}
+
+func (x *GetAgentRuntimeResponse) GetPrimaryIp() string {
+	if x != nil {
+		return x.PrimaryIp
+	}
+	return ""
+}
+
+func (x *GetAgentRuntimeResponse) GetIpAddresses() []string {
+	if x != nil {
+		return x.IpAddresses
+	}
+	return nil
+}
+
+func (x *GetAgentRuntimeResponse) GetHostname() string {
+	if x != nil {
+		return x.Hostname
+	}
+	return ""
 }
 
 type CheckCompatibilityRequest struct {
@@ -445,7 +501,7 @@ const file_fleet_identity_v1_runtime_proto_rawDesc = "" +
 	"\vreported_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"reportedAt\"3\n" +
 	"\x16GetAgentRuntimeRequest\x12\x19\n" +
-	"\bagent_id\x18\x01 \x01(\tR\aagentId\"\xa2\x04\n" +
+	"\bagent_id\x18\x01 \x01(\tR\aagentId\"\xf7\x05\n" +
 	"\x17GetAgentRuntimeResponse\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x12\n" +
 	"\x04live\x18\x02 \x01(\bR\x04live\x12\x0e\n" +
@@ -457,7 +513,16 @@ const file_fleet_identity_v1_runtime_proto_rawDesc = "" +
 	"\x14available_components\x18\b \x01(\v23.arimms.fleet.identity.v1.RuntimeComponentInventoryR\x13availableComponents\x12\\\n" +
 	"\thost_tags\x18\t \x03(\v2?.arimms.fleet.identity.v1.GetAgentRuntimeResponse.HostTagsEntryR\bhostTags\x12.\n" +
 	"\x13configured_env_keys\x18\n" +
-	" \x03(\tR\x11configuredEnvKeys\x1a;\n" +
+	" \x03(\tR\x11configuredEnvKeys\x12\x19\n" +
+	"\bcpu_arch\x18\v \x01(\tR\acpuArch\x12\x1d\n" +
+	"\n" +
+	"os_version\x18\f \x01(\tR\tosVersion\x12\x16\n" +
+	"\x06vendor\x18\r \x01(\tR\x06vendor\x12#\n" +
+	"\rserial_number\x18\x0e \x01(\tR\fserialNumber\x12\x1d\n" +
+	"\n" +
+	"primary_ip\x18\x0f \x01(\tR\tprimaryIp\x12!\n" +
+	"\fip_addresses\x18\x10 \x03(\tR\vipAddresses\x12\x1a\n" +
+	"\bhostname\x18\x11 \x01(\tR\bhostname\x1a;\n" +
 	"\rHostTagsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xc2\x01\n" +

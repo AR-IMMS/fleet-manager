@@ -9,7 +9,12 @@ type Description struct {
 	ServiceVersion    string
 	Hostname          string
 	OS                string
+	OSVersion         string `bson:"os_version,omitempty"`
 	Architecture      string
+	Vendor            string   `bson:"vendor,omitempty"`
+	SerialNumber      string   `bson:"serial_number,omitempty"`
+	PrimaryIP         string   `bson:"primary_ip,omitempty"`
+	IPAddresses       []string `bson:"ip_addresses,omitempty"`
 	Env               string
 	HostTags          map[string]string
 	ConfiguredEnvKeys []string

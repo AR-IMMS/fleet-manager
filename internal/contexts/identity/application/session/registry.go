@@ -120,6 +120,7 @@ type Registry struct {
 	remoteObserver    port.RemoteConfigObserver
 	connectedObserver port.AgentConnectedObserver
 	healthObserver    port.HealthObserver
+	hardwareObserver  port.HardwareObserver
 	onAgentBound      func(domain.AgentID)
 	onAgentUnbound    func(domain.AgentID)
 	pending           map[*Lease]struct{}

@@ -32,6 +32,9 @@ func (o Observation) Clone() Observation {
 	if o.Description.ConfiguredEnvKeys != nil {
 		o.Description.ConfiguredEnvKeys = slices.Clone(o.Description.ConfiguredEnvKeys)
 	}
+	if o.Description.IPAddresses != nil {
+		o.Description.IPAddresses = slices.Clone(o.Description.IPAddresses)
+	}
 	return o
 }
 

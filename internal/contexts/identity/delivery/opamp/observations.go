@@ -3,6 +3,7 @@ package opamp
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"net/netip"
 	"regexp"
 	"sort"
 	"strings"
@@ -57,8 +58,25 @@ func normalizeReport(message *protobufs.AgentToServer) session.Report {
 					target = &normalized.Hostname
 				case "os.type":
 					target = &normalized.OS
+				case "os.description":
+					target = &normalized.OSVersion
 				case "host.arch":
 					target = &normalized.Architecture
+				case "host.vendor":
+					target = &normalized.Vendor
+				case "host.serial_number":
+					target = &normalized.SerialNumber
+				case "host.ip":
+					if seen[key] {
+						normalized.PrimaryIP = ""
+						normalized.IPAddresses = nil
+						continue
+					}
+					seen[key] = true
+					if value := attr.GetValue(); value != nil {
+						normalized.PrimaryIP, normalized.IPAddresses = parseHostIPs(value.GetStringValue())
+					}
+					continue
 				case "deployment.environment.name", "deployment.environment", "env":
 					target = &normalized.Env
 				case "arimms.env_keys":
@@ -322,4 +340,47 @@ func extractHostTagKey(attrKey string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+func parseHostIPs(raw string) (string, []string) {
+	const maxHostIPs = 8
+	if strings.TrimSpace(raw) == "" {
+		return "", nil
+	}
+	seen := make(map[netip.Addr]struct{})
+	var ipv4s []string
+	var ipv6s []string
+	for _, part := range strings.Split(raw, ",") {
+		clean := strings.TrimSpace(part)
+		if clean == "" {
+			continue
+		}
+		addr, err := netip.ParseAddr(clean)
+		if err != nil {
+			continue
+		}
+		addr = addr.Unmap()
+		if !addr.IsValid() || addr.IsLoopback() || addr.IsUnspecified() || addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() || addr.IsMulticast() {
+			continue
+		}
+		if _, dup := seen[addr]; dup {
+			continue
+		}
+		seen[addr] = struct{}{}
+		if addr.Is4() {
+			ipv4s = append(ipv4s, addr.String())
+		} else {
+			ipv6s = append(ipv6s, addr.String())
+		}
+		if len(ipv4s)+len(ipv6s) >= maxHostIPs {
+			break
+		}
+	}
+	ordered := make([]string, 0, len(ipv4s)+len(ipv6s))
+	ordered = append(ordered, ipv4s...)
+	ordered = append(ordered, ipv6s...)
+	if len(ordered) == 0 {
+		return "", nil
+	}
+	return ordered[0], ordered
 }

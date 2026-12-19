@@ -47,3 +47,29 @@ func TestNormalizeReportParsesAndSanitizesConfiguredEnvKeys(t *testing.T) {
 		t.Fatalf("expected duplicate arimms.env_keys to fail closed, got %v", dup.Description.ConfiguredEnvKeys)
 	}
 }
+
+func TestNormalizeReportParsesHostHardware(t *testing.T) {
+	rep := normalizeReport(&protobufs.AgentToServer{
+		SequenceNum: 1,
+		AgentDescription: &protobufs.AgentDescription{
+			NonIdentifyingAttributes: []*protobufs.KeyValue{
+				stringAttribute("os.type", "windows"),
+				stringAttribute("os.description", "Windows 11 Pro 23H2"),
+				stringAttribute("host.arch", "amd64"),
+				stringAttribute("host.vendor", "LENOVO"),
+				stringAttribute("host.serial_number", "PF3A9K21"),
+				stringAttribute("host.ip", "127.0.0.1, 169.254.1.2, 192.168.1.45, 2001:db8::1, 192.168.1.45"),
+			},
+		},
+	})
+	if rep.Description == nil {
+		t.Fatal("expected non-nil description")
+	}
+	if rep.Description.OSVersion != "Windows 11 Pro 23H2" ||
+		rep.Description.Vendor != "LENOVO" ||
+		rep.Description.SerialNumber != "PF3A9K21" ||
+		rep.Description.PrimaryIP != "192.168.1.45" ||
+		!slices.Equal(rep.Description.IPAddresses, []string{"192.168.1.45", "2001:db8::1"}) {
+		t.Fatalf("unexpected hardware description: %+v", rep.Description)
+	}
+}

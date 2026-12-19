@@ -42,6 +42,13 @@ message GetAgentRuntimeResponse {
   RuntimeComponentInventory available_components = 8;
   map<string, string> host_tags = 9;
   repeated string configured_env_keys = 10;
+  string cpu_arch = 11;
+  string os_version = 12;
+  string vendor = 13;
+  string serial_number = 14;
+  string primary_ip = 15;
+  repeated string ip_addresses = 16;
+  string hostname = 17;
 }
 
 message CheckCompatibilityRequest {

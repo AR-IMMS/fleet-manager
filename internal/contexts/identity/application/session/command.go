@@ -15,6 +15,13 @@ func (r *Registry) SetHealthObserver(observer port.HealthObserver) {
 	r.mu.Unlock()
 }
 
+// SetHardwareObserver registers an outbound observer invoked when an Agent reports host hardware metadata.
+func (r *Registry) SetHardwareObserver(observer port.HardwareObserver) {
+	r.mu.Lock()
+	r.hardwareObserver = observer
+	r.mu.Unlock()
+}
+
 // BindCommandSender attaches the connection-scoped Command sender to a live lease after UID authorization.
 func (r *Registry) BindCommandSender(l *Lease, send CommandSendFunc) {
 	if l == nil || send == nil {
