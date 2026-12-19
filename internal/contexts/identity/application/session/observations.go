@@ -51,12 +51,14 @@ type ObserveResult struct {
 }
 
 type observeNotifications struct {
-	remoteObs   port.RemoteConfigObserver
-	remoteEvent *port.RemoteConfigReport
-	connObs     port.AgentConnectedObserver
-	connEvent   *port.AgentConnectedEvent
-	healthObs   port.HealthObserver
-	healthEvent *port.HealthReportEvent
+	remoteObs     port.RemoteConfigObserver
+	remoteEvent   *port.RemoteConfigReport
+	connObs       port.AgentConnectedObserver
+	connEvent     *port.AgentConnectedEvent
+	healthObs     port.HealthObserver
+	healthEvent   *port.HealthReportEvent
+	hardwareObs   port.HardwareObserver
+	hardwareEvent *port.AgentHardwareEvent
 }
 
 // ObserveReportContext extends the existing session fence with component negotiation.
@@ -70,6 +72,9 @@ func (r *Registry) ObserveReportContext(ctx context.Context, l *Lease, report Re
 	}
 	if result.Accepted && notify.healthObs != nil && notify.healthEvent != nil {
 		notify.healthObs.OnHealthReported(ctx, *notify.healthEvent)
+	}
+	if result.Accepted && notify.hardwareObs != nil && notify.hardwareEvent != nil {
+		notify.hardwareObs.OnAgentHardwareObserved(ctx, *notify.hardwareEvent)
 	}
 	return result
 }
@@ -88,9 +93,10 @@ func (r *Registry) observeLocked(ctx context.Context, l *Lease, report Report, n
 	}
 	previous := l.observation
 	notify := observeNotifications{
-		remoteObs: r.remoteObserver,
-		connObs:   r.connectedObserver,
-		healthObs: r.healthObserver,
+		remoteObs:   r.remoteObserver,
+		connObs:     r.connectedObserver,
+		healthObs:   r.healthObserver,
+		hardwareObs: r.hardwareObserver,
 	}
 	r.mu.Unlock()
 	first := previous.ReceivedAt.IsZero()
@@ -102,6 +108,7 @@ func (r *Registry) observeLocked(ctx context.Context, l *Lease, report Report, n
 		previous = Observation{}
 	}
 	descUpdated := false
+	hardwareUpdated := false
 	if report.Description != nil {
 		if previous.Description.ServiceName != report.Description.ServiceName || previous.Description.ServiceVersion != report.Description.ServiceVersion || previous.Description.OS != report.Description.OS || previous.Description.Architecture != report.Description.Architecture {
 			previous.Components = domain.ComponentInventory{}
@@ -112,12 +119,18 @@ func (r *Registry) observeLocked(ctx context.Context, l *Lease, report Report, n
 			!slices.Equal(previous.Description.ConfiguredEnvKeys, report.Description.ConfiguredEnvKeys) {
 			descUpdated = true
 		}
+		if (first && hasAnyHardwareMetadata(*report.Description)) || hardwareMetadataChanged(previous.Description, *report.Description) {
+			hardwareUpdated = true
+		}
 		clonedDesc := *report.Description
 		if clonedDesc.HostTags != nil {
 			clonedDesc.HostTags = maps.Clone(clonedDesc.HostTags)
 		}
 		if clonedDesc.ConfiguredEnvKeys != nil {
 			clonedDesc.ConfiguredEnvKeys = slices.Clone(clonedDesc.ConfiguredEnvKeys)
+		}
+		if clonedDesc.IPAddresses != nil {
+			clonedDesc.IPAddresses = slices.Clone(clonedDesc.IPAddresses)
 		}
 		previous.Description = clonedDesc
 		previous.DescriptionAt = now
@@ -239,7 +252,40 @@ func (r *Registry) observeLocked(ctx context.Context, l *Lease, report Report, n
 			ReportedAt:         now,
 		}
 	}
+	if notify.hardwareObs != nil && hardwareUpdated {
+		descCopy := previous.Description
+		if descCopy.IPAddresses != nil {
+			descCopy.IPAddresses = slices.Clone(descCopy.IPAddresses)
+		}
+		notify.hardwareEvent = &port.AgentHardwareEvent{
+			AgentID:     l.principal.AgentID(),
+			Description: descCopy,
+			ObservedAt:  now,
+		}
+	}
 	return ObserveResult{Accepted: true, RequestFullState: first || gap, RequestAvailableComponents: needsComponents(previous)}, notify
+}
+
+func hasAnyHardwareMetadata(d Description) bool {
+	return d.OS != "" ||
+		d.OSVersion != "" ||
+		d.Architecture != "" ||
+		d.Vendor != "" ||
+		d.SerialNumber != "" ||
+		d.PrimaryIP != "" ||
+		len(d.IPAddresses) > 0 ||
+		d.Hostname != ""
+}
+
+func hardwareMetadataChanged(prev, next Description) bool {
+	return prev.OS != next.OS ||
+		prev.OSVersion != next.OSVersion ||
+		prev.Architecture != next.Architecture ||
+		prev.Vendor != next.Vendor ||
+		prev.SerialNumber != next.SerialNumber ||
+		prev.PrimaryIP != next.PrimaryIP ||
+		!slices.Equal(prev.IPAddresses, next.IPAddresses) ||
+		prev.Hostname != next.Hostname
 }
 
 // GetObservation returns a value copy for the requested enrollment, including

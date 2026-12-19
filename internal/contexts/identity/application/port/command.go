@@ -71,3 +71,15 @@ type CommandSender interface {
 type HealthReader interface {
 	LiveHealth(agentID domain.AgentID) (AgentHealthSnapshot, bool)
 }
+
+// AgentHardwareEvent carries normalized host hardware metadata from OpAMP AgentDescription.
+type AgentHardwareEvent struct {
+	AgentID     domain.AgentID
+	Description domain.Description
+	ObservedAt  time.Time
+}
+
+// HardwareObserver receives asynchronous host hardware updates from connected Agents.
+type HardwareObserver interface {
+	OnAgentHardwareObserved(ctx context.Context, event AgentHardwareEvent)
+}
