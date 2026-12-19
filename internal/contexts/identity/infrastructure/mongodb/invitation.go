@@ -122,8 +122,9 @@ func (s *MongoEnrollmentStore) CreateInvitation(ctx context.Context, invitation 
 	return invitation, nil
 }
 
-// validateTargetedReenrollment enforces F02: targeted re-enrollment requires an
-// existing inactive Agent whose most recent enrollment was revoked on the same Node.
+// validateTargetedReenrollment enforces same-Node revoked Agent re-enrollment for
+// both targeted and ordinary invitations: the Agent must already exist, have no
+// active enrollment, and have its most recent enrollment revoked on the same Node.
 func (s *MongoEnrollmentStore) validateTargetedReenrollment(ctx context.Context, agentID, nodeID string, missingAgentErr error) error {
 	exists, err := s.agents.exists(ctx, agentID)
 	if err != nil {

@@ -156,7 +156,7 @@ func (s *MongoEnrollmentStore) authorizeAndEnsureAgent(ctx context.Context, invi
 		return err
 	}
 	if exists {
-		return domain.ErrEnrollmentConflict
+		return s.validateTargetedReenrollment(ctx, agentID.String(), invite.NodeID, domain.ErrEnrollmentConflict)
 	}
 	if err := s.agents.insert(ctx, domain.Agent{ID: agentID, RegisteredAt: s.clock()}); err != nil {
 		if mongo.IsDuplicateKeyError(err) {
