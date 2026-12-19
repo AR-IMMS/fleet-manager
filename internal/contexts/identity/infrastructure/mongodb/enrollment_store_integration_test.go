@@ -308,7 +308,22 @@ func TestTargetedReEnrollmentAndOrdinaryReuseRejection(t *testing.T) {
 		t.Fatal("revoke active enrollment", err)
 	}
 
-	// Ordinary invitation must reject an existing revoked AgentID too (AC07).
+	// Ordinary invitation on another Node must reject a revoked AgentID (no cross-Node move).
+	ordinaryCrossNodeInvite, err := useCases.Create.Execute(ctx, usecase.CreateInvitationCommand{
+		CorePrincipalID: "core", IdempotencyKey: "key-ord-revoked-cross-node",
+		ActorID: "operator", NodeID: otherNode,
+	})
+	if err != nil {
+		t.Fatal("create ordinary cross-node invite while revoked", err)
+	}
+	if _, err := useCases.Exchange.Execute(ctx, usecase.ExchangeInvitationCommand{
+		AttemptID: "attempt-ord-revoked-cross-node", AgentID: agentID, InvitationToken: ordinaryCrossNodeInvite.Secret,
+		RecoveryProof: "recovery-proof-ord-revoked-cross-012345678901234567890",
+	}); !errors.Is(err, domain.ErrEnrollmentConflict) {
+		t.Fatalf("ordinary cross-node invite must reject revoked AgentID, got %v", err)
+	}
+
+	// Ordinary invitation on the same Node allows a revoked AgentID to auto-re-enroll.
 	ordinaryRevokedInvite, err := useCases.Create.Execute(ctx, usecase.CreateInvitationCommand{
 		CorePrincipalID: "core", IdempotencyKey: "key-ord-revoked",
 		ActorID: "operator", NodeID: primaryNode,
@@ -316,11 +331,20 @@ func TestTargetedReEnrollmentAndOrdinaryReuseRejection(t *testing.T) {
 	if err != nil {
 		t.Fatal("create ordinary invite while revoked", err)
 	}
-	if _, err := useCases.Exchange.Execute(ctx, usecase.ExchangeInvitationCommand{
+	ordinaryReenrolled, err := useCases.Exchange.Execute(ctx, usecase.ExchangeInvitationCommand{
 		AttemptID: "attempt-ord-revoked", AgentID: agentID, InvitationToken: ordinaryRevokedInvite.Secret,
 		RecoveryProof: "recovery-proof-ord-revoked-012345678901234567890",
-	}); !errors.Is(err, domain.ErrEnrollmentConflict) {
-		t.Fatalf("ordinary invite must reject revoked AgentID, got %v", err)
+	})
+	if err != nil {
+		t.Fatalf("ordinary same-node invite should allow revoked AgentID re-enrollment, got %v", err)
+	}
+	if ordinaryReenrolled.AgentID != agentID || ordinaryReenrolled.EnrollmentID == first.EnrollmentID || ordinaryReenrolled.CredentialID == first.CredentialID {
+		t.Fatalf("unexpected ordinary re-enrollment result: first=%+v second=%+v", first, ordinaryReenrolled)
+	}
+	if err := useCases.Revoker.RevokeEnrollment(ctx, port.RevokeEnrollmentCommand{
+		NodeID: primaryNode, AgentID: agentID, ExpectedBindingID: ordinaryReenrolled.EnrollmentID,
+	}); err != nil {
+		t.Fatal("revoke ordinary re-enrolled generation", err)
 	}
 
 	// Cross-Node targeted re-enrollment is out of scope and must conflict.

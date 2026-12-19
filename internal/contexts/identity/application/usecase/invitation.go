@@ -12,8 +12,9 @@ import (
 )
 
 // CreateInvitationCommand contains Core's stable idempotency and target inputs.
-// TargetAgentID is optional: when empty, the invitation authorizes only a new Agent ID;
-// when set, it authorizes re-enrollment of that exact existing Agent on its previous Node.
+// TargetAgentID is optional: when empty, the invitation authorizes a new Agent ID
+// or a previously revoked Agent re-enrolling on the same Node; when set, it
+// restricts re-enrollment strictly to that exact inactive existing Agent on its previous Node.
 type CreateInvitationCommand struct {
 	CorePrincipalID string
 	IdempotencyKey  string
