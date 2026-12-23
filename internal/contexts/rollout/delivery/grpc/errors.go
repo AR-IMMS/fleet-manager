@@ -42,6 +42,10 @@ func mapError(err error) error {
 		return status.Error(codes.AlreadyExists, err.Error())
 	case errors.Is(err, domain.ErrInvalidRequest):
 		return status.Error(codes.InvalidArgument, err.Error())
+	case errors.Is(err, domain.ErrDeploymentNotPaused):
+		return statusWithErrorInfo(codes.FailedPrecondition, err.Error(), "DEPLOYMENT_NOT_PAUSED", "", "")
+	case errors.Is(err, domain.ErrDeploymentAlreadyTerminal):
+		return statusWithErrorInfo(codes.FailedPrecondition, err.Error(), "DEPLOYMENT_ALREADY_TERMINAL", "", "")
 	case errors.Is(err, domain.ErrAgentOffline),
 		errors.Is(err, domain.ErrIncompatibleRuntime),
 		errors.Is(err, domain.ErrNoPreviousRevision),
@@ -57,9 +61,15 @@ func mapError(err error) error {
 
 func statusWithErrorInfo(code codes.Code, msg, reason, branchTag, fallback string) error {
 	st := status.New(code, msg)
-	meta := map[string]string{"branchTag": branchTag}
+	meta := map[string]string{}
+	if branchTag != "" {
+		meta["branchTag"] = branchTag
+	}
 	if fallback != "" {
 		meta["fallback"] = fallback
+	}
+	if len(meta) == 0 {
+		meta = nil
 	}
 	detailed, detailErr := st.WithDetails(&errdetails.ErrorInfo{
 		Reason:   reason,
