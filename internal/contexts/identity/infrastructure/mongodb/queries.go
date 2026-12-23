@@ -68,12 +68,7 @@ func (s *MongoEnrollmentStore) GetActiveInstallationByNode(ctx context.Context, 
 		if !exists {
 			return domain.EnrollmentInstallation{}, domain.ErrEnrollmentConflict
 		}
-		return domain.EnrollmentInstallation{
-			InstallationID: found.AgentID,
-			NodeID:         found.NodeID,
-			Status:         found.Status,
-			EnrollmentID:   found.ID,
-		}, nil
+		return s.GetInstallationByAgentID(ctx, found.AgentID)
 	default:
 		return domain.EnrollmentInstallation{}, domain.ErrEnrollmentConflict
 	}
