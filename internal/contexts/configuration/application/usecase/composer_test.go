@@ -289,27 +289,38 @@ func TestComposeRevisionUseCase(t *testing.T) {
 		t.Fatalf("expected ValidationError without store writes, got err=%v calls=%d", err, store.calls)
 	}
 
+	// dry_run=true with invalid name is rejected before compiling.
+	if _, err := uc.Execute(context.Background(), ComposeRevisionRequest{
+		ComposerJSON: `{"schema_version":"v1"}`,
+		DryRun:       true,
+		Name:         "   ",
+	}); !errors.Is(err, domain.ErrInvalidRequest) {
+		t.Fatalf("expected invalid name error on dry_run, got %v", err)
+	}
+
 	// dry_run=false valid -> persists REVISION_SOURCE_COMPOSER and deduplicates on repeat.
 	uc.Validator = spyValidator{res: port.ValidationResult{Valid: true}}
 	first, err := uc.Execute(context.Background(), ComposeRevisionRequest{
 		ComposerJSON: `{"schema_version":"v1"}`,
 		DryRun:       false,
+		Name:         "  host-metrics-v1  ",
 		Description:  "  Host metrics draft  ",
 		ActorID:      "operator-1",
 	})
 	if err != nil {
 		t.Fatalf("expected first persist success, got %v", err)
 	}
-	if !first.Valid || first.Deduplicated || first.Revision == nil || first.Revision.Source != domain.RevisionSourceComposer || first.Revision.Description != "Host metrics draft" {
+	if !first.Valid || first.Deduplicated || first.Revision == nil || first.Revision.Source != domain.RevisionSourceComposer || first.Revision.Name != "host-metrics-v1" || first.Revision.Description != "Host metrics draft" {
 		t.Fatalf("unexpected first result: %+v", first)
 	}
 
 	second, err := uc.Execute(context.Background(), ComposeRevisionRequest{
 		ComposerJSON: `{"schema_version":"v1"}`,
 		DryRun:       false,
+		Name:         "other-name",
 		ActorID:      "operator-2",
 	})
-	if err != nil || !second.Deduplicated || second.Revision.RevisionID != first.Revision.RevisionID {
-		t.Fatalf("expected SHA-256 deduplication, got second=%+v err=%v", second, err)
+	if err != nil || !second.Deduplicated || second.Revision.RevisionID != first.Revision.RevisionID || second.Revision.Name != "host-metrics-v1" {
+		t.Fatalf("expected SHA-256 deduplication preserving name, got second=%+v err=%v", second, err)
 	}
 }

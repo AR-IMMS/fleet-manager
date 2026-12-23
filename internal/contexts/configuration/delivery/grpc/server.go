@@ -81,6 +81,7 @@ func (h *Handler) CreateRevision(ctx context.Context, req *fleetconfigv1.CreateR
 	}
 	res, err := h.create.Execute(ctx, usecase.CreateRevisionRequest{
 		RawYAML:     req.GetRawYaml(),
+		Name:        req.GetName(),
 		Description: req.GetDescription(),
 		ActorID:     actor.ActorID,
 	})
@@ -282,6 +283,7 @@ func (h *Handler) ComposeRevision(ctx context.Context, req *fleetconfigv1.Compos
 	res, err := h.compose.Execute(ctx, usecase.ComposeRevisionRequest{
 		ComposerJSON: req.GetComposerJson(),
 		DryRun:       req.GetDryRun(),
+		Name:         req.GetName(),
 		Description:  req.GetDescription(),
 		ActorID:      actorID,
 	})
@@ -309,6 +311,7 @@ func isSecretBranchError(err error) bool {
 func toProtoRevision(rev domain.Revision) *fleetconfigv1.Revision {
 	return &fleetconfigv1.Revision{
 		RevisionId:         rev.RevisionID,
+		Name:               rev.Name,
 		Sha256:             rev.SHA256,
 		RawYaml:            rev.RawYAML,
 		RequiredComponents: toProtoComponents(rev.RequiredComponents),
@@ -324,6 +327,7 @@ func toProtoRevision(rev domain.Revision) *fleetconfigv1.Revision {
 func toProtoRevisionSummary(rev domain.Revision) *fleetconfigv1.RevisionSummary {
 	return &fleetconfigv1.RevisionSummary{
 		RevisionId:         rev.RevisionID,
+		Name:               rev.Name,
 		Sha256:             rev.SHA256,
 		RequiredComponents: toProtoComponents(rev.RequiredComponents),
 		Source:             toProtoSource(rev.Source),

@@ -33,6 +33,7 @@ func (e *ValidationError) Unwrap() error {
 // CreateRevisionRequest captures input for creating an immutable configuration revision.
 type CreateRevisionRequest struct {
 	RawYAML     string
+	Name        string
 	Description string
 	ActorID     string
 }
@@ -69,6 +70,10 @@ func (uc CreateRevisionUseCase) Execute(ctx context.Context, req CreateRevisionR
 	if err := domain.ValidateRawYAMLInput(req.RawYAML, uc.MaxYAMLBytes); err != nil {
 		return CreateRevisionResult{}, err
 	}
+	name, err := domain.NormalizeAndValidateRevisionName(req.Name)
+	if err != nil {
+		return CreateRevisionResult{}, err
+	}
 	description := strings.TrimSpace(req.Description)
 	if !utf8.ValidString(description) || utf8.RuneCountInString(description) > domain.MaxDescriptionRunes {
 		return CreateRevisionResult{}, fmt.Errorf("%w: description exceeds %d characters or is invalid UTF-8", domain.ErrInvalidRequest, domain.MaxDescriptionRunes)
@@ -98,6 +103,7 @@ func (uc CreateRevisionUseCase) Execute(ctx context.Context, req CreateRevisionR
 	userEnvVars := domain.FilterUserEnvVars(envVars)
 	rev := domain.Revision{
 		RevisionID:         revID,
+		Name:               name,
 		SHA256:             domain.ComputeSHA256(normalized),
 		RawYAML:            normalized,
 		RequiredComponents: components,

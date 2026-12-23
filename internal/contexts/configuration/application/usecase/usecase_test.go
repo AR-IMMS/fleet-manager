@@ -98,25 +98,35 @@ func TestCreateRevisionIdempotentAndNormalized(t *testing.T) {
 
 	res1, err := uc.Execute(context.Background(), CreateRevisionRequest{
 		RawYAML:     "receivers:\r\n  otlp:\r\n",
+		Name:        "  base-telemetry  ",
 		Description: "base telemetry",
 		ActorID:     "user-1",
 	})
 	if err != nil {
 		t.Fatalf("first Execute failed: %v", err)
 	}
-	if res1.Deduplicated || res1.Revision.Source != domain.RevisionSourceRawYAML || res1.Revision.Status != domain.RevisionStatusValidated {
+	if res1.Deduplicated || res1.Revision.Source != domain.RevisionSourceRawYAML || res1.Revision.Status != domain.RevisionStatusValidated || res1.Revision.Name != "base-telemetry" {
 		t.Fatalf("unexpected first revision: %+v", res1)
 	}
 
 	res2, err := uc.Execute(context.Background(), CreateRevisionRequest{
 		RawYAML: "receivers:\n  otlp:\n",
+		Name:    "ignored-duplicate-name",
 		ActorID: "user-2",
 	})
 	if err != nil {
 		t.Fatalf("second Execute failed: %v", err)
 	}
-	if !res2.Deduplicated || res2.Revision.RevisionID != res1.Revision.RevisionID {
-		t.Fatalf("expected deduplicated same revision, got %+v", res2)
+	if !res2.Deduplicated || res2.Revision.RevisionID != res1.Revision.RevisionID || res2.Revision.Name != "base-telemetry" {
+		t.Fatalf("expected deduplicated same revision preserving original name, got %+v", res2)
+	}
+
+	if _, err := uc.Execute(context.Background(), CreateRevisionRequest{
+		RawYAML: "receivers:\n  otlp:\n",
+		Name:    "   ",
+		ActorID: "user-2",
+	}); !errors.Is(err, domain.ErrInvalidRequest) {
+		t.Fatalf("expected whitespace-only name rejected, got %v", err)
 	}
 }
 

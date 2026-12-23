@@ -15,6 +15,7 @@ import (
 type ComposeRevisionRequest struct {
 	ComposerJSON string
 	DryRun       bool
+	Name         string
 	Description  string
 	ActorID      string
 }
@@ -69,6 +70,10 @@ func (uc ComposeRevisionUseCase) Execute(ctx context.Context, req ComposeRevisio
 		return ComposeRevisionResult{}, fmt.Errorf("%w: composer_json exceeds max size of %d bytes", domain.ErrInvalidRequest, maxBytes)
 	}
 
+	name, err := domain.NormalizeAndValidateRevisionName(req.Name)
+	if err != nil {
+		return ComposeRevisionResult{}, err
+	}
 	var description string
 	if !req.DryRun {
 		if err := domain.ValidateActorID(req.ActorID); err != nil {
@@ -122,6 +127,7 @@ func (uc ComposeRevisionUseCase) Execute(ctx context.Context, req ComposeRevisio
 
 	rev := domain.Revision{
 		RevisionID:         revID,
+		Name:               name,
 		SHA256:             domain.ComputeSHA256(normalized),
 		RawYAML:            normalized,
 		RequiredComponents: components,
