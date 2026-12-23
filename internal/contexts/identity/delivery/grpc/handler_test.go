@@ -13,6 +13,7 @@ import (
 	fleetv1 "github.com/AR-IMMS/fleet-manager/internal/gen/fleet/v1"
 	"github.com/AR-IMMS/fleet-manager/internal/platform/grpcapi"
 	"github.com/AR-IMMS/fleet-manager/internal/platform/testutil/pki"
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
@@ -464,6 +465,59 @@ func TestListInvitationsContract(t *testing.T) {
 	invFields := (&fleetv1.InvitationSummary{}).ProtoReflect().Descriptor().Fields()
 	if invFields.ByName("invitation_token") != nil || invFields.ByName("token_hash") != nil {
 		t.Fatal("InvitationSummary must never expose invitation_token or token_hash")
+	}
+
+	target := testAgentID
+	if _, err := client.ListInvitations(ctx, &fleetv1.ListInvitationsRequest{
+		TargetAgentId: &target,
+	}); err != nil {
+		t.Fatalf("ListInvitations with target_agent_id failed: %v", err)
+	}
+	if store.lastInvQuery.TargetAgentID != testAgentID {
+		t.Fatalf("expected TargetAgentID=%q, got %q", testAgentID, store.lastInvQuery.TargetAgentID)
+	}
+
+	badTarget := "INVALID-UUID"
+	if _, err := client.ListInvitations(ctx, &fleetv1.ListInvitationsRequest{
+		TargetAgentId: &badTarget,
+	}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("expected InvalidArgument for malformed target_agent_id, got %v", status.Code(err))
+	}
+}
+
+func TestCreateInvitationMapsActiveInvitationExistsErrorInfo(t *testing.T) {
+	expires := time.Date(2026, 12, 23, 11, 30, 0, 0, time.UTC)
+	store := &stubStore{
+		createErr: &domain.ActiveInvitationExistsError{
+			ExistingInvitationID: "inv_01JACTIVE",
+			ExpiresAt:            expires,
+		},
+	}
+	client := newBufConnClient(t, store, "fleet-core")
+	_, err := client.CreateInvitation(context.Background(), &fleetv1.CreateInvitationRequest{
+		NodeId:         "node-1",
+		ActorId:        "operator-1",
+		IdempotencyKey: "idempotency-key-new-1234",
+	})
+	st, ok := status.FromError(err)
+	if !ok || st.Code() != codes.FailedPrecondition {
+		t.Fatalf("expected FailedPrecondition, got %v", err)
+	}
+	var info *errdetails.ErrorInfo
+	for _, d := range st.Details() {
+		if ei, match := d.(*errdetails.ErrorInfo); match {
+			info = ei
+			break
+		}
+	}
+	if info == nil {
+		t.Fatalf("expected errdetails.ErrorInfo detail, got %v", st.Details())
+	}
+	if info.Reason != "ACTIVE_INVITATION_EXISTS" || info.Domain != "fleet.arimms.internal" {
+		t.Fatalf("unexpected ErrorInfo header: %+v", info)
+	}
+	if info.Metadata["existing_invitation_id"] != "inv_01JACTIVE" || info.Metadata["expires_at"] != "2026-12-23T11:30:00.000Z" {
+		t.Fatalf("unexpected ErrorInfo metadata: %+v", info.Metadata)
 	}
 }
 

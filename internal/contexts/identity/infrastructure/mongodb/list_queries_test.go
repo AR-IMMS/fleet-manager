@@ -80,4 +80,17 @@ func TestBuildListInvitationsFilterEffectiveExpiry(t *testing.T) {
 	if !ok || len(andClauses) != 2 {
 		t.Fatalf("expected $and with node_id and $or for EXPIRED filter, got %+v", expired)
 	}
+
+	targeted := buildListInvitationsFilter(port.InvitationListQuery{
+		NodeID:        "node-9",
+		TargetAgentID: "11111111-1111-4111-8111-111111111111",
+	}, now)
+	targetedClauses, ok := targeted["$and"].(bson.A)
+	if !ok || len(targetedClauses) != 2 {
+		t.Fatalf("expected $and with node_id and target_agent_id, got %+v", targeted)
+	}
+	second, ok := targetedClauses[1].(bson.M)
+	if !ok || second["target_agent_id"] != "11111111-1111-4111-8111-111111111111" {
+		t.Fatalf("expected target_agent_id filter clause, got %+v", targetedClauses[1])
+	}
 }

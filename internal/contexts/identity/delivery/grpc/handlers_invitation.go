@@ -121,6 +121,14 @@ func (h *Handler) ListInvitations(ctx context.Context, req *fleetv1.ListInvitati
 		}
 		nodeID = *req.NodeId
 	}
+	var targetAgentID string
+	if req.TargetAgentId != nil {
+		parsedTarget, err := validateAgentID(*req.TargetAgentId)
+		if err != nil {
+			return nil, invalidArgument(err.Error())
+		}
+		targetAgentID = parsedTarget.String()
+	}
 	var statusFilter string
 	if req.Status != nil {
 		switch *req.Status {
@@ -138,10 +146,11 @@ func (h *Handler) ListInvitations(ctx context.Context, req *fleetv1.ListInvitati
 	}
 
 	page, err := h.queries.ListInvitations(ctx, port.InvitationListQuery{
-		After:  cursor,
-		Limit:  limit,
-		Status: statusFilter,
-		NodeID: nodeID,
+		After:         cursor,
+		Limit:         limit,
+		Status:        statusFilter,
+		NodeID:        nodeID,
+		TargetAgentID: targetAgentID,
 	})
 	if err != nil {
 		return nil, mapError(err)

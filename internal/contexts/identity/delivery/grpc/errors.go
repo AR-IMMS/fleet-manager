@@ -6,9 +6,12 @@ import (
 	"strings"
 
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
+
+const errorDomain = "fleet.arimms.internal"
 
 func invalidArgument(msg string) error {
 	return status.Error(codes.InvalidArgument, msg)
@@ -20,6 +23,22 @@ func mapError(err error) error {
 	}
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 		return status.FromContextError(err).Err()
+	}
+	var activeErr *domain.ActiveInvitationExistsError
+	if errors.As(err, &activeErr) && activeErr != nil {
+		st := status.New(codes.FailedPrecondition, activeErr.Error())
+		detailed, detailErr := st.WithDetails(&errdetails.ErrorInfo{
+			Reason: "ACTIVE_INVITATION_EXISTS",
+			Domain: errorDomain,
+			Metadata: map[string]string{
+				"existing_invitation_id": activeErr.ExistingInvitationID,
+				"expires_at":             activeErr.ExpiresAt.UTC().Format("2006-01-02T15:04:05.000Z"),
+			},
+		})
+		if detailErr != nil {
+			return st.Err()
+		}
+		return detailed.Err()
 	}
 	switch {
 	case errors.Is(err, domain.ErrEnrollmentNotFound):

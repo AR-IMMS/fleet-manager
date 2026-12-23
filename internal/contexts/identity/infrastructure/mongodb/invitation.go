@@ -50,6 +50,29 @@ func (s *MongoEnrollmentStore) CreateInvitation(ctx context.Context, invitation 
 				return nil, err
 			}
 		}
+		var existingActive invitationRecord
+		activeFilter := bson.M{
+			"node_id":    invitation.NodeID,
+			"status":     string(domain.InvitationPending),
+			"expires_at": bson.M{"$gt": s.clock()},
+		}
+		activeErr := collection.FindOne(
+			txCtx,
+			activeFilter,
+			options.FindOne().SetSort(bson.D{{Key: "expires_at", Value: -1}, {Key: "_id", Value: -1}}),
+		).Decode(&existingActive)
+		if activeErr == nil {
+			existingID := existingActive.InvitationID
+			if existingID == "" {
+				existingID = existingActive.ID
+			}
+			return nil, &domain.ActiveInvitationExistsError{
+				ExistingInvitationID: existingID,
+				ExpiresAt:            existingActive.ExpiresAt.UTC(),
+			}
+		} else if !errors.Is(activeErr, mongo.ErrNoDocuments) {
+			return nil, activeErr
+		}
 		stored = invitationRecord{
 			ID:              invitation.InvitationID,
 			CorePrincipalID: invitation.CorePrincipalID,

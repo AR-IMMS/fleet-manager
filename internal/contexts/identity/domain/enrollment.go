@@ -15,6 +15,21 @@ var (
 	ErrEnrollmentUnavailable      = errors.New("enrollment persistence unavailable")
 )
 
+// ActiveInvitationExistsError indicates an unexpired PENDING invitation
+// already exists for the target Node.
+type ActiveInvitationExistsError struct {
+	ExistingInvitationID string
+	ExpiresAt            time.Time
+}
+
+func (e *ActiveInvitationExistsError) Error() string {
+	return "An active pending invitation already exists for this node/agent. Cancel it before generating a new one."
+}
+
+func (e *ActiveInvitationExistsError) Unwrap() error {
+	return ErrEnrollmentConflict
+}
+
 type EnrollmentInvitationStatus string
 
 const (

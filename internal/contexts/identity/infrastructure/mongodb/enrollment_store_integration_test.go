@@ -53,6 +53,87 @@ func TestExpiredInvitationExchangeReturnsExpiredError(t *testing.T) {
 	}
 }
 
+func TestCreateInvitationRejectsDuplicateActivePendingOnNode(t *testing.T) {
+	ctx, database := newMigrationTestDatabase(t)
+	if err := InitializeSchema(ctx, database); err != nil {
+		t.Fatal("initialize identity schema", err)
+	}
+	store, err := NewMongoEnrollmentStore(database, []byte("0123456789abcdef0123456789abcdef"))
+	if err != nil {
+		t.Fatal("create enrollment store", err)
+	}
+	baseNow := time.Date(2026, 12, 23, 11, 0, 0, 0, time.UTC)
+	store.clock = func() time.Time { return baseNow }
+	useCases := newTestEnrollmentUseCases(store, nil, usecase.EnrollmentLifetimes{
+		DefaultInviteTTL: 10 * time.Minute, MaximumInviteTTL: time.Hour, RecoveryTTL: 24 * time.Hour,
+	}, "wss://fleet.example.test/v1/opamp")
+	useCases.Create.Now = func() time.Time { return baseNow }
+
+	first, err := useCases.Create.Execute(ctx, usecase.CreateInvitationCommand{
+		CorePrincipalID: "core-service",
+		IdempotencyKey:  "idempotency-dup-active-1",
+		ActorID:         "operator-1",
+		NodeID:          "node-dup-active",
+	})
+	if err != nil {
+		t.Fatal("create first invitation", err)
+	}
+
+	// Same idempotency key still replays the original pending invitation.
+	replayed, err := useCases.Create.Execute(ctx, usecase.CreateInvitationCommand{
+		CorePrincipalID: "core-service",
+		IdempotencyKey:  "idempotency-dup-active-1",
+		ActorID:         "operator-1",
+		NodeID:          "node-dup-active",
+	})
+	if err != nil || !replayed.Replayed || replayed.InvitationID != first.InvitationID {
+		t.Fatalf("expected replay of first invitation, got replayed=%+v err=%v", replayed, err)
+	}
+
+	// Different idempotency key while unexpired PENDING exists must return ActiveInvitationExistsError.
+	_, err = useCases.Create.Execute(ctx, usecase.CreateInvitationCommand{
+		CorePrincipalID: "core-service",
+		IdempotencyKey:  "idempotency-dup-active-2",
+		ActorID:         "operator-2",
+		NodeID:          "node-dup-active",
+	})
+	var activeErr *domain.ActiveInvitationExistsError
+	if !errors.As(err, &activeErr) || !errors.Is(err, domain.ErrEnrollmentConflict) {
+		t.Fatalf("expected ActiveInvitationExistsError wrapping ErrEnrollmentConflict, got %v", err)
+	}
+	if activeErr.ExistingInvitationID != first.InvitationID || !activeErr.ExpiresAt.Equal(first.ExpiresAt.UTC()) {
+		t.Fatalf("unexpected ActiveInvitationExistsError fields: %+v (want id=%q exp=%v)", activeErr, first.InvitationID, first.ExpiresAt)
+	}
+
+	// After cancellation, a new invitation with a fresh idempotency key succeeds.
+	if err := useCases.Cancel.Execute(ctx, first.InvitationID); err != nil {
+		t.Fatal("cancel first invitation", err)
+	}
+	second, err := useCases.Create.Execute(ctx, usecase.CreateInvitationCommand{
+		CorePrincipalID: "core-service",
+		IdempotencyKey:  "idempotency-dup-active-2",
+		ActorID:         "operator-2",
+		NodeID:          "node-dup-active",
+	})
+	if err != nil || second.InvitationID == first.InvitationID {
+		t.Fatalf("expected new invitation after cancel, got second=%+v err=%v", second, err)
+	}
+
+	// After expiry, a new invitation with a fresh idempotency key succeeds.
+	afterExpiry := second.ExpiresAt.Add(time.Second)
+	store.clock = func() time.Time { return afterExpiry }
+	useCases.Create.Now = func() time.Time { return afterExpiry }
+	third, err := useCases.Create.Execute(ctx, usecase.CreateInvitationCommand{
+		CorePrincipalID: "core-service",
+		IdempotencyKey:  "idempotency-dup-active-3",
+		ActorID:         "operator-3",
+		NodeID:          "node-dup-active",
+	})
+	if err != nil || third.InvitationID == second.InvitationID {
+		t.Fatalf("expected new invitation after expiry, got third=%+v err=%v", third, err)
+	}
+}
+
 func TestInvitationIdempotencyUsesCorePrincipalNotForwardedActor(t *testing.T) {
 	ctx, database := newMigrationTestDatabase(t)
 	if err := InitializeSchema(ctx, database); err != nil {
