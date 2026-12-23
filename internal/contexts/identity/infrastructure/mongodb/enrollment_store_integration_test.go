@@ -373,6 +373,9 @@ func TestTargetedReEnrollmentAndOrdinaryReuseRejection(t *testing.T) {
 	}); !errors.Is(err, domain.ErrEnrollmentConflict) {
 		t.Fatalf("ordinary invite must reject active AgentID, got %v", err)
 	}
+	if err := useCases.Cancel.Execute(ctx, ordinaryActiveInvite.InvitationID); err != nil {
+		t.Fatal("cancel unused ordinaryActiveInvite before creating next invite on otherNode", err)
+	}
 
 	// Targeted invitation must reject while the Agent still has an ACTIVE enrollment.
 	if _, err := useCases.Create.Execute(ctx, usecase.CreateInvitationCommand{

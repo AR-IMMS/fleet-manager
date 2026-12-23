@@ -125,10 +125,29 @@ func TestRevokeAgentPendingOnlyNodeWithEmptyAgentAndEnrollmentID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inv2, err := create.Execute(ctx, usecase.CreateInvitationCommand{
-		CorePrincipalID: "core", IdempotencyKey: "key-pending-only-2", ActorID: "operator", NodeID: nodeID,
-	})
-	if err != nil {
+	// Seed a second legacy pending invitation directly so RevokeAgent multi-cancel remains covered
+	// now that CreateInvitation enforces one active PENDING invitation per node.
+	inv2ID := "inv-pending-only-legacy-2"
+	if _, err := db.Collection(invitationsCollectionName).InsertOne(ctx, invitationRecord{
+		ID:              inv2ID,
+		CorePrincipalID: "core",
+		IdempotencyHash: "hash-pending-only-2",
+		Fingerprint:     "fp-pending-only-2",
+		ActorID:         "operator",
+		NodeID:          nodeID,
+		InvitationID:    inv2ID,
+		TokenHash:       "tok-hash-pending-only-2",
+		Status:          string(domain.InvitationPending),
+		ExpiresAt:       inv1.ExpiresAt,
+		CreatedAt:       time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Collection(invitationEscrowName).InsertOne(ctx, invitationEscrow{
+		InvitationID: inv2ID,
+		Ciphertext:   "legacy-escrow-ciphertext",
+		ExpiresAt:    inv1.ExpiresAt,
+	}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -136,7 +155,7 @@ func TestRevokeAgentPendingOnlyNodeWithEmptyAgentAndEnrollmentID(t *testing.T) {
 		t.Fatalf("RevokeAgent pending-only failed: %v", err)
 	}
 
-	for _, id := range []string{inv1.InvitationID, inv2.InvitationID} {
+	for _, id := range []string{inv1.InvitationID, inv2ID} {
 		var rec invitationRecord
 		if err := db.Collection(invitationsCollectionName).FindOne(ctx, bson.M{"_id": id}).Decode(&rec); err != nil {
 			t.Fatal(err)
