@@ -74,12 +74,15 @@ func (s *MongoEnrollmentStore) ListInvitations(ctx context.Context, q port.Invit
 }
 
 func buildListInvitationsFilter(q port.InvitationListQuery, now time.Time) bson.M {
-	clauses := make(bson.A, 0, 3)
+	clauses := make(bson.A, 0, 4)
 	if q.After != "" {
 		clauses = append(clauses, bson.M{"_id": bson.M{"$gt": q.After}})
 	}
 	if q.NodeID != "" {
 		clauses = append(clauses, bson.M{"node_id": q.NodeID})
+	}
+	if q.TargetAgentID != "" {
+		clauses = append(clauses, bson.M{"target_agent_id": q.TargetAgentID})
 	}
 	switch q.Status {
 	case string(domain.InvitationPending):

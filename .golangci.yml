@@ -107,6 +107,7 @@ linters:
             - github.com/go-chi/chi/v5
             - google.golang.org/grpc
             - google.golang.org/protobuf
+            - google.golang.org/genproto/googleapis/rpc/errdetails
           deny:
             - pkg: github.com/AR-IMMS/fleet-manager/internal/contexts/identity/infrastructure
               desc: delivery must invoke use cases, not infrastructure adapters

@@ -34,10 +34,11 @@ type InstallationListReader interface {
 
 // InvitationListQuery pages secret-free enrollment invitations.
 type InvitationListQuery struct {
-	After  string
-	Limit  int
-	Status string
-	NodeID string
+	After         string
+	Limit         int
+	Status        string
+	NodeID        string
+	TargetAgentID string
 }
 
 // InvitationPage contains secret-free invitation summaries with a stable cursor.

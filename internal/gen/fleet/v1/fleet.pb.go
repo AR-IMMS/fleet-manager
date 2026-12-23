@@ -538,7 +538,9 @@ type ListInvitationsRequest struct {
 	// Absent means all statuses.
 	Status *EnrollmentOperationStatus `protobuf:"varint,3,opt,name=status,proto3,enum=arimms.fleet.v1.EnrollmentOperationStatus,oneof" json:"status,omitempty"`
 	// Filters invitations associated with a Node.
-	NodeId        *string `protobuf:"bytes,4,opt,name=node_id,json=nodeId,proto3,oneof" json:"node_id,omitempty"`
+	NodeId *string `protobuf:"bytes,4,opt,name=node_id,json=nodeId,proto3,oneof" json:"node_id,omitempty"`
+	// Optional canonical lowercase UUID filter for targeted re-enrollment invitations.
+	TargetAgentId *string `protobuf:"bytes,5,opt,name=target_agent_id,json=targetAgentId,proto3,oneof" json:"target_agent_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -597,6 +599,13 @@ func (x *ListInvitationsRequest) GetStatus() EnrollmentOperationStatus {
 func (x *ListInvitationsRequest) GetNodeId() string {
 	if x != nil && x.NodeId != nil {
 		return *x.NodeId
+	}
+	return ""
+}
+
+func (x *ListInvitationsRequest) GetTargetAgentId() string {
+	if x != nil && x.TargetAgentId != nil {
+		return *x.TargetAgentId
 	}
 	return ""
 }
@@ -1929,17 +1938,19 @@ const file_arimms_fleet_v1_fleet_proto_rawDesc = "" +
 	"expires_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAtJ\x04\b\x01\x10\x02R\foperation_id\"R\n" +
 	"\x17CancelInvitationRequest\x12#\n" +
 	"\rinvitation_id\x18\x01 \x01(\tR\finvitationIdJ\x04\b\x02\x10\x03R\foperation_id\"\x1a\n" +
-	"\x18CancelInvitationResponse\"\xe3\x01\n" +
+	"\x18CancelInvitationResponse\"\xa4\x02\n" +
 	"\x16ListInvitationsRequest\x12\x1b\n" +
 	"\x06cursor\x18\x01 \x01(\tH\x00R\x06cursor\x88\x01\x01\x12\x19\n" +
 	"\x05limit\x18\x02 \x01(\rH\x01R\x05limit\x88\x01\x01\x12G\n" +
 	"\x06status\x18\x03 \x01(\x0e2*.arimms.fleet.v1.EnrollmentOperationStatusH\x02R\x06status\x88\x01\x01\x12\x1c\n" +
-	"\anode_id\x18\x04 \x01(\tH\x03R\x06nodeId\x88\x01\x01B\t\n" +
+	"\anode_id\x18\x04 \x01(\tH\x03R\x06nodeId\x88\x01\x01\x12+\n" +
+	"\x0ftarget_agent_id\x18\x05 \x01(\tH\x04R\rtargetAgentId\x88\x01\x01B\t\n" +
 	"\a_cursorB\b\n" +
 	"\x06_limitB\t\n" +
 	"\a_statusB\n" +
 	"\n" +
-	"\b_node_id\"\xd4\x03\n" +
+	"\b_node_idB\x12\n" +
+	"\x10_target_agent_id\"\xd4\x03\n" +
 	"\x11InvitationSummary\x12#\n" +
 	"\rinvitation_id\x18\x01 \x01(\tR\finvitationId\x12\x17\n" +
 	"\anode_id\x18\x02 \x01(\tR\x06nodeId\x12B\n" +
