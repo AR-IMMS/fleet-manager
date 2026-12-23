@@ -28,22 +28,25 @@ const (
 )
 
 type stubStore struct {
-	createResp  domain.EnrollmentInvitation
-	createErr   error
-	lastCreate  domain.EnrollmentInvitation
-	cancelErr   error
-	cancelledID string
-	agentResp   domain.EnrollmentInstallation
-	agentErr    error
-	pageResp    port.InstallationPage
-	pageErr     error
-	lastQuery   port.InstallationListQuery
-	nodeResp    domain.EnrollmentInstallation
-	nodeErr     error
-	revokeCmds  []port.RevokeAgentCommand
-	revokeErr   error
-	summaryResp domain.InventorySummary
-	summaryErr  error
+	createResp   domain.EnrollmentInvitation
+	createErr    error
+	lastCreate   domain.EnrollmentInvitation
+	cancelErr    error
+	cancelledID  string
+	agentResp    domain.EnrollmentInstallation
+	agentErr     error
+	pageResp     port.InstallationPage
+	pageErr      error
+	lastQuery    port.InstallationListQuery
+	nodeResp     domain.EnrollmentInstallation
+	nodeErr      error
+	revokeCmds   []port.RevokeAgentCommand
+	revokeErr    error
+	summaryResp  domain.InventorySummary
+	summaryErr   error
+	invPageResp  port.InvitationPage
+	invPageErr   error
+	lastInvQuery port.InvitationListQuery
 }
 
 func (s *stubStore) CreateInvitation(_ context.Context, inv domain.EnrollmentInvitation) (domain.EnrollmentInvitation, error) {
@@ -69,6 +72,10 @@ func (s *stubStore) GetActiveInstallationByNode(context.Context, string) (domain
 func (s *stubStore) ListInstallations(_ context.Context, q port.InstallationListQuery) (port.InstallationPage, error) {
 	s.lastQuery = q
 	return s.pageResp, s.pageErr
+}
+func (s *stubStore) ListInvitations(_ context.Context, q port.InvitationListQuery) (port.InvitationPage, error) {
+	s.lastInvQuery = q
+	return s.invPageResp, s.invPageErr
 }
 func (s *stubStore) RevokeAgent(_ context.Context, cmd port.RevokeAgentCommand) error {
 	s.revokeCmds = append(s.revokeCmds, cmd)
@@ -333,14 +340,130 @@ func TestGeneratedFleetContractExcludesUnapprovedInventoryFields(t *testing.T) {
 	}
 
 	listFields := (&fleetv1.ListAgentsRequest{}).ProtoReflect().Descriptor().Fields()
-	if listFields.ByName("search") != nil {
-		t.Error("ListAgentsRequest includes proposed field search outside the pinned G01.2 proto")
-	}
 	if listFields.ByName("connectivity_status") != nil {
 		t.Error("ListAgentsRequest includes proposed field connectivity_status outside the pinned G01.2 proto")
 	}
 	if listFields.ByName("health_status") != nil {
 		t.Error("ListAgentsRequest includes proposed field health_status outside the pinned G01.2 proto")
+	}
+}
+
+func TestListAgentsFiltersAndEnrichedView(t *testing.T) {
+	store := &stubStore{}
+	client := newBufConnClient(t, store, "fleet-core")
+	ctx := context.Background()
+	lastSeen := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	startedAt := time.Date(2026, 12, 22, 6, 0, 0, 0, time.UTC)
+	store.pageResp = port.InstallationPage{
+		Items: []domain.EnrollmentInstallation{
+			{
+				InstallationID:   testAgentID,
+				EnrollmentID:     testEnrollmentID,
+				NodeID:           "node-1",
+				Status:           "ACTIVE",
+				Connectivity:     "ONLINE",
+				LastSeenAt:       &lastSeen,
+				ConfigState:      "CONVERGED",
+				ManagedBy:        "POLICY",
+				OS:               "linux",
+				OSVersion:        "Ubuntu 22.04 LTS",
+				Env:              "prod",
+				Hostname:         "edge-01",
+				PrimaryIP:        "10.0.0.10",
+				CollectorVersion: "0.4.0",
+				StartedAt:        &startedAt,
+				PolicyID:         "pol-1",
+				PolicyName:       "Linux-Web",
+			},
+		},
+	}
+
+	search := "edge-01"
+	osVal := "linux"
+	envVal := "prod"
+	conn := fleetv1.ConnectivityStatus_CONNECTIVITY_STATUS_ONLINE
+	managed := fleetv1.ManagedByStatus_MANAGED_BY_STATUS_POLICY
+	cfgState := fleetv1.ConfigState_CONFIG_STATE_CONVERGED
+	resp, err := client.ListAgents(ctx, &fleetv1.ListAgentsRequest{
+		Search:        &search,
+		Connectivity:  &conn,
+		ConfigState:   &cfgState,
+		Os:            &osVal,
+		Env:           &envVal,
+		ManagedBy:     &managed,
+		SearchNodeIds: []string{"node-1"},
+	})
+	if err != nil {
+		t.Fatalf("ListAgents failed: %v", err)
+	}
+	if store.lastQuery.Search != "edge-01" || store.lastQuery.Connectivity != "ONLINE" ||
+		store.lastQuery.ConfigState != "CONVERGED" ||
+		store.lastQuery.OS != "linux" || store.lastQuery.Env != "prod" ||
+		store.lastQuery.ManagedBy != "POLICY" || len(store.lastQuery.SearchNodeIDs) != 1 {
+		t.Fatalf("unexpected InstallationListQuery: %+v", store.lastQuery)
+	}
+	if len(resp.Items) != 1 {
+		t.Fatalf("expected 1 agent, got %d", len(resp.Items))
+	}
+	item := resp.Items[0]
+	if item.GetConnectivity() != fleetv1.ConnectivityStatus_CONNECTIVITY_STATUS_ONLINE ||
+		item.GetConfigState() != fleetv1.ConfigState_CONFIG_STATE_CONVERGED ||
+		item.GetCollectorVersion() != "0.4.0" ||
+		item.GetOsVersion() != "Ubuntu 22.04 LTS" ||
+		item.GetPolicy().GetId() != "pol-1" ||
+		item.GetPolicy().GetName() != "Linux-Web" ||
+		!item.GetLastSeenAt().AsTime().Equal(lastSeen) ||
+		!item.GetStartedAt().AsTime().Equal(startedAt) ||
+		item.GetOs() != "linux" || item.GetEnv() != "prod" ||
+		item.GetHostname() != "edge-01" || item.GetPrimaryIp() != "10.0.0.10" ||
+		item.GetManagedBy() != fleetv1.ManagedByStatus_MANAGED_BY_STATUS_POLICY {
+		t.Fatalf("unexpected enriched AgentView: %+v", item)
+	}
+}
+
+func TestListInvitationsContract(t *testing.T) {
+	store := &stubStore{}
+	client := newBufConnClient(t, store, "fleet-core")
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+	store.invPageResp = port.InvitationPage{
+		Items: []domain.EnrollmentInvitationSummary{
+			{
+				InvitationID: "inv-1",
+				NodeID:       "node-1",
+				Status:       domain.InvitationPending,
+				ExpiresAt:    now.Add(10 * time.Minute),
+				CreatedBy:    "user-1",
+				CreatedAt:    now,
+			},
+		},
+		NextCursor: "inv-1",
+	}
+
+	st := fleetv1.EnrollmentOperationStatus_ENROLLMENT_OPERATION_STATUS_PENDING
+	nodeID := "node-1"
+	limit := uint32(10)
+	resp, err := client.ListInvitations(ctx, &fleetv1.ListInvitationsRequest{
+		Status: &st,
+		NodeId: &nodeID,
+		Limit:  &limit,
+	})
+	if err != nil {
+		t.Fatalf("ListInvitations failed: %v", err)
+	}
+	if store.lastInvQuery.Status != "PENDING" || store.lastInvQuery.NodeID != "node-1" || store.lastInvQuery.Limit != 10 {
+		t.Fatalf("unexpected InvitationListQuery: %+v", store.lastInvQuery)
+	}
+	if len(resp.Items) != 1 || resp.Items[0].InvitationId != "inv-1" || resp.GetNextCursor() != "inv-1" {
+		t.Fatalf("unexpected ListInvitationsResponse: %+v", resp)
+	}
+	if resp.Items[0].Status != fleetv1.EnrollmentOperationStatus_ENROLLMENT_OPERATION_STATUS_PENDING {
+		t.Fatalf("expected PENDING status, got %v", resp.Items[0].Status)
+	}
+	// Ensure InvitationSummary proto has no secret/token fields.
+	invFields := (&fleetv1.InvitationSummary{}).ProtoReflect().Descriptor().Fields()
+	if invFields.ByName("invitation_token") != nil || invFields.ByName("token_hash") != nil {
+		t.Fatal("InvitationSummary must never expose invitation_token or token_hash")
 	}
 }
 

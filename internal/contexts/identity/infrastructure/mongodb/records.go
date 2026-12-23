@@ -60,6 +60,7 @@ type invitationRecord struct {
 	AgentID         string    `bson:"agent_id,omitempty"`
 	EnrollmentID    string    `bson:"enrollment_id,omitempty"`
 	CredentialID    string    `bson:"credential_id,omitempty"`
+	CreatedAt       time.Time `bson:"created_at,omitempty"`
 }
 
 type invitationEscrow struct {

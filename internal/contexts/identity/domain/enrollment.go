@@ -98,10 +98,36 @@ type EnrollmentResult struct {
 // EnrollmentInstallation is a secret-free view of one Fleet Agent and its current
 // or latest enrollment generation.
 type EnrollmentInstallation struct {
-	EnrollmentID   string
-	InstallationID string
-	NodeID         string
-	Status         string
+	EnrollmentID     string
+	InstallationID   string
+	NodeID           string
+	Status           string
+	Connectivity     string
+	LastSeenAt       *time.Time
+	ConfigState      string
+	ManagedBy        string
+	OS               string
+	OSVersion        string
+	Env              string
+	Hostname         string
+	PrimaryIP        string
+	CollectorVersion string
+	StartedAt        *time.Time
+	PolicyID         string
+	PolicyName       string
+}
+
+// EnrollmentInvitationSummary is a secret-free view of an enrollment invitation.
+type EnrollmentInvitationSummary struct {
+	InvitationID  string
+	NodeID        string
+	Status        EnrollmentInvitationStatus
+	ExpiresAt     time.Time
+	TargetAgentID string
+	AgentID       string
+	EnrollmentID  string
+	CreatedBy     string
+	CreatedAt     time.Time
 }
 
 // Validate checks the non-secret fields required to persist an invitation.

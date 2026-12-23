@@ -22,6 +22,159 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type ConnectivityStatus int32
+
+const (
+	ConnectivityStatus_CONNECTIVITY_STATUS_UNSPECIFIED ConnectivityStatus = 0
+	ConnectivityStatus_CONNECTIVITY_STATUS_ONLINE      ConnectivityStatus = 1
+	ConnectivityStatus_CONNECTIVITY_STATUS_OFFLINE     ConnectivityStatus = 2
+)
+
+// Enum value maps for ConnectivityStatus.
+var (
+	ConnectivityStatus_name = map[int32]string{
+		0: "CONNECTIVITY_STATUS_UNSPECIFIED",
+		1: "CONNECTIVITY_STATUS_ONLINE",
+		2: "CONNECTIVITY_STATUS_OFFLINE",
+	}
+	ConnectivityStatus_value = map[string]int32{
+		"CONNECTIVITY_STATUS_UNSPECIFIED": 0,
+		"CONNECTIVITY_STATUS_ONLINE":      1,
+		"CONNECTIVITY_STATUS_OFFLINE":     2,
+	}
+)
+
+func (x ConnectivityStatus) Enum() *ConnectivityStatus {
+	p := new(ConnectivityStatus)
+	*p = x
+	return p
+}
+
+func (x ConnectivityStatus) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ConnectivityStatus) Descriptor() protoreflect.EnumDescriptor {
+	return file_arimms_fleet_v1_fleet_proto_enumTypes[0].Descriptor()
+}
+
+func (ConnectivityStatus) Type() protoreflect.EnumType {
+	return &file_arimms_fleet_v1_fleet_proto_enumTypes[0]
+}
+
+func (x ConnectivityStatus) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ConnectivityStatus.Descriptor instead.
+func (ConnectivityStatus) EnumDescriptor() ([]byte, []int) {
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{0}
+}
+
+type ManagedByStatus int32
+
+const (
+	ManagedByStatus_MANAGED_BY_STATUS_UNSPECIFIED ManagedByStatus = 0
+	ManagedByStatus_MANAGED_BY_STATUS_MANUAL      ManagedByStatus = 1
+	ManagedByStatus_MANAGED_BY_STATUS_POLICY      ManagedByStatus = 2
+)
+
+// Enum value maps for ManagedByStatus.
+var (
+	ManagedByStatus_name = map[int32]string{
+		0: "MANAGED_BY_STATUS_UNSPECIFIED",
+		1: "MANAGED_BY_STATUS_MANUAL",
+		2: "MANAGED_BY_STATUS_POLICY",
+	}
+	ManagedByStatus_value = map[string]int32{
+		"MANAGED_BY_STATUS_UNSPECIFIED": 0,
+		"MANAGED_BY_STATUS_MANUAL":      1,
+		"MANAGED_BY_STATUS_POLICY":      2,
+	}
+)
+
+func (x ManagedByStatus) Enum() *ManagedByStatus {
+	p := new(ManagedByStatus)
+	*p = x
+	return p
+}
+
+func (x ManagedByStatus) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ManagedByStatus) Descriptor() protoreflect.EnumDescriptor {
+	return file_arimms_fleet_v1_fleet_proto_enumTypes[1].Descriptor()
+}
+
+func (ManagedByStatus) Type() protoreflect.EnumType {
+	return &file_arimms_fleet_v1_fleet_proto_enumTypes[1]
+}
+
+func (x ManagedByStatus) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ManagedByStatus.Descriptor instead.
+func (ManagedByStatus) EnumDescriptor() ([]byte, []int) {
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{1}
+}
+
+type ConfigState int32
+
+const (
+	ConfigState_CONFIG_STATE_UNSPECIFIED ConfigState = 0
+	ConfigState_CONFIG_STATE_UNASSIGNED  ConfigState = 1
+	ConfigState_CONFIG_STATE_PENDING     ConfigState = 2
+	ConfigState_CONFIG_STATE_CONVERGED   ConfigState = 3
+	ConfigState_CONFIG_STATE_ERROR       ConfigState = 4
+)
+
+// Enum value maps for ConfigState.
+var (
+	ConfigState_name = map[int32]string{
+		0: "CONFIG_STATE_UNSPECIFIED",
+		1: "CONFIG_STATE_UNASSIGNED",
+		2: "CONFIG_STATE_PENDING",
+		3: "CONFIG_STATE_CONVERGED",
+		4: "CONFIG_STATE_ERROR",
+	}
+	ConfigState_value = map[string]int32{
+		"CONFIG_STATE_UNSPECIFIED": 0,
+		"CONFIG_STATE_UNASSIGNED":  1,
+		"CONFIG_STATE_PENDING":     2,
+		"CONFIG_STATE_CONVERGED":   3,
+		"CONFIG_STATE_ERROR":       4,
+	}
+)
+
+func (x ConfigState) Enum() *ConfigState {
+	p := new(ConfigState)
+	*p = x
+	return p
+}
+
+func (x ConfigState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ConfigState) Descriptor() protoreflect.EnumDescriptor {
+	return file_arimms_fleet_v1_fleet_proto_enumTypes[2].Descriptor()
+}
+
+func (ConfigState) Type() protoreflect.EnumType {
+	return &file_arimms_fleet_v1_fleet_proto_enumTypes[2]
+}
+
+func (x ConfigState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ConfigState.Descriptor instead.
+func (ConfigState) EnumDescriptor() ([]byte, []int) {
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{2}
+}
+
 // Public operation vocabulary; stored REDEEMED maps to EXCHANGED.
 type EnrollmentOperationStatus int32
 
@@ -62,11 +215,11 @@ func (x EnrollmentOperationStatus) String() string {
 }
 
 func (EnrollmentOperationStatus) Descriptor() protoreflect.EnumDescriptor {
-	return file_arimms_fleet_v1_fleet_proto_enumTypes[0].Descriptor()
+	return file_arimms_fleet_v1_fleet_proto_enumTypes[3].Descriptor()
 }
 
 func (EnrollmentOperationStatus) Type() protoreflect.EnumType {
-	return &file_arimms_fleet_v1_fleet_proto_enumTypes[0]
+	return &file_arimms_fleet_v1_fleet_proto_enumTypes[3]
 }
 
 func (x EnrollmentOperationStatus) Number() protoreflect.EnumNumber {
@@ -75,7 +228,7 @@ func (x EnrollmentOperationStatus) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use EnrollmentOperationStatus.Descriptor instead.
 func (EnrollmentOperationStatus) EnumDescriptor() ([]byte, []int) {
-	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{0}
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{3}
 }
 
 // Enrollment trust state, independent of connection health or token expiry.
@@ -116,11 +269,11 @@ func (x TrustStatus) String() string {
 }
 
 func (TrustStatus) Descriptor() protoreflect.EnumDescriptor {
-	return file_arimms_fleet_v1_fleet_proto_enumTypes[1].Descriptor()
+	return file_arimms_fleet_v1_fleet_proto_enumTypes[4].Descriptor()
 }
 
 func (TrustStatus) Type() protoreflect.EnumType {
-	return &file_arimms_fleet_v1_fleet_proto_enumTypes[1]
+	return &file_arimms_fleet_v1_fleet_proto_enumTypes[4]
 }
 
 func (x TrustStatus) Number() protoreflect.EnumNumber {
@@ -129,7 +282,7 @@ func (x TrustStatus) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use TrustStatus.Descriptor instead.
 func (TrustStatus) EnumDescriptor() ([]byte, []int) {
-	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{1}
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{4}
 }
 
 type CreateInvitationRequest struct {
@@ -376,6 +529,238 @@ func (*CancelInvitationResponse) Descriptor() ([]byte, []int) {
 	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{3}
 }
 
+type ListInvitationsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Exclusive Invitation ID cursor from the previous page; omit for first page.
+	Cursor *string `protobuf:"bytes,1,opt,name=cursor,proto3,oneof" json:"cursor,omitempty"`
+	// Absent defaults to 20; allowed 1..50.
+	Limit *uint32 `protobuf:"varint,2,opt,name=limit,proto3,oneof" json:"limit,omitempty"`
+	// Absent means all statuses.
+	Status *EnrollmentOperationStatus `protobuf:"varint,3,opt,name=status,proto3,enum=arimms.fleet.v1.EnrollmentOperationStatus,oneof" json:"status,omitempty"`
+	// Filters invitations associated with a Node.
+	NodeId        *string `protobuf:"bytes,4,opt,name=node_id,json=nodeId,proto3,oneof" json:"node_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListInvitationsRequest) Reset() {
+	*x = ListInvitationsRequest{}
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListInvitationsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListInvitationsRequest) ProtoMessage() {}
+
+func (x *ListInvitationsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListInvitationsRequest.ProtoReflect.Descriptor instead.
+func (*ListInvitationsRequest) Descriptor() ([]byte, []int) {
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *ListInvitationsRequest) GetCursor() string {
+	if x != nil && x.Cursor != nil {
+		return *x.Cursor
+	}
+	return ""
+}
+
+func (x *ListInvitationsRequest) GetLimit() uint32 {
+	if x != nil && x.Limit != nil {
+		return *x.Limit
+	}
+	return 0
+}
+
+func (x *ListInvitationsRequest) GetStatus() EnrollmentOperationStatus {
+	if x != nil && x.Status != nil {
+		return *x.Status
+	}
+	return EnrollmentOperationStatus_ENROLLMENT_OPERATION_STATUS_UNSPECIFIED
+}
+
+func (x *ListInvitationsRequest) GetNodeId() string {
+	if x != nil && x.NodeId != nil {
+		return *x.NodeId
+	}
+	return ""
+}
+
+type InvitationSummary struct {
+	state         protoimpl.MessageState    `protogen:"open.v1"`
+	InvitationId  string                    `protobuf:"bytes,1,opt,name=invitation_id,json=invitationId,proto3" json:"invitation_id,omitempty"`
+	NodeId        string                    `protobuf:"bytes,2,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	Status        EnrollmentOperationStatus `protobuf:"varint,3,opt,name=status,proto3,enum=arimms.fleet.v1.EnrollmentOperationStatus" json:"status,omitempty"`
+	ExpiresAt     *timestamppb.Timestamp    `protobuf:"bytes,4,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	TargetAgentId *string                   `protobuf:"bytes,5,opt,name=target_agent_id,json=targetAgentId,proto3,oneof" json:"target_agent_id,omitempty"`
+	AgentId       *string                   `protobuf:"bytes,6,opt,name=agent_id,json=agentId,proto3,oneof" json:"agent_id,omitempty"`
+	EnrollmentId  *string                   `protobuf:"bytes,7,opt,name=enrollment_id,json=enrollmentId,proto3,oneof" json:"enrollment_id,omitempty"`
+	CreatedBy     string                    `protobuf:"bytes,8,opt,name=created_by,json=createdBy,proto3" json:"created_by,omitempty"`
+	CreatedAt     *timestamppb.Timestamp    `protobuf:"bytes,9,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InvitationSummary) Reset() {
+	*x = InvitationSummary{}
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InvitationSummary) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InvitationSummary) ProtoMessage() {}
+
+func (x *InvitationSummary) ProtoReflect() protoreflect.Message {
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InvitationSummary.ProtoReflect.Descriptor instead.
+func (*InvitationSummary) Descriptor() ([]byte, []int) {
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *InvitationSummary) GetInvitationId() string {
+	if x != nil {
+		return x.InvitationId
+	}
+	return ""
+}
+
+func (x *InvitationSummary) GetNodeId() string {
+	if x != nil {
+		return x.NodeId
+	}
+	return ""
+}
+
+func (x *InvitationSummary) GetStatus() EnrollmentOperationStatus {
+	if x != nil {
+		return x.Status
+	}
+	return EnrollmentOperationStatus_ENROLLMENT_OPERATION_STATUS_UNSPECIFIED
+}
+
+func (x *InvitationSummary) GetExpiresAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ExpiresAt
+	}
+	return nil
+}
+
+func (x *InvitationSummary) GetTargetAgentId() string {
+	if x != nil && x.TargetAgentId != nil {
+		return *x.TargetAgentId
+	}
+	return ""
+}
+
+func (x *InvitationSummary) GetAgentId() string {
+	if x != nil && x.AgentId != nil {
+		return *x.AgentId
+	}
+	return ""
+}
+
+func (x *InvitationSummary) GetEnrollmentId() string {
+	if x != nil && x.EnrollmentId != nil {
+		return *x.EnrollmentId
+	}
+	return ""
+}
+
+func (x *InvitationSummary) GetCreatedBy() string {
+	if x != nil {
+		return x.CreatedBy
+	}
+	return ""
+}
+
+func (x *InvitationSummary) GetCreatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return nil
+}
+
+type ListInvitationsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Items         []*InvitationSummary   `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	NextCursor    *string                `protobuf:"bytes,2,opt,name=next_cursor,json=nextCursor,proto3,oneof" json:"next_cursor,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListInvitationsResponse) Reset() {
+	*x = ListInvitationsResponse{}
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListInvitationsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListInvitationsResponse) ProtoMessage() {}
+
+func (x *ListInvitationsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListInvitationsResponse.ProtoReflect.Descriptor instead.
+func (*ListInvitationsResponse) Descriptor() ([]byte, []int) {
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *ListInvitationsResponse) GetItems() []*InvitationSummary {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+func (x *ListInvitationsResponse) GetNextCursor() string {
+	if x != nil && x.NextCursor != nil {
+		return *x.NextCursor
+	}
+	return ""
+}
+
 type GetAgentRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Canonical lowercase UUID, stable across authorized re-enrollment.
@@ -386,7 +771,7 @@ type GetAgentRequest struct {
 
 func (x *GetAgentRequest) Reset() {
 	*x = GetAgentRequest{}
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[4]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -398,7 +783,7 @@ func (x *GetAgentRequest) String() string {
 func (*GetAgentRequest) ProtoMessage() {}
 
 func (x *GetAgentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[4]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -411,7 +796,7 @@ func (x *GetAgentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetAgentRequest.ProtoReflect.Descriptor instead.
 func (*GetAgentRequest) Descriptor() ([]byte, []int) {
-	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{4}
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *GetAgentRequest) GetAgentId() string {
@@ -430,7 +815,7 @@ type GetAgentResponse struct {
 
 func (x *GetAgentResponse) Reset() {
 	*x = GetAgentResponse{}
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[5]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -442,7 +827,7 @@ func (x *GetAgentResponse) String() string {
 func (*GetAgentResponse) ProtoMessage() {}
 
 func (x *GetAgentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[5]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -455,7 +840,7 @@ func (x *GetAgentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetAgentResponse.ProtoReflect.Descriptor instead.
 func (*GetAgentResponse) Descriptor() ([]byte, []int) {
-	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{5}
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *GetAgentResponse) GetAgent() *AgentView {
@@ -465,6 +850,58 @@ func (x *GetAgentResponse) GetAgent() *AgentView {
 	return nil
 }
 
+type AgentPolicyRef struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AgentPolicyRef) Reset() {
+	*x = AgentPolicyRef{}
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AgentPolicyRef) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AgentPolicyRef) ProtoMessage() {}
+
+func (x *AgentPolicyRef) ProtoReflect() protoreflect.Message {
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AgentPolicyRef.ProtoReflect.Descriptor instead.
+func (*AgentPolicyRef) Descriptor() ([]byte, []int) {
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *AgentPolicyRef) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *AgentPolicyRef) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
 type AgentView struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	AgentId string                 `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
@@ -472,15 +909,27 @@ type AgentView struct {
 	// Enrollment ID is a UUIDv4 and replaces credential ID as Fleet binding identity.
 	EnrollmentId *string `protobuf:"bytes,2,opt,name=enrollment_id,json=enrollmentId,proto3,oneof" json:"enrollment_id,omitempty"`
 	// Node associated with the representative enrollment, if any.
-	NodeId        *string     `protobuf:"bytes,3,opt,name=node_id,json=nodeId,proto3,oneof" json:"node_id,omitempty"`
-	TrustStatus   TrustStatus `protobuf:"varint,4,opt,name=trust_status,json=trustStatus,proto3,enum=arimms.fleet.v1.TrustStatus" json:"trust_status,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	NodeId           *string                `protobuf:"bytes,3,opt,name=node_id,json=nodeId,proto3,oneof" json:"node_id,omitempty"`
+	TrustStatus      TrustStatus            `protobuf:"varint,4,opt,name=trust_status,json=trustStatus,proto3,enum=arimms.fleet.v1.TrustStatus" json:"trust_status,omitempty"`
+	Connectivity     *ConnectivityStatus    `protobuf:"varint,5,opt,name=connectivity,proto3,enum=arimms.fleet.v1.ConnectivityStatus,oneof" json:"connectivity,omitempty"`
+	Os               *string                `protobuf:"bytes,6,opt,name=os,proto3,oneof" json:"os,omitempty"`
+	Env              *string                `protobuf:"bytes,7,opt,name=env,proto3,oneof" json:"env,omitempty"`
+	Hostname         *string                `protobuf:"bytes,8,opt,name=hostname,proto3,oneof" json:"hostname,omitempty"`
+	PrimaryIp        *string                `protobuf:"bytes,9,opt,name=primary_ip,json=primaryIp,proto3,oneof" json:"primary_ip,omitempty"`
+	ManagedBy        *ManagedByStatus       `protobuf:"varint,10,opt,name=managed_by,json=managedBy,proto3,enum=arimms.fleet.v1.ManagedByStatus,oneof" json:"managed_by,omitempty"`
+	LastSeenAt       *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=last_seen_at,json=lastSeenAt,proto3,oneof" json:"last_seen_at,omitempty"`
+	ConfigState      *ConfigState           `protobuf:"varint,12,opt,name=config_state,json=configState,proto3,enum=arimms.fleet.v1.ConfigState,oneof" json:"config_state,omitempty"`
+	CollectorVersion *string                `protobuf:"bytes,13,opt,name=collector_version,json=collectorVersion,proto3,oneof" json:"collector_version,omitempty"`
+	StartedAt        *timestamppb.Timestamp `protobuf:"bytes,14,opt,name=started_at,json=startedAt,proto3,oneof" json:"started_at,omitempty"`
+	OsVersion        *string                `protobuf:"bytes,15,opt,name=os_version,json=osVersion,proto3,oneof" json:"os_version,omitempty"`
+	Policy           *AgentPolicyRef        `protobuf:"bytes,16,opt,name=policy,proto3,oneof" json:"policy,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *AgentView) Reset() {
 	*x = AgentView{}
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[6]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -492,7 +941,7 @@ func (x *AgentView) String() string {
 func (*AgentView) ProtoMessage() {}
 
 func (x *AgentView) ProtoReflect() protoreflect.Message {
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[6]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -505,7 +954,7 @@ func (x *AgentView) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentView.ProtoReflect.Descriptor instead.
 func (*AgentView) Descriptor() ([]byte, []int) {
-	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{6}
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *AgentView) GetAgentId() string {
@@ -536,6 +985,90 @@ func (x *AgentView) GetTrustStatus() TrustStatus {
 	return TrustStatus_TRUST_STATUS_UNSPECIFIED
 }
 
+func (x *AgentView) GetConnectivity() ConnectivityStatus {
+	if x != nil && x.Connectivity != nil {
+		return *x.Connectivity
+	}
+	return ConnectivityStatus_CONNECTIVITY_STATUS_UNSPECIFIED
+}
+
+func (x *AgentView) GetOs() string {
+	if x != nil && x.Os != nil {
+		return *x.Os
+	}
+	return ""
+}
+
+func (x *AgentView) GetEnv() string {
+	if x != nil && x.Env != nil {
+		return *x.Env
+	}
+	return ""
+}
+
+func (x *AgentView) GetHostname() string {
+	if x != nil && x.Hostname != nil {
+		return *x.Hostname
+	}
+	return ""
+}
+
+func (x *AgentView) GetPrimaryIp() string {
+	if x != nil && x.PrimaryIp != nil {
+		return *x.PrimaryIp
+	}
+	return ""
+}
+
+func (x *AgentView) GetManagedBy() ManagedByStatus {
+	if x != nil && x.ManagedBy != nil {
+		return *x.ManagedBy
+	}
+	return ManagedByStatus_MANAGED_BY_STATUS_UNSPECIFIED
+}
+
+func (x *AgentView) GetLastSeenAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LastSeenAt
+	}
+	return nil
+}
+
+func (x *AgentView) GetConfigState() ConfigState {
+	if x != nil && x.ConfigState != nil {
+		return *x.ConfigState
+	}
+	return ConfigState_CONFIG_STATE_UNSPECIFIED
+}
+
+func (x *AgentView) GetCollectorVersion() string {
+	if x != nil && x.CollectorVersion != nil {
+		return *x.CollectorVersion
+	}
+	return ""
+}
+
+func (x *AgentView) GetStartedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.StartedAt
+	}
+	return nil
+}
+
+func (x *AgentView) GetOsVersion() string {
+	if x != nil && x.OsVersion != nil {
+		return *x.OsVersion
+	}
+	return ""
+}
+
+func (x *AgentView) GetPolicy() *AgentPolicyRef {
+	if x != nil {
+		return x.Policy
+	}
+	return nil
+}
+
 type ListAgentsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Exclusive Agent ID cursor from the previous page; omit for first page.
@@ -545,14 +1078,23 @@ type ListAgentsRequest struct {
 	// Filters the representative enrollment's Node reference.
 	NodeId *string `protobuf:"bytes,3,opt,name=node_id,json=nodeId,proto3,oneof" json:"node_id,omitempty"`
 	// Absent means all trust states. Only ACTIVE and REVOKED are valid filters.
-	TrustStatus   *TrustStatus `protobuf:"varint,4,opt,name=trust_status,json=trustStatus,proto3,enum=arimms.fleet.v1.TrustStatus,oneof" json:"trust_status,omitempty"`
+	TrustStatus *TrustStatus `protobuf:"varint,4,opt,name=trust_status,json=trustStatus,proto3,enum=arimms.fleet.v1.TrustStatus,oneof" json:"trust_status,omitempty"`
+	// Case-insensitive substring filter over agent_id, hostname, primary_ip, and ip_addresses.
+	Search       *string             `protobuf:"bytes,5,opt,name=search,proto3,oneof" json:"search,omitempty"`
+	Connectivity *ConnectivityStatus `protobuf:"varint,6,opt,name=connectivity,proto3,enum=arimms.fleet.v1.ConnectivityStatus,oneof" json:"connectivity,omitempty"`
+	Os           *string             `protobuf:"bytes,7,opt,name=os,proto3,oneof" json:"os,omitempty"`
+	Env          *string             `protobuf:"bytes,8,opt,name=env,proto3,oneof" json:"env,omitempty"`
+	ManagedBy    *ManagedByStatus    `protobuf:"varint,9,opt,name=managed_by,json=managedBy,proto3,enum=arimms.fleet.v1.ManagedByStatus,oneof" json:"managed_by,omitempty"`
+	// Additional Node IDs matched by Core Asset name search; combined via OR with `search`.
+	SearchNodeIds []string     `protobuf:"bytes,10,rep,name=search_node_ids,json=searchNodeIds,proto3" json:"search_node_ids,omitempty"`
+	ConfigState   *ConfigState `protobuf:"varint,11,opt,name=config_state,json=configState,proto3,enum=arimms.fleet.v1.ConfigState,oneof" json:"config_state,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ListAgentsRequest) Reset() {
 	*x = ListAgentsRequest{}
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[7]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -564,7 +1106,7 @@ func (x *ListAgentsRequest) String() string {
 func (*ListAgentsRequest) ProtoMessage() {}
 
 func (x *ListAgentsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[7]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -577,7 +1119,7 @@ func (x *ListAgentsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAgentsRequest.ProtoReflect.Descriptor instead.
 func (*ListAgentsRequest) Descriptor() ([]byte, []int) {
-	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{7}
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ListAgentsRequest) GetCursor() string {
@@ -608,6 +1150,55 @@ func (x *ListAgentsRequest) GetTrustStatus() TrustStatus {
 	return TrustStatus_TRUST_STATUS_UNSPECIFIED
 }
 
+func (x *ListAgentsRequest) GetSearch() string {
+	if x != nil && x.Search != nil {
+		return *x.Search
+	}
+	return ""
+}
+
+func (x *ListAgentsRequest) GetConnectivity() ConnectivityStatus {
+	if x != nil && x.Connectivity != nil {
+		return *x.Connectivity
+	}
+	return ConnectivityStatus_CONNECTIVITY_STATUS_UNSPECIFIED
+}
+
+func (x *ListAgentsRequest) GetOs() string {
+	if x != nil && x.Os != nil {
+		return *x.Os
+	}
+	return ""
+}
+
+func (x *ListAgentsRequest) GetEnv() string {
+	if x != nil && x.Env != nil {
+		return *x.Env
+	}
+	return ""
+}
+
+func (x *ListAgentsRequest) GetManagedBy() ManagedByStatus {
+	if x != nil && x.ManagedBy != nil {
+		return *x.ManagedBy
+	}
+	return ManagedByStatus_MANAGED_BY_STATUS_UNSPECIFIED
+}
+
+func (x *ListAgentsRequest) GetSearchNodeIds() []string {
+	if x != nil {
+		return x.SearchNodeIds
+	}
+	return nil
+}
+
+func (x *ListAgentsRequest) GetConfigState() ConfigState {
+	if x != nil && x.ConfigState != nil {
+		return *x.ConfigState
+	}
+	return ConfigState_CONFIG_STATE_UNSPECIFIED
+}
+
 type ListAgentsResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Ascending agent_id order; no duplicate Agents within a page.
@@ -620,7 +1211,7 @@ type ListAgentsResponse struct {
 
 func (x *ListAgentsResponse) Reset() {
 	*x = ListAgentsResponse{}
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[8]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -632,7 +1223,7 @@ func (x *ListAgentsResponse) String() string {
 func (*ListAgentsResponse) ProtoMessage() {}
 
 func (x *ListAgentsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[8]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -645,7 +1236,7 @@ func (x *ListAgentsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAgentsResponse.ProtoReflect.Descriptor instead.
 func (*ListAgentsResponse) Descriptor() ([]byte, []int) {
-	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{8}
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *ListAgentsResponse) GetItems() []*AgentView {
@@ -671,7 +1262,7 @@ type GetActiveAgentByNodeRequest struct {
 
 func (x *GetActiveAgentByNodeRequest) Reset() {
 	*x = GetActiveAgentByNodeRequest{}
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[9]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -683,7 +1274,7 @@ func (x *GetActiveAgentByNodeRequest) String() string {
 func (*GetActiveAgentByNodeRequest) ProtoMessage() {}
 
 func (x *GetActiveAgentByNodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[9]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -696,7 +1287,7 @@ func (x *GetActiveAgentByNodeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetActiveAgentByNodeRequest.ProtoReflect.Descriptor instead.
 func (*GetActiveAgentByNodeRequest) Descriptor() ([]byte, []int) {
-	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{9}
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *GetActiveAgentByNodeRequest) GetNodeId() string {
@@ -716,7 +1307,7 @@ type GetActiveAgentByNodeResponse struct {
 
 func (x *GetActiveAgentByNodeResponse) Reset() {
 	*x = GetActiveAgentByNodeResponse{}
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[10]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -728,7 +1319,7 @@ func (x *GetActiveAgentByNodeResponse) String() string {
 func (*GetActiveAgentByNodeResponse) ProtoMessage() {}
 
 func (x *GetActiveAgentByNodeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[10]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -741,7 +1332,7 @@ func (x *GetActiveAgentByNodeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetActiveAgentByNodeResponse.ProtoReflect.Descriptor instead.
 func (*GetActiveAgentByNodeResponse) Descriptor() ([]byte, []int) {
-	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{10}
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *GetActiveAgentByNodeResponse) GetAgent() *AgentView {
@@ -767,7 +1358,7 @@ type RevokeAgentRequest struct {
 
 func (x *RevokeAgentRequest) Reset() {
 	*x = RevokeAgentRequest{}
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[11]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -779,7 +1370,7 @@ func (x *RevokeAgentRequest) String() string {
 func (*RevokeAgentRequest) ProtoMessage() {}
 
 func (x *RevokeAgentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[11]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -792,7 +1383,7 @@ func (x *RevokeAgentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeAgentRequest.ProtoReflect.Descriptor instead.
 func (*RevokeAgentRequest) Descriptor() ([]byte, []int) {
-	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{11}
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *RevokeAgentRequest) GetAgentId() string {
@@ -831,7 +1422,7 @@ type RevokeAgentResponse struct {
 
 func (x *RevokeAgentResponse) Reset() {
 	*x = RevokeAgentResponse{}
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[12]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -843,7 +1434,7 @@ func (x *RevokeAgentResponse) String() string {
 func (*RevokeAgentResponse) ProtoMessage() {}
 
 func (x *RevokeAgentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[12]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -856,7 +1447,7 @@ func (x *RevokeAgentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeAgentResponse.ProtoReflect.Descriptor instead.
 func (*RevokeAgentResponse) Descriptor() ([]byte, []int) {
-	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{12}
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{16}
 }
 
 type GetInventorySummaryRequest struct {
@@ -867,7 +1458,7 @@ type GetInventorySummaryRequest struct {
 
 func (x *GetInventorySummaryRequest) Reset() {
 	*x = GetInventorySummaryRequest{}
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[13]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -879,7 +1470,7 @@ func (x *GetInventorySummaryRequest) String() string {
 func (*GetInventorySummaryRequest) ProtoMessage() {}
 
 func (x *GetInventorySummaryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[13]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -892,7 +1483,7 @@ func (x *GetInventorySummaryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetInventorySummaryRequest.ProtoReflect.Descriptor instead.
 func (*GetInventorySummaryRequest) Descriptor() ([]byte, []int) {
-	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{13}
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{17}
 }
 
 type TrustStatusCounts struct {
@@ -905,7 +1496,7 @@ type TrustStatusCounts struct {
 
 func (x *TrustStatusCounts) Reset() {
 	*x = TrustStatusCounts{}
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[14]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -917,7 +1508,7 @@ func (x *TrustStatusCounts) String() string {
 func (*TrustStatusCounts) ProtoMessage() {}
 
 func (x *TrustStatusCounts) ProtoReflect() protoreflect.Message {
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[14]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -930,7 +1521,7 @@ func (x *TrustStatusCounts) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TrustStatusCounts.ProtoReflect.Descriptor instead.
 func (*TrustStatusCounts) Descriptor() ([]byte, []int) {
-	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{14}
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *TrustStatusCounts) GetActive() uint64 {
@@ -957,7 +1548,7 @@ type ConnectivityStatusCounts struct {
 
 func (x *ConnectivityStatusCounts) Reset() {
 	*x = ConnectivityStatusCounts{}
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[15]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -969,7 +1560,7 @@ func (x *ConnectivityStatusCounts) String() string {
 func (*ConnectivityStatusCounts) ProtoMessage() {}
 
 func (x *ConnectivityStatusCounts) ProtoReflect() protoreflect.Message {
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[15]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -982,7 +1573,7 @@ func (x *ConnectivityStatusCounts) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectivityStatusCounts.ProtoReflect.Descriptor instead.
 func (*ConnectivityStatusCounts) Descriptor() ([]byte, []int) {
-	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{15}
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *ConnectivityStatusCounts) GetOnline() uint64 {
@@ -1011,7 +1602,7 @@ type ConfigStateCounts struct {
 
 func (x *ConfigStateCounts) Reset() {
 	*x = ConfigStateCounts{}
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[16]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1023,7 +1614,7 @@ func (x *ConfigStateCounts) String() string {
 func (*ConfigStateCounts) ProtoMessage() {}
 
 func (x *ConfigStateCounts) ProtoReflect() protoreflect.Message {
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[16]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1036,7 +1627,7 @@ func (x *ConfigStateCounts) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigStateCounts.ProtoReflect.Descriptor instead.
 func (*ConfigStateCounts) Descriptor() ([]byte, []int) {
-	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{16}
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *ConfigStateCounts) GetUnassigned() uint64 {
@@ -1073,13 +1664,14 @@ type LifecycleSummary struct {
 	ActiveNodes          uint64                 `protobuf:"varint,2,opt,name=active_nodes,json=activeNodes,proto3" json:"active_nodes,omitempty"`
 	RecentlyEnrolled_24H uint64                 `protobuf:"varint,3,opt,name=recently_enrolled_24h,json=recentlyEnrolled24h,proto3" json:"recently_enrolled_24h,omitempty"`
 	ByTrustStatus        *TrustStatusCounts     `protobuf:"bytes,4,opt,name=by_trust_status,json=byTrustStatus,proto3" json:"by_trust_status,omitempty"`
+	PendingInvitations   uint64                 `protobuf:"varint,5,opt,name=pending_invitations,json=pendingInvitations,proto3" json:"pending_invitations,omitempty"`
 	unknownFields        protoimpl.UnknownFields
 	sizeCache            protoimpl.SizeCache
 }
 
 func (x *LifecycleSummary) Reset() {
 	*x = LifecycleSummary{}
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[17]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1091,7 +1683,7 @@ func (x *LifecycleSummary) String() string {
 func (*LifecycleSummary) ProtoMessage() {}
 
 func (x *LifecycleSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[17]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1104,7 +1696,7 @@ func (x *LifecycleSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LifecycleSummary.ProtoReflect.Descriptor instead.
 func (*LifecycleSummary) Descriptor() ([]byte, []int) {
-	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{17}
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *LifecycleSummary) GetTotalAgents() uint64 {
@@ -1135,6 +1727,13 @@ func (x *LifecycleSummary) GetByTrustStatus() *TrustStatusCounts {
 	return nil
 }
 
+func (x *LifecycleSummary) GetPendingInvitations() uint64 {
+	if x != nil {
+		return x.PendingInvitations
+	}
+	return 0
+}
+
 type ConnectivitySummary struct {
 	state    protoimpl.MessageState    `protogen:"open.v1"`
 	ByStatus *ConnectivityStatusCounts `protobuf:"bytes,1,opt,name=by_status,json=byStatus,proto3" json:"by_status,omitempty"`
@@ -1147,7 +1746,7 @@ type ConnectivitySummary struct {
 
 func (x *ConnectivitySummary) Reset() {
 	*x = ConnectivitySummary{}
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[18]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1159,7 +1758,7 @@ func (x *ConnectivitySummary) String() string {
 func (*ConnectivitySummary) ProtoMessage() {}
 
 func (x *ConnectivitySummary) ProtoReflect() protoreflect.Message {
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[18]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1172,7 +1771,7 @@ func (x *ConnectivitySummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectivitySummary.ProtoReflect.Descriptor instead.
 func (*ConnectivitySummary) Descriptor() ([]byte, []int) {
-	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{18}
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *ConnectivitySummary) GetByStatus() *ConnectivityStatusCounts {
@@ -1205,7 +1804,7 @@ type ConfigurationSummary struct {
 
 func (x *ConfigurationSummary) Reset() {
 	*x = ConfigurationSummary{}
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[19]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1217,7 +1816,7 @@ func (x *ConfigurationSummary) String() string {
 func (*ConfigurationSummary) ProtoMessage() {}
 
 func (x *ConfigurationSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[19]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1230,7 +1829,7 @@ func (x *ConfigurationSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigurationSummary.ProtoReflect.Descriptor instead.
 func (*ConfigurationSummary) Descriptor() ([]byte, []int) {
-	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{19}
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *ConfigurationSummary) GetByState() *ConfigStateCounts {
@@ -1252,7 +1851,7 @@ type GetInventorySummaryResponse struct {
 
 func (x *GetInventorySummaryResponse) Reset() {
 	*x = GetInventorySummaryResponse{}
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[20]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1264,7 +1863,7 @@ func (x *GetInventorySummaryResponse) String() string {
 func (*GetInventorySummaryResponse) ProtoMessage() {}
 
 func (x *GetInventorySummaryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[20]
+	mi := &file_arimms_fleet_v1_fleet_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1277,7 +1876,7 @@ func (x *GetInventorySummaryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetInventorySummaryResponse.ProtoReflect.Descriptor instead.
 func (*GetInventorySummaryResponse) Descriptor() ([]byte, []int) {
-	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{20}
+	return file_arimms_fleet_v1_fleet_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *GetInventorySummaryResponse) GetGeneratedAt() *timestamppb.Timestamp {
@@ -1330,29 +1929,109 @@ const file_arimms_fleet_v1_fleet_proto_rawDesc = "" +
 	"expires_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAtJ\x04\b\x01\x10\x02R\foperation_id\"R\n" +
 	"\x17CancelInvitationRequest\x12#\n" +
 	"\rinvitation_id\x18\x01 \x01(\tR\finvitationIdJ\x04\b\x02\x10\x03R\foperation_id\"\x1a\n" +
-	"\x18CancelInvitationResponse\",\n" +
+	"\x18CancelInvitationResponse\"\xe3\x01\n" +
+	"\x16ListInvitationsRequest\x12\x1b\n" +
+	"\x06cursor\x18\x01 \x01(\tH\x00R\x06cursor\x88\x01\x01\x12\x19\n" +
+	"\x05limit\x18\x02 \x01(\rH\x01R\x05limit\x88\x01\x01\x12G\n" +
+	"\x06status\x18\x03 \x01(\x0e2*.arimms.fleet.v1.EnrollmentOperationStatusH\x02R\x06status\x88\x01\x01\x12\x1c\n" +
+	"\anode_id\x18\x04 \x01(\tH\x03R\x06nodeId\x88\x01\x01B\t\n" +
+	"\a_cursorB\b\n" +
+	"\x06_limitB\t\n" +
+	"\a_statusB\n" +
+	"\n" +
+	"\b_node_id\"\xd4\x03\n" +
+	"\x11InvitationSummary\x12#\n" +
+	"\rinvitation_id\x18\x01 \x01(\tR\finvitationId\x12\x17\n" +
+	"\anode_id\x18\x02 \x01(\tR\x06nodeId\x12B\n" +
+	"\x06status\x18\x03 \x01(\x0e2*.arimms.fleet.v1.EnrollmentOperationStatusR\x06status\x129\n" +
+	"\n" +
+	"expires_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12+\n" +
+	"\x0ftarget_agent_id\x18\x05 \x01(\tH\x00R\rtargetAgentId\x88\x01\x01\x12\x1e\n" +
+	"\bagent_id\x18\x06 \x01(\tH\x01R\aagentId\x88\x01\x01\x12(\n" +
+	"\renrollment_id\x18\a \x01(\tH\x02R\fenrollmentId\x88\x01\x01\x12\x1d\n" +
+	"\n" +
+	"created_by\x18\b \x01(\tR\tcreatedBy\x129\n" +
+	"\n" +
+	"created_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAtB\x12\n" +
+	"\x10_target_agent_idB\v\n" +
+	"\t_agent_idB\x10\n" +
+	"\x0e_enrollment_id\"\x89\x01\n" +
+	"\x17ListInvitationsResponse\x128\n" +
+	"\x05items\x18\x01 \x03(\v2\".arimms.fleet.v1.InvitationSummaryR\x05items\x12$\n" +
+	"\vnext_cursor\x18\x02 \x01(\tH\x00R\n" +
+	"nextCursor\x88\x01\x01B\x0e\n" +
+	"\f_next_cursor\",\n" +
 	"\x0fGetAgentRequest\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\"D\n" +
 	"\x10GetAgentResponse\x120\n" +
-	"\x05agent\x18\x01 \x01(\v2\x1a.arimms.fleet.v1.AgentViewR\x05agent\"\xcd\x01\n" +
+	"\x05agent\x18\x01 \x01(\v2\x1a.arimms.fleet.v1.AgentViewR\x05agent\"4\n" +
+	"\x0eAgentPolicyRef\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\"\xdb\a\n" +
 	"\tAgentView\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12(\n" +
 	"\renrollment_id\x18\x02 \x01(\tH\x00R\fenrollmentId\x88\x01\x01\x12\x1c\n" +
 	"\anode_id\x18\x03 \x01(\tH\x01R\x06nodeId\x88\x01\x01\x12?\n" +
-	"\ftrust_status\x18\x04 \x01(\x0e2\x1c.arimms.fleet.v1.TrustStatusR\vtrustStatusB\x10\n" +
+	"\ftrust_status\x18\x04 \x01(\x0e2\x1c.arimms.fleet.v1.TrustStatusR\vtrustStatus\x12L\n" +
+	"\fconnectivity\x18\x05 \x01(\x0e2#.arimms.fleet.v1.ConnectivityStatusH\x02R\fconnectivity\x88\x01\x01\x12\x13\n" +
+	"\x02os\x18\x06 \x01(\tH\x03R\x02os\x88\x01\x01\x12\x15\n" +
+	"\x03env\x18\a \x01(\tH\x04R\x03env\x88\x01\x01\x12\x1f\n" +
+	"\bhostname\x18\b \x01(\tH\x05R\bhostname\x88\x01\x01\x12\"\n" +
+	"\n" +
+	"primary_ip\x18\t \x01(\tH\x06R\tprimaryIp\x88\x01\x01\x12D\n" +
+	"\n" +
+	"managed_by\x18\n" +
+	" \x01(\x0e2 .arimms.fleet.v1.ManagedByStatusH\aR\tmanagedBy\x88\x01\x01\x12A\n" +
+	"\flast_seen_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampH\bR\n" +
+	"lastSeenAt\x88\x01\x01\x12D\n" +
+	"\fconfig_state\x18\f \x01(\x0e2\x1c.arimms.fleet.v1.ConfigStateH\tR\vconfigState\x88\x01\x01\x120\n" +
+	"\x11collector_version\x18\r \x01(\tH\n" +
+	"R\x10collectorVersion\x88\x01\x01\x12>\n" +
+	"\n" +
+	"started_at\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampH\vR\tstartedAt\x88\x01\x01\x12\"\n" +
+	"\n" +
+	"os_version\x18\x0f \x01(\tH\fR\tosVersion\x88\x01\x01\x12<\n" +
+	"\x06policy\x18\x10 \x01(\v2\x1f.arimms.fleet.v1.AgentPolicyRefH\rR\x06policy\x88\x01\x01B\x10\n" +
 	"\x0e_enrollment_idB\n" +
 	"\n" +
-	"\b_node_id\"\xe1\x01\n" +
+	"\b_node_idB\x0f\n" +
+	"\r_connectivityB\x05\n" +
+	"\x03_osB\x06\n" +
+	"\x04_envB\v\n" +
+	"\t_hostnameB\r\n" +
+	"\v_primary_ipB\r\n" +
+	"\v_managed_byB\x0f\n" +
+	"\r_last_seen_atB\x0f\n" +
+	"\r_config_stateB\x14\n" +
+	"\x12_collector_versionB\r\n" +
+	"\v_started_atB\r\n" +
+	"\v_os_versionB\t\n" +
+	"\a_policy\"\xf7\x04\n" +
 	"\x11ListAgentsRequest\x12\x1b\n" +
 	"\x06cursor\x18\x01 \x01(\tH\x00R\x06cursor\x88\x01\x01\x12\x19\n" +
 	"\x05limit\x18\x02 \x01(\rH\x01R\x05limit\x88\x01\x01\x12\x1c\n" +
 	"\anode_id\x18\x03 \x01(\tH\x02R\x06nodeId\x88\x01\x01\x12D\n" +
-	"\ftrust_status\x18\x04 \x01(\x0e2\x1c.arimms.fleet.v1.TrustStatusH\x03R\vtrustStatus\x88\x01\x01B\t\n" +
+	"\ftrust_status\x18\x04 \x01(\x0e2\x1c.arimms.fleet.v1.TrustStatusH\x03R\vtrustStatus\x88\x01\x01\x12\x1b\n" +
+	"\x06search\x18\x05 \x01(\tH\x04R\x06search\x88\x01\x01\x12L\n" +
+	"\fconnectivity\x18\x06 \x01(\x0e2#.arimms.fleet.v1.ConnectivityStatusH\x05R\fconnectivity\x88\x01\x01\x12\x13\n" +
+	"\x02os\x18\a \x01(\tH\x06R\x02os\x88\x01\x01\x12\x15\n" +
+	"\x03env\x18\b \x01(\tH\aR\x03env\x88\x01\x01\x12D\n" +
+	"\n" +
+	"managed_by\x18\t \x01(\x0e2 .arimms.fleet.v1.ManagedByStatusH\bR\tmanagedBy\x88\x01\x01\x12&\n" +
+	"\x0fsearch_node_ids\x18\n" +
+	" \x03(\tR\rsearchNodeIds\x12D\n" +
+	"\fconfig_state\x18\v \x01(\x0e2\x1c.arimms.fleet.v1.ConfigStateH\tR\vconfigState\x88\x01\x01B\t\n" +
 	"\a_cursorB\b\n" +
 	"\x06_limitB\n" +
 	"\n" +
 	"\b_node_idB\x0f\n" +
-	"\r_trust_status\"|\n" +
+	"\r_trust_statusB\t\n" +
+	"\a_searchB\x0f\n" +
+	"\r_connectivityB\x05\n" +
+	"\x03_osB\x06\n" +
+	"\x04_envB\r\n" +
+	"\v_managed_byB\x0f\n" +
+	"\r_config_state\"|\n" +
 	"\x12ListAgentsResponse\x120\n" +
 	"\x05items\x18\x01 \x03(\v2\x1a.arimms.fleet.v1.AgentViewR\x05items\x12$\n" +
 	"\vnext_cursor\x18\x02 \x01(\tH\x00R\n" +
@@ -1381,12 +2060,13 @@ const file_arimms_fleet_v1_fleet_proto_rawDesc = "" +
 	"unassigned\x12\x1c\n" +
 	"\tconverged\x18\x06 \x01(\x04R\tconverged\x12\x18\n" +
 	"\apending\x18\a \x01(\x04R\apending\x12\x14\n" +
-	"\x05error\x18\b \x01(\x04R\x05errorJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03J\x04\b\x03\x10\x04J\x04\b\x04\x10\x05R\teffectiveR\vin_progressR\x06failedR\x11drift_or_conflict\"\xd8\x01\n" +
+	"\x05error\x18\b \x01(\x04R\x05errorJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03J\x04\b\x03\x10\x04J\x04\b\x04\x10\x05R\teffectiveR\vin_progressR\x06failedR\x11drift_or_conflict\"\x89\x02\n" +
 	"\x10LifecycleSummary\x12!\n" +
 	"\ftotal_agents\x18\x01 \x01(\x04R\vtotalAgents\x12!\n" +
 	"\factive_nodes\x18\x02 \x01(\x04R\vactiveNodes\x122\n" +
 	"\x15recently_enrolled_24h\x18\x03 \x01(\x04R\x13recentlyEnrolled24h\x12J\n" +
-	"\x0fby_trust_status\x18\x04 \x01(\v2\".arimms.fleet.v1.TrustStatusCountsR\rbyTrustStatus\"\x9b\x01\n" +
+	"\x0fby_trust_status\x18\x04 \x01(\v2\".arimms.fleet.v1.TrustStatusCountsR\rbyTrustStatus\x12/\n" +
+	"\x13pending_invitations\x18\x05 \x01(\x04R\x12pendingInvitations\"\x9b\x01\n" +
 	"\x13ConnectivitySummary\x12F\n" +
 	"\tby_status\x18\x01 \x01(\v2).arimms.fleet.v1.ConnectivityStatusCountsR\bbyStatus\x12\x1f\n" +
 	"\vonline_rate\x18\x02 \x01(\x01R\n" +
@@ -1400,7 +2080,21 @@ const file_arimms_fleet_v1_fleet_proto_rawDesc = "" +
 	"\fconnectivity\x18\f \x01(\v2$.arimms.fleet.v1.ConnectivitySummaryR\fconnectivity\x12K\n" +
 	"\rconfiguration\x18\r \x01(\v2%.arimms.fleet.v1.ConfigurationSummaryR\rconfigurationJ\x04\b\x02\x10\x03J\x04\b\x03\x10\x04J\x04\b\x04\x10\x05J\x04\b\x05\x10\x06J\x04\b\x06\x10\aJ\x04\b\a\x10\bJ\x04\b\b\x10\tJ\x04\b\t\x10\n" +
 	"J\x04\b\n" +
-	"\x10\vR\ftotal_agentsR\factive_nodesR\x14online_active_agentsR\x15offline_active_agentsR\"unknown_connectivity_active_agentsR\x10stale_agents_24hR\x15recently_enrolled_24hR\tby_statusR\x0fby_config_state*\xf0\x01\n" +
+	"\x10\vR\ftotal_agentsR\factive_nodesR\x14online_active_agentsR\x15offline_active_agentsR\"unknown_connectivity_active_agentsR\x10stale_agents_24hR\x15recently_enrolled_24hR\tby_statusR\x0fby_config_state*z\n" +
+	"\x12ConnectivityStatus\x12#\n" +
+	"\x1fCONNECTIVITY_STATUS_UNSPECIFIED\x10\x00\x12\x1e\n" +
+	"\x1aCONNECTIVITY_STATUS_ONLINE\x10\x01\x12\x1f\n" +
+	"\x1bCONNECTIVITY_STATUS_OFFLINE\x10\x02*p\n" +
+	"\x0fManagedByStatus\x12!\n" +
+	"\x1dMANAGED_BY_STATUS_UNSPECIFIED\x10\x00\x12\x1c\n" +
+	"\x18MANAGED_BY_STATUS_MANUAL\x10\x01\x12\x1c\n" +
+	"\x18MANAGED_BY_STATUS_POLICY\x10\x02*\x96\x01\n" +
+	"\vConfigState\x12\x1c\n" +
+	"\x18CONFIG_STATE_UNSPECIFIED\x10\x00\x12\x1b\n" +
+	"\x17CONFIG_STATE_UNASSIGNED\x10\x01\x12\x18\n" +
+	"\x14CONFIG_STATE_PENDING\x10\x02\x12\x1a\n" +
+	"\x16CONFIG_STATE_CONVERGED\x10\x03\x12\x16\n" +
+	"\x12CONFIG_STATE_ERROR\x10\x04*\xf0\x01\n" +
 	"\x19EnrollmentOperationStatus\x12+\n" +
 	"'ENROLLMENT_OPERATION_STATUS_UNSPECIFIED\x10\x00\x12'\n" +
 	"#ENROLLMENT_OPERATION_STATUS_PENDING\x10\x01\x12)\n" +
@@ -1411,7 +2105,7 @@ const file_arimms_fleet_v1_fleet_proto_rawDesc = "" +
 	"\x18TRUST_STATUS_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13TRUST_STATUS_ACTIVE\x10\x01\x12\x18\n" +
 	"\x14TRUST_STATUS_REVOKED\x10\x02\x12\x18\n" +
-	"\x14TRUST_STATUS_UNKNOWN\x10\x032\xc9\x05\n" +
+	"\x14TRUST_STATUS_UNKNOWN\x10\x032\xaf\x06\n" +
 	"\fFleetService\x12g\n" +
 	"\x10CreateInvitation\x12(.arimms.fleet.v1.CreateInvitationRequest\x1a).arimms.fleet.v1.CreateInvitationResponse\x12g\n" +
 	"\x10CancelInvitation\x12(.arimms.fleet.v1.CancelInvitationRequest\x1a).arimms.fleet.v1.CancelInvitationResponse\x12O\n" +
@@ -1420,7 +2114,8 @@ const file_arimms_fleet_v1_fleet_proto_rawDesc = "" +
 	"ListAgents\x12\".arimms.fleet.v1.ListAgentsRequest\x1a#.arimms.fleet.v1.ListAgentsResponse\x12s\n" +
 	"\x14GetActiveAgentByNode\x12,.arimms.fleet.v1.GetActiveAgentByNodeRequest\x1a-.arimms.fleet.v1.GetActiveAgentByNodeResponse\x12X\n" +
 	"\vRevokeAgent\x12#.arimms.fleet.v1.RevokeAgentRequest\x1a$.arimms.fleet.v1.RevokeAgentResponse\x12p\n" +
-	"\x13GetInventorySummary\x12+.arimms.fleet.v1.GetInventorySummaryRequest\x1a,.arimms.fleet.v1.GetInventorySummaryResponseB@Z>github.com/AR-IMMS/fleet-manager/internal/gen/fleet/v1;fleetv1b\x06proto3"
+	"\x13GetInventorySummary\x12+.arimms.fleet.v1.GetInventorySummaryRequest\x1a,.arimms.fleet.v1.GetInventorySummaryResponse\x12d\n" +
+	"\x0fListInvitations\x12'.arimms.fleet.v1.ListInvitationsRequest\x1a(.arimms.fleet.v1.ListInvitationsResponseB@Z>github.com/AR-IMMS/fleet-manager/internal/gen/fleet/v1;fleetv1b\x06proto3"
 
 var (
 	file_arimms_fleet_v1_fleet_proto_rawDescOnce sync.Once
@@ -1434,68 +2129,91 @@ func file_arimms_fleet_v1_fleet_proto_rawDescGZIP() []byte {
 	return file_arimms_fleet_v1_fleet_proto_rawDescData
 }
 
-var file_arimms_fleet_v1_fleet_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_arimms_fleet_v1_fleet_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
+var file_arimms_fleet_v1_fleet_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
+var file_arimms_fleet_v1_fleet_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
 var file_arimms_fleet_v1_fleet_proto_goTypes = []any{
-	(EnrollmentOperationStatus)(0),       // 0: arimms.fleet.v1.EnrollmentOperationStatus
-	(TrustStatus)(0),                     // 1: arimms.fleet.v1.TrustStatus
-	(*CreateInvitationRequest)(nil),      // 2: arimms.fleet.v1.CreateInvitationRequest
-	(*CreateInvitationResponse)(nil),     // 3: arimms.fleet.v1.CreateInvitationResponse
-	(*CancelInvitationRequest)(nil),      // 4: arimms.fleet.v1.CancelInvitationRequest
-	(*CancelInvitationResponse)(nil),     // 5: arimms.fleet.v1.CancelInvitationResponse
-	(*GetAgentRequest)(nil),              // 6: arimms.fleet.v1.GetAgentRequest
-	(*GetAgentResponse)(nil),             // 7: arimms.fleet.v1.GetAgentResponse
-	(*AgentView)(nil),                    // 8: arimms.fleet.v1.AgentView
-	(*ListAgentsRequest)(nil),            // 9: arimms.fleet.v1.ListAgentsRequest
-	(*ListAgentsResponse)(nil),           // 10: arimms.fleet.v1.ListAgentsResponse
-	(*GetActiveAgentByNodeRequest)(nil),  // 11: arimms.fleet.v1.GetActiveAgentByNodeRequest
-	(*GetActiveAgentByNodeResponse)(nil), // 12: arimms.fleet.v1.GetActiveAgentByNodeResponse
-	(*RevokeAgentRequest)(nil),           // 13: arimms.fleet.v1.RevokeAgentRequest
-	(*RevokeAgentResponse)(nil),          // 14: arimms.fleet.v1.RevokeAgentResponse
-	(*GetInventorySummaryRequest)(nil),   // 15: arimms.fleet.v1.GetInventorySummaryRequest
-	(*TrustStatusCounts)(nil),            // 16: arimms.fleet.v1.TrustStatusCounts
-	(*ConnectivityStatusCounts)(nil),     // 17: arimms.fleet.v1.ConnectivityStatusCounts
-	(*ConfigStateCounts)(nil),            // 18: arimms.fleet.v1.ConfigStateCounts
-	(*LifecycleSummary)(nil),             // 19: arimms.fleet.v1.LifecycleSummary
-	(*ConnectivitySummary)(nil),          // 20: arimms.fleet.v1.ConnectivitySummary
-	(*ConfigurationSummary)(nil),         // 21: arimms.fleet.v1.ConfigurationSummary
-	(*GetInventorySummaryResponse)(nil),  // 22: arimms.fleet.v1.GetInventorySummaryResponse
-	(*timestamppb.Timestamp)(nil),        // 23: google.protobuf.Timestamp
+	(ConnectivityStatus)(0),              // 0: arimms.fleet.v1.ConnectivityStatus
+	(ManagedByStatus)(0),                 // 1: arimms.fleet.v1.ManagedByStatus
+	(ConfigState)(0),                     // 2: arimms.fleet.v1.ConfigState
+	(EnrollmentOperationStatus)(0),       // 3: arimms.fleet.v1.EnrollmentOperationStatus
+	(TrustStatus)(0),                     // 4: arimms.fleet.v1.TrustStatus
+	(*CreateInvitationRequest)(nil),      // 5: arimms.fleet.v1.CreateInvitationRequest
+	(*CreateInvitationResponse)(nil),     // 6: arimms.fleet.v1.CreateInvitationResponse
+	(*CancelInvitationRequest)(nil),      // 7: arimms.fleet.v1.CancelInvitationRequest
+	(*CancelInvitationResponse)(nil),     // 8: arimms.fleet.v1.CancelInvitationResponse
+	(*ListInvitationsRequest)(nil),       // 9: arimms.fleet.v1.ListInvitationsRequest
+	(*InvitationSummary)(nil),            // 10: arimms.fleet.v1.InvitationSummary
+	(*ListInvitationsResponse)(nil),      // 11: arimms.fleet.v1.ListInvitationsResponse
+	(*GetAgentRequest)(nil),              // 12: arimms.fleet.v1.GetAgentRequest
+	(*GetAgentResponse)(nil),             // 13: arimms.fleet.v1.GetAgentResponse
+	(*AgentPolicyRef)(nil),               // 14: arimms.fleet.v1.AgentPolicyRef
+	(*AgentView)(nil),                    // 15: arimms.fleet.v1.AgentView
+	(*ListAgentsRequest)(nil),            // 16: arimms.fleet.v1.ListAgentsRequest
+	(*ListAgentsResponse)(nil),           // 17: arimms.fleet.v1.ListAgentsResponse
+	(*GetActiveAgentByNodeRequest)(nil),  // 18: arimms.fleet.v1.GetActiveAgentByNodeRequest
+	(*GetActiveAgentByNodeResponse)(nil), // 19: arimms.fleet.v1.GetActiveAgentByNodeResponse
+	(*RevokeAgentRequest)(nil),           // 20: arimms.fleet.v1.RevokeAgentRequest
+	(*RevokeAgentResponse)(nil),          // 21: arimms.fleet.v1.RevokeAgentResponse
+	(*GetInventorySummaryRequest)(nil),   // 22: arimms.fleet.v1.GetInventorySummaryRequest
+	(*TrustStatusCounts)(nil),            // 23: arimms.fleet.v1.TrustStatusCounts
+	(*ConnectivityStatusCounts)(nil),     // 24: arimms.fleet.v1.ConnectivityStatusCounts
+	(*ConfigStateCounts)(nil),            // 25: arimms.fleet.v1.ConfigStateCounts
+	(*LifecycleSummary)(nil),             // 26: arimms.fleet.v1.LifecycleSummary
+	(*ConnectivitySummary)(nil),          // 27: arimms.fleet.v1.ConnectivitySummary
+	(*ConfigurationSummary)(nil),         // 28: arimms.fleet.v1.ConfigurationSummary
+	(*GetInventorySummaryResponse)(nil),  // 29: arimms.fleet.v1.GetInventorySummaryResponse
+	(*timestamppb.Timestamp)(nil),        // 30: google.protobuf.Timestamp
 }
 var file_arimms_fleet_v1_fleet_proto_depIdxs = []int32{
-	0,  // 0: arimms.fleet.v1.CreateInvitationResponse.status:type_name -> arimms.fleet.v1.EnrollmentOperationStatus
-	23, // 1: arimms.fleet.v1.CreateInvitationResponse.expires_at:type_name -> google.protobuf.Timestamp
-	8,  // 2: arimms.fleet.v1.GetAgentResponse.agent:type_name -> arimms.fleet.v1.AgentView
-	1,  // 3: arimms.fleet.v1.AgentView.trust_status:type_name -> arimms.fleet.v1.TrustStatus
-	1,  // 4: arimms.fleet.v1.ListAgentsRequest.trust_status:type_name -> arimms.fleet.v1.TrustStatus
-	8,  // 5: arimms.fleet.v1.ListAgentsResponse.items:type_name -> arimms.fleet.v1.AgentView
-	8,  // 6: arimms.fleet.v1.GetActiveAgentByNodeResponse.agent:type_name -> arimms.fleet.v1.AgentView
-	16, // 7: arimms.fleet.v1.LifecycleSummary.by_trust_status:type_name -> arimms.fleet.v1.TrustStatusCounts
-	17, // 8: arimms.fleet.v1.ConnectivitySummary.by_status:type_name -> arimms.fleet.v1.ConnectivityStatusCounts
-	18, // 9: arimms.fleet.v1.ConfigurationSummary.by_state:type_name -> arimms.fleet.v1.ConfigStateCounts
-	23, // 10: arimms.fleet.v1.GetInventorySummaryResponse.generated_at:type_name -> google.protobuf.Timestamp
-	19, // 11: arimms.fleet.v1.GetInventorySummaryResponse.lifecycle:type_name -> arimms.fleet.v1.LifecycleSummary
-	20, // 12: arimms.fleet.v1.GetInventorySummaryResponse.connectivity:type_name -> arimms.fleet.v1.ConnectivitySummary
-	21, // 13: arimms.fleet.v1.GetInventorySummaryResponse.configuration:type_name -> arimms.fleet.v1.ConfigurationSummary
-	2,  // 14: arimms.fleet.v1.FleetService.CreateInvitation:input_type -> arimms.fleet.v1.CreateInvitationRequest
-	4,  // 15: arimms.fleet.v1.FleetService.CancelInvitation:input_type -> arimms.fleet.v1.CancelInvitationRequest
-	6,  // 16: arimms.fleet.v1.FleetService.GetAgent:input_type -> arimms.fleet.v1.GetAgentRequest
-	9,  // 17: arimms.fleet.v1.FleetService.ListAgents:input_type -> arimms.fleet.v1.ListAgentsRequest
-	11, // 18: arimms.fleet.v1.FleetService.GetActiveAgentByNode:input_type -> arimms.fleet.v1.GetActiveAgentByNodeRequest
-	13, // 19: arimms.fleet.v1.FleetService.RevokeAgent:input_type -> arimms.fleet.v1.RevokeAgentRequest
-	15, // 20: arimms.fleet.v1.FleetService.GetInventorySummary:input_type -> arimms.fleet.v1.GetInventorySummaryRequest
-	3,  // 21: arimms.fleet.v1.FleetService.CreateInvitation:output_type -> arimms.fleet.v1.CreateInvitationResponse
-	5,  // 22: arimms.fleet.v1.FleetService.CancelInvitation:output_type -> arimms.fleet.v1.CancelInvitationResponse
-	7,  // 23: arimms.fleet.v1.FleetService.GetAgent:output_type -> arimms.fleet.v1.GetAgentResponse
-	10, // 24: arimms.fleet.v1.FleetService.ListAgents:output_type -> arimms.fleet.v1.ListAgentsResponse
-	12, // 25: arimms.fleet.v1.FleetService.GetActiveAgentByNode:output_type -> arimms.fleet.v1.GetActiveAgentByNodeResponse
-	14, // 26: arimms.fleet.v1.FleetService.RevokeAgent:output_type -> arimms.fleet.v1.RevokeAgentResponse
-	22, // 27: arimms.fleet.v1.FleetService.GetInventorySummary:output_type -> arimms.fleet.v1.GetInventorySummaryResponse
-	21, // [21:28] is the sub-list for method output_type
-	14, // [14:21] is the sub-list for method input_type
-	14, // [14:14] is the sub-list for extension type_name
-	14, // [14:14] is the sub-list for extension extendee
-	0,  // [0:14] is the sub-list for field type_name
+	3,  // 0: arimms.fleet.v1.CreateInvitationResponse.status:type_name -> arimms.fleet.v1.EnrollmentOperationStatus
+	30, // 1: arimms.fleet.v1.CreateInvitationResponse.expires_at:type_name -> google.protobuf.Timestamp
+	3,  // 2: arimms.fleet.v1.ListInvitationsRequest.status:type_name -> arimms.fleet.v1.EnrollmentOperationStatus
+	3,  // 3: arimms.fleet.v1.InvitationSummary.status:type_name -> arimms.fleet.v1.EnrollmentOperationStatus
+	30, // 4: arimms.fleet.v1.InvitationSummary.expires_at:type_name -> google.protobuf.Timestamp
+	30, // 5: arimms.fleet.v1.InvitationSummary.created_at:type_name -> google.protobuf.Timestamp
+	10, // 6: arimms.fleet.v1.ListInvitationsResponse.items:type_name -> arimms.fleet.v1.InvitationSummary
+	15, // 7: arimms.fleet.v1.GetAgentResponse.agent:type_name -> arimms.fleet.v1.AgentView
+	4,  // 8: arimms.fleet.v1.AgentView.trust_status:type_name -> arimms.fleet.v1.TrustStatus
+	0,  // 9: arimms.fleet.v1.AgentView.connectivity:type_name -> arimms.fleet.v1.ConnectivityStatus
+	1,  // 10: arimms.fleet.v1.AgentView.managed_by:type_name -> arimms.fleet.v1.ManagedByStatus
+	30, // 11: arimms.fleet.v1.AgentView.last_seen_at:type_name -> google.protobuf.Timestamp
+	2,  // 12: arimms.fleet.v1.AgentView.config_state:type_name -> arimms.fleet.v1.ConfigState
+	30, // 13: arimms.fleet.v1.AgentView.started_at:type_name -> google.protobuf.Timestamp
+	14, // 14: arimms.fleet.v1.AgentView.policy:type_name -> arimms.fleet.v1.AgentPolicyRef
+	4,  // 15: arimms.fleet.v1.ListAgentsRequest.trust_status:type_name -> arimms.fleet.v1.TrustStatus
+	0,  // 16: arimms.fleet.v1.ListAgentsRequest.connectivity:type_name -> arimms.fleet.v1.ConnectivityStatus
+	1,  // 17: arimms.fleet.v1.ListAgentsRequest.managed_by:type_name -> arimms.fleet.v1.ManagedByStatus
+	2,  // 18: arimms.fleet.v1.ListAgentsRequest.config_state:type_name -> arimms.fleet.v1.ConfigState
+	15, // 19: arimms.fleet.v1.ListAgentsResponse.items:type_name -> arimms.fleet.v1.AgentView
+	15, // 20: arimms.fleet.v1.GetActiveAgentByNodeResponse.agent:type_name -> arimms.fleet.v1.AgentView
+	23, // 21: arimms.fleet.v1.LifecycleSummary.by_trust_status:type_name -> arimms.fleet.v1.TrustStatusCounts
+	24, // 22: arimms.fleet.v1.ConnectivitySummary.by_status:type_name -> arimms.fleet.v1.ConnectivityStatusCounts
+	25, // 23: arimms.fleet.v1.ConfigurationSummary.by_state:type_name -> arimms.fleet.v1.ConfigStateCounts
+	30, // 24: arimms.fleet.v1.GetInventorySummaryResponse.generated_at:type_name -> google.protobuf.Timestamp
+	26, // 25: arimms.fleet.v1.GetInventorySummaryResponse.lifecycle:type_name -> arimms.fleet.v1.LifecycleSummary
+	27, // 26: arimms.fleet.v1.GetInventorySummaryResponse.connectivity:type_name -> arimms.fleet.v1.ConnectivitySummary
+	28, // 27: arimms.fleet.v1.GetInventorySummaryResponse.configuration:type_name -> arimms.fleet.v1.ConfigurationSummary
+	5,  // 28: arimms.fleet.v1.FleetService.CreateInvitation:input_type -> arimms.fleet.v1.CreateInvitationRequest
+	7,  // 29: arimms.fleet.v1.FleetService.CancelInvitation:input_type -> arimms.fleet.v1.CancelInvitationRequest
+	12, // 30: arimms.fleet.v1.FleetService.GetAgent:input_type -> arimms.fleet.v1.GetAgentRequest
+	16, // 31: arimms.fleet.v1.FleetService.ListAgents:input_type -> arimms.fleet.v1.ListAgentsRequest
+	18, // 32: arimms.fleet.v1.FleetService.GetActiveAgentByNode:input_type -> arimms.fleet.v1.GetActiveAgentByNodeRequest
+	20, // 33: arimms.fleet.v1.FleetService.RevokeAgent:input_type -> arimms.fleet.v1.RevokeAgentRequest
+	22, // 34: arimms.fleet.v1.FleetService.GetInventorySummary:input_type -> arimms.fleet.v1.GetInventorySummaryRequest
+	9,  // 35: arimms.fleet.v1.FleetService.ListInvitations:input_type -> arimms.fleet.v1.ListInvitationsRequest
+	6,  // 36: arimms.fleet.v1.FleetService.CreateInvitation:output_type -> arimms.fleet.v1.CreateInvitationResponse
+	8,  // 37: arimms.fleet.v1.FleetService.CancelInvitation:output_type -> arimms.fleet.v1.CancelInvitationResponse
+	13, // 38: arimms.fleet.v1.FleetService.GetAgent:output_type -> arimms.fleet.v1.GetAgentResponse
+	17, // 39: arimms.fleet.v1.FleetService.ListAgents:output_type -> arimms.fleet.v1.ListAgentsResponse
+	19, // 40: arimms.fleet.v1.FleetService.GetActiveAgentByNode:output_type -> arimms.fleet.v1.GetActiveAgentByNodeResponse
+	21, // 41: arimms.fleet.v1.FleetService.RevokeAgent:output_type -> arimms.fleet.v1.RevokeAgentResponse
+	29, // 42: arimms.fleet.v1.FleetService.GetInventorySummary:output_type -> arimms.fleet.v1.GetInventorySummaryResponse
+	11, // 43: arimms.fleet.v1.FleetService.ListInvitations:output_type -> arimms.fleet.v1.ListInvitationsResponse
+	36, // [36:44] is the sub-list for method output_type
+	28, // [28:36] is the sub-list for method input_type
+	28, // [28:28] is the sub-list for extension type_name
+	28, // [28:28] is the sub-list for extension extendee
+	0,  // [0:28] is the sub-list for field type_name
 }
 
 func init() { file_arimms_fleet_v1_fleet_proto_init() }
@@ -1504,16 +2222,19 @@ func file_arimms_fleet_v1_fleet_proto_init() {
 		return
 	}
 	file_arimms_fleet_v1_fleet_proto_msgTypes[0].OneofWrappers = []any{}
+	file_arimms_fleet_v1_fleet_proto_msgTypes[4].OneofWrappers = []any{}
+	file_arimms_fleet_v1_fleet_proto_msgTypes[5].OneofWrappers = []any{}
 	file_arimms_fleet_v1_fleet_proto_msgTypes[6].OneofWrappers = []any{}
-	file_arimms_fleet_v1_fleet_proto_msgTypes[7].OneofWrappers = []any{}
-	file_arimms_fleet_v1_fleet_proto_msgTypes[8].OneofWrappers = []any{}
+	file_arimms_fleet_v1_fleet_proto_msgTypes[10].OneofWrappers = []any{}
+	file_arimms_fleet_v1_fleet_proto_msgTypes[11].OneofWrappers = []any{}
+	file_arimms_fleet_v1_fleet_proto_msgTypes[12].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_arimms_fleet_v1_fleet_proto_rawDesc), len(file_arimms_fleet_v1_fleet_proto_rawDesc)),
-			NumEnums:      2,
-			NumMessages:   21,
+			NumEnums:      5,
+			NumMessages:   25,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

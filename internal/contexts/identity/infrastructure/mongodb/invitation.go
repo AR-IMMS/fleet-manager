@@ -58,6 +58,7 @@ func (s *MongoEnrollmentStore) CreateInvitation(ctx context.Context, invitation 
 			InvitationID: invitation.InvitationID,
 			TokenHash:    tokenDigest(invitation.Secret),
 			Status:       string(invitation.Status), ExpiresAt: invitation.ExpiresAt,
+			CreatedAt: s.clock(),
 		}
 		if _, insertErr := collection.InsertOne(txCtx, stored); insertErr != nil {
 			// Resolve a concurrent insert after the transaction aborts. The

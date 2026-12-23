@@ -10,7 +10,10 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
-const rolloutAssignmentsCollectionName = "fleet_assignments"
+const (
+	rolloutAssignmentsCollectionName = "fleet_assignments"
+	rolloutPoliciesCollectionName    = "fleet_policies"
+)
 
 var unixEpochUTC = time.Unix(0, 0).UTC()
 
@@ -65,6 +68,17 @@ func (s *MongoEnrollmentStore) GetInventorySummary(
 	summary := domain.InventorySummary{
 		GeneratedAt: now.UTC(),
 	}
+	pendingInvitations, err := s.database.Collection(invitationsCollectionName).CountDocuments(
+		ctx,
+		bson.M{
+			"status":     string(domain.InvitationPending),
+			"expires_at": bson.M{"$gt": now.UTC()},
+		},
+	)
+	if err != nil {
+		return domain.InventorySummary{}, errEnrollmentStoreUnavailable
+	}
+	summary.Lifecycle.PendingInvitations = nonNegativeUint64(pendingInvitations)
 	if len(rows) == 0 {
 		return summary, nil
 	}
