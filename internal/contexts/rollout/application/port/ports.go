@@ -145,6 +145,30 @@ type DeploymentStore interface {
 	UpdateTarget(ctx context.Context, deploymentID, agentID string, update DeploymentTargetUpdate) (domain.Deployment, bool, error)
 }
 
+// DeploymentTargetListQuery controls ascending cursor-paginated listing of targets in one Deployment.
+type DeploymentTargetListQuery struct {
+	DeploymentID    string
+	Cursor          string
+	Limit           int
+	HasWaveIndex    bool
+	WaveIndex       int
+	State           domain.TargetState
+	AssignmentState domain.AssignmentState
+}
+
+// DeploymentTargetPage holds one page of DeploymentTarget items and an opaque next cursor.
+type DeploymentTargetPage struct {
+	Items      []domain.DeploymentTarget
+	NextCursor string
+}
+
+// DeploymentLifecycleStore supports atomic cancel/resume transitions and paginated target reads.
+type DeploymentLifecycleStore interface {
+	CancelDeployment(ctx context.Context, deploymentID string, updatedAt time.Time) (domain.Deployment, error)
+	ResumeDeployment(ctx context.Context, deploymentID string, updatedAt time.Time) (domain.Deployment, error)
+	ListTargets(ctx context.Context, query DeploymentTargetListQuery) (DeploymentTargetPage, error)
+}
+
 // StagedDeploymentStore optionally supports scheduled and multi-wave progression queries.
 type StagedDeploymentStore interface {
 	ListActiveStaged(ctx context.Context) ([]domain.Deployment, error)
