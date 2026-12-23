@@ -96,10 +96,12 @@ func wireRolloutRuntime(
 		resources.add("deployment dispatcher", directDepDispatcher.Stop)
 	}
 
+	agentDirectory := rolloutadapters.IdentityAgentDirectory{Registry: registry, Reader: observationStore}
 	deploymentUC := rolloutusecase.DeploymentUseCase{
 		Revisions:      revisionReader,
 		Deployments:    deploymentStore,
 		Assignments:    rolloutStore,
+		Agents:         agentDirectory,
 		Reconciler:     rolloutDispatcher,
 		Runner:         deploymentDispatcher,
 		MaxConcurrency: rolloutdomain.DefaultBulkFanOutConcurrency,
@@ -109,7 +111,6 @@ func wireRolloutRuntime(
 	if policyStoreErr != nil {
 		return rolloutRuntimeDeps{}, fmt.Errorf("initialize policy store: %w", policyStoreErr)
 	}
-	agentDirectory := rolloutadapters.IdentityAgentDirectory{Registry: registry, Reader: observationStore}
 	policyUC := rolloutusecase.PolicyUseCase{
 		Policies:   policyStore,
 		Revisions:  revisionReader,
