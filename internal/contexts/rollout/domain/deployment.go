@@ -23,7 +23,16 @@ const (
 	DeploymentStatusScheduled             DeploymentStatus = "SCHEDULED"
 	DeploymentStatusPaused                DeploymentStatus = "PAUSED"
 	DeploymentStatusRolledBack            DeploymentStatus = "ROLLED_BACK"
+	DeploymentStatusCancelled             DeploymentStatus = "CANCELLED"
 )
+
+// IsTerminal reports whether the deployment has reached a final lifecycle state.
+func (s DeploymentStatus) IsTerminal() bool {
+	return s == DeploymentStatusCompleted ||
+		s == DeploymentStatusCompletedWithFailures ||
+		s == DeploymentStatusRolledBack ||
+		s == DeploymentStatusCancelled
+}
 
 const (
 	StrategyImmediate = "immediate"
@@ -48,12 +57,15 @@ const (
 	SkipReasonOwnedByManual          = "OWNED_BY_MANUAL"
 	SkipReasonAgentNotFoundOrRevoked = "AGENT_NOT_FOUND_OR_REVOKED"
 	SkipReasonIncompatibleRuntime    = "INCOMPATIBLE_RUNTIME"
+	SkipReasonDeploymentCancelled    = "DEPLOYMENT_CANCELLED"
 
-	MaxDeploymentTargets         = 10000
-	MaxIdempotencyKeyLength      = 128
-	DefaultDeploymentListLimit   = 20
-	MaxDeploymentListLimit       = 100
-	DefaultBulkFanOutConcurrency = 8
+	MaxDeploymentTargets           = 10000
+	MaxIdempotencyKeyLength        = 128
+	DefaultDeploymentListLimit     = 20
+	MaxDeploymentListLimit         = 100
+	DefaultDeploymentTargetListLim = 50
+	MaxDeploymentTargetListLimit   = 100
+	DefaultBulkFanOutConcurrency   = 8
 )
 
 var (
@@ -61,6 +73,8 @@ var (
 	ErrDeploymentTargetNotFound   = errors.New("deployment target not found")
 	ErrIdempotencyConflict        = errors.New("idempotency key already used with a different request payload")
 	ErrDeploymentOwnershipChanged = errors.New("agent assignment is no longer owned by this deployment")
+	ErrDeploymentNotPaused        = errors.New("deployment is not paused")
+	ErrDeploymentAlreadyTerminal  = errors.New("deployment is already in a terminal state")
 )
 
 // ErrCanaryAndRingRollout rejects canary percentage or ring rollout strategies in v0.1.
@@ -106,11 +120,13 @@ func ErrDistributedAtomicRollback() error {
 // DeploymentTarget captures the frozen dispatch state and dynamic convergence join for one Agent.
 type DeploymentTarget struct {
 	AgentID            string
+	Hostname           string
 	ManagedBy          ManagedBy
 	State              TargetState
 	AssignmentState    AssignmentState
 	SkipReason         string
 	PreviousRevisionID string
+	CanRollback        bool
 	LastError          string
 	WaveIndex          int
 	UpdatedAt          time.Time
@@ -402,6 +418,39 @@ func ComputeDeploymentSummary(targets []DeploymentTarget) (DeploymentSummary, De
 	}
 }
 
+// CanResume reports whether a deployment may transition back to IN_PROGRESS.
+func (d Deployment) CanResume() bool {
+	return d.Status == DeploymentStatusPaused
+}
+
+// CanCancel reports whether a deployment may transition to CANCELLED.
+func (d Deployment) CanCancel() bool {
+	return d.Status == DeploymentStatusScheduled ||
+		d.Status == DeploymentStatusPaused ||
+		d.Status == DeploymentStatusInProgress
+}
+
+// ApplyCancellation transitions QUEUED targets to SKIPPED (DEPLOYMENT_CANCELLED),
+// preserves DISPATCHED and already-SKIPPED targets, sets status to CANCELLED, and returns
+// the number of QUEUED targets cancelled.
+func (d *Deployment) ApplyCancellation(now time.Time) int {
+	ts := now.UTC()
+	cancelled := 0
+	for i := range d.Targets {
+		if d.Targets[i].State == TargetStateQueued {
+			d.Targets[i].State = TargetStateSkipped
+			d.Targets[i].SkipReason = SkipReasonDeploymentCancelled
+			d.Targets[i].UpdatedAt = ts
+			cancelled++
+		}
+	}
+	d.Summary, _ = ComputeDeploymentSummary(d.Targets)
+	d.Status = DeploymentStatusCancelled
+	d.PausedReason = ""
+	d.UpdatedAt = ts
+	return cancelled
+}
+
 // EnrichDeploymentWithAssignments dynamically joins DISPATCHED targets with active Assignment states.
 func EnrichDeploymentWithAssignments(dep *Deployment, assignments map[string]Assignment) {
 	if dep == nil {
@@ -422,7 +471,10 @@ func EnrichDeploymentWithAssignments(dep *Deployment, assignments map[string]Ass
 	}
 	prevStatus := dep.Status
 	dep.Summary, dep.Status = ComputeDeploymentSummary(dep.Targets)
-	if prevStatus == DeploymentStatusScheduled || prevStatus == DeploymentStatusPaused || prevStatus == DeploymentStatusRolledBack {
+	if prevStatus == DeploymentStatusScheduled ||
+		prevStatus == DeploymentStatusPaused ||
+		prevStatus == DeploymentStatusRolledBack ||
+		prevStatus == DeploymentStatusCancelled {
 		dep.Status = prevStatus
 	}
 }

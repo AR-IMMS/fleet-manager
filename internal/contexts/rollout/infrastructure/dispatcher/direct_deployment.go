@@ -52,6 +52,11 @@ func (d *DirectDeploymentDispatcher) StartDeployment(_ context.Context, cmd port
 				defer func() { <-sem }()
 				runCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 				defer cancel()
+				if dep, err := d.store.GetByID(runCtx, cmd.DeploymentID); err == nil {
+					if dep.Status == domain.DeploymentStatusCancelled || dep.Status == domain.DeploymentStatusPaused {
+						return
+					}
+				}
 				assignment, err := d.reconciler.Assign(runCtx, port.AssignCommand{
 					AgentID:        id,
 					RevisionID:     cmd.RevisionID,

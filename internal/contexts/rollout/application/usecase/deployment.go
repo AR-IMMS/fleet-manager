@@ -50,11 +50,26 @@ type RollbackDeploymentTargetResult struct {
 	Assignment   domain.Assignment
 }
 
+// ResumeDeploymentRequest validates resuming a PAUSED Deployment.
+type ResumeDeploymentRequest struct {
+	DeploymentID   string
+	ActorID        string
+	IdempotencyKey string
+}
+
+// CancelDeploymentRequest validates cancelling a non-terminal Deployment.
+type CancelDeploymentRequest struct {
+	DeploymentID   string
+	ActorID        string
+	IdempotencyKey string
+}
+
 // DeploymentUseCase manages bulk deployment snapshots, dynamic assignment joins, and target rollback.
 type DeploymentUseCase struct {
 	Revisions      port.RevisionReader
 	Deployments    port.DeploymentStore
 	Assignments    port.AssignmentStore
+	Agents         port.AgentDirectoryPort
 	Reconciler     port.ReconcilerDispatcher
 	Runner         port.DeploymentDispatcher
 	MaxConcurrency int
@@ -202,7 +217,8 @@ func (uc DeploymentUseCase) List(ctx context.Context, query port.DeploymentListQ
 		query.Status != domain.DeploymentStatusCompletedWithFailures &&
 		query.Status != domain.DeploymentStatusScheduled &&
 		query.Status != domain.DeploymentStatusPaused &&
-		query.Status != domain.DeploymentStatusRolledBack {
+		query.Status != domain.DeploymentStatusRolledBack &&
+		query.Status != domain.DeploymentStatusCancelled {
 		return port.DeploymentPage{}, fmt.Errorf("%w: unsupported deployment status %q", domain.ErrInvalidRequest, query.Status)
 	}
 	if query.Limit <= 0 {
@@ -241,6 +257,414 @@ func (uc DeploymentUseCase) List(ctx context.Context, query port.DeploymentListQ
 	}
 	page.Items = filtered
 	return page, nil
+}
+
+// ListTargets returns ascending agent_id cursor-paginated targets for one Deployment,
+// enriched with live assignment state, rollback eligibility, and agent hostname for the page only.
+func (uc DeploymentUseCase) ListTargets(ctx context.Context, query port.DeploymentTargetListQuery) (port.DeploymentTargetPage, error) {
+	if ctx == nil {
+		return port.DeploymentTargetPage{}, fmt.Errorf("%w: context is required", domain.ErrInvalidRequest)
+	}
+	if uc.Deployments == nil {
+		return port.DeploymentTargetPage{}, fmt.Errorf("%w: deployment store is not configured", domain.ErrStoreUnavailable)
+	}
+	if !domain.IsValidUUID(query.DeploymentID) {
+		return port.DeploymentTargetPage{}, fmt.Errorf("%w: deployment_id must be a canonical lowercase UUID", domain.ErrInvalidRequest)
+	}
+	if query.Cursor != "" && !domain.IsValidUUID(query.Cursor) {
+		return port.DeploymentTargetPage{}, fmt.Errorf("%w: invalid deployment target cursor", domain.ErrInvalidRequest)
+	}
+	if query.HasWaveIndex && query.WaveIndex < 0 {
+		return port.DeploymentTargetPage{}, fmt.Errorf("%w: wave_index must be >= 0", domain.ErrInvalidRequest)
+	}
+	if query.State != "" &&
+		query.State != domain.TargetStateQueued &&
+		query.State != domain.TargetStateDispatched &&
+		query.State != domain.TargetStateSkipped {
+		return port.DeploymentTargetPage{}, fmt.Errorf("%w: unsupported target state %q", domain.ErrInvalidRequest, query.State)
+	}
+	if query.AssignmentState != "" &&
+		query.AssignmentState != domain.AssignmentStatePending &&
+		query.AssignmentState != domain.AssignmentStateConverged &&
+		query.AssignmentState != domain.AssignmentStateError {
+		return port.DeploymentTargetPage{}, fmt.Errorf("%w: unsupported assignment_state %q", domain.ErrInvalidRequest, query.AssignmentState)
+	}
+	if query.Limit <= 0 {
+		query.Limit = domain.DefaultDeploymentTargetListLim
+	} else if query.Limit > domain.MaxDeploymentTargetListLimit {
+		query.Limit = domain.MaxDeploymentTargetListLimit
+	}
+
+	// Ensure deployment exists before returning an empty target page.
+	var cachedDep *domain.Deployment
+	lifecycle, hasLifecycle := uc.Deployments.(port.DeploymentLifecycleStore)
+	dep, err := uc.Deployments.GetByID(ctx, query.DeploymentID)
+	if err != nil {
+		return port.DeploymentTargetPage{}, err
+	}
+	if !hasLifecycle {
+		cachedDep = &dep
+	}
+
+	effectiveQuery := query
+	if query.AssignmentState != "" {
+		// Only DISPATCHED targets have an assignment_state.
+		if query.State != "" && query.State != domain.TargetStateDispatched {
+			return port.DeploymentTargetPage{Items: []domain.DeploymentTarget{}}, nil
+		}
+		effectiveQuery.State = domain.TargetStateDispatched
+	}
+
+	var matched []domain.DeploymentTarget
+	var nextCursor string
+	var assignments map[string]domain.Assignment
+
+	if hasLifecycle && query.AssignmentState == "" {
+		page, err := lifecycle.ListTargets(ctx, effectiveQuery)
+		if err != nil {
+			return port.DeploymentTargetPage{}, err
+		}
+		matched = page.Items
+		nextCursor = page.NextCursor
+		assignments, err = uc.loadAssignmentsForTargets(ctx, matched)
+		if err != nil {
+			return port.DeploymentTargetPage{}, err
+		}
+	} else {
+		assignments = map[string]domain.Assignment{}
+		cursor := effectiveQuery.Cursor
+		chunkLimit := effectiveQuery.Limit
+		if query.AssignmentState != "" {
+			chunkLimit = domain.MaxDeploymentTargetListLimit
+		}
+		for {
+			var chunk port.DeploymentTargetPage
+			var err error
+			if hasLifecycle {
+				chunkQuery := effectiveQuery
+				chunkQuery.Cursor = cursor
+				chunkQuery.Limit = chunkLimit
+				chunk, err = lifecycle.ListTargets(ctx, chunkQuery)
+				if err != nil {
+					return port.DeploymentTargetPage{}, err
+				}
+			} else {
+				chunk = filterTargetsInMemory(cachedDep.Targets, effectiveQuery, cursor)
+			}
+			chunkAssignments, err := uc.loadAssignmentsForTargets(ctx, chunk.Items)
+			if err != nil {
+				return port.DeploymentTargetPage{}, err
+			}
+			for id, a := range chunkAssignments {
+				assignments[id] = a
+			}
+			for i := range chunk.Items {
+				t := chunk.Items[i]
+				if t.State == domain.TargetStateDispatched {
+					if a, ok := chunkAssignments[t.AgentID]; ok {
+						t.AssignmentState = a.DeriveState()
+						if a.LastError != "" {
+							t.LastError = a.LastError
+						}
+					} else {
+						t.AssignmentState = domain.AssignmentStatePending
+					}
+				}
+				if query.AssignmentState != "" && t.AssignmentState != query.AssignmentState {
+					continue
+				}
+				if len(matched) == query.Limit {
+					nextCursor = matched[len(matched)-1].AgentID
+					break
+				}
+				matched = append(matched, t)
+			}
+			if nextCursor != "" || chunk.NextCursor == "" || !hasLifecycle {
+				break
+			}
+			cursor = chunk.NextCursor
+		}
+	}
+
+	hostnames := uc.resolveHostnames(ctx, matched)
+	for i := range matched {
+		if matched[i].State == domain.TargetStateDispatched {
+			active, hasActive := assignments[matched[i].AgentID]
+			if hasActive {
+				matched[i].AssignmentState = active.DeriveState()
+				if active.LastError != "" {
+					matched[i].LastError = active.LastError
+				}
+			} else {
+				matched[i].AssignmentState = domain.AssignmentStatePending
+			}
+			prevRev := matched[i].PreviousRevisionID
+			if prevRev == "" && hasActive {
+				prevRev = active.PreviousRevisionID
+			}
+			owned := !hasActive || (active.ManagedBy == domain.ManagedByManual && active.OwnerID == query.DeploymentID)
+			matched[i].CanRollback = prevRev != "" && owned
+		}
+		if host, ok := hostnames[matched[i].AgentID]; ok && host != "" {
+			matched[i].Hostname = host
+		}
+	}
+	return port.DeploymentTargetPage{
+		Items:      matched,
+		NextCursor: nextCursor,
+	}, nil
+}
+
+// Resume transitions a PAUSED Deployment back to IN_PROGRESS and dispatches remaining QUEUED targets.
+func (uc DeploymentUseCase) Resume(ctx context.Context, req ResumeDeploymentRequest) (domain.Deployment, error) {
+	if ctx == nil {
+		return domain.Deployment{}, fmt.Errorf("%w: context is required", domain.ErrInvalidRequest)
+	}
+	if uc.Deployments == nil || uc.Runner == nil {
+		return domain.Deployment{}, fmt.Errorf("%w: deployment dependencies are incomplete", domain.ErrStoreUnavailable)
+	}
+	if !domain.IsValidUUID(req.DeploymentID) {
+		return domain.Deployment{}, fmt.Errorf("%w: deployment_id must be a canonical lowercase UUID", domain.ErrInvalidRequest)
+	}
+	if err := domain.ValidateActorID(req.ActorID); err != nil {
+		return domain.Deployment{}, err
+	}
+	if err := domain.ValidateIdempotencyKey(req.IdempotencyKey); err != nil {
+		return domain.Deployment{}, err
+	}
+
+	now := uc.nowUTC()
+	var dep domain.Deployment
+	var err error
+	if lifecycle, ok := uc.Deployments.(port.DeploymentLifecycleStore); ok {
+		dep, err = lifecycle.ResumeDeployment(ctx, req.DeploymentID, now)
+		if err != nil {
+			return domain.Deployment{}, err
+		}
+	} else {
+		dep, err = uc.Deployments.GetByID(ctx, req.DeploymentID)
+		if err != nil {
+			return domain.Deployment{}, err
+		}
+		if !dep.CanResume() {
+			return domain.Deployment{}, domain.ErrDeploymentNotPaused
+		}
+		if staged, ok := uc.Deployments.(port.StagedDeploymentStore); ok {
+			if err := staged.UpdateDeploymentProgress(ctx, dep.DeploymentID, domain.DeploymentStatusInProgress, dep.CurrentWave, "", now); err != nil {
+				return domain.Deployment{}, err
+			}
+		}
+		dep.Status = domain.DeploymentStatusInProgress
+		dep.PausedReason = ""
+		dep.UpdatedAt = now
+	}
+
+	queuedIDs, targetWave := nextQueuedWaveTargets(dep)
+	if len(queuedIDs) > 0 {
+		if targetWave != dep.CurrentWave {
+			dep.CurrentWave = targetWave
+			if staged, ok := uc.Deployments.(port.StagedDeploymentStore); ok {
+				if err := staged.UpdateDeploymentProgress(ctx, dep.DeploymentID, domain.DeploymentStatusInProgress, targetWave, "", now); err != nil {
+					return domain.Deployment{}, err
+				}
+			}
+		}
+		if err := uc.dispatchTargets(ctx, dep, queuedIDs); err != nil {
+			return domain.Deployment{}, err
+		}
+	}
+
+	if uc.Audit != nil {
+		uc.Audit(ctx, "fleet.deployment.resumed", "fleet.deployment", dep.DeploymentID, map[string]string{
+			"actor_id":        req.ActorID,
+			"idempotency_key": req.IdempotencyKey,
+			"wave":            fmt.Sprintf("%d", dep.CurrentWave),
+			"queued_dispatch": fmt.Sprintf("%d", len(queuedIDs)),
+		})
+	}
+	if uc.Assignments != nil && len(dep.Targets) > 0 {
+		ids := collectDispatchedAgentIDs([]domain.Deployment{dep})
+		if len(ids) > 0 {
+			assignments, aErr := uc.Assignments.FindByAgentIDs(ctx, ids)
+			if aErr != nil {
+				return domain.Deployment{}, aErr
+			}
+			domain.EnrichDeploymentWithAssignments(&dep, assignments)
+		} else {
+			domain.EnrichDeploymentWithAssignments(&dep, nil)
+		}
+	}
+	return dep, nil
+}
+
+// Cancel transitions a SCHEDULED, PAUSED, or IN_PROGRESS Deployment to CANCELLED and skips remaining QUEUED targets.
+func (uc DeploymentUseCase) Cancel(ctx context.Context, req CancelDeploymentRequest) (domain.Deployment, error) {
+	if ctx == nil {
+		return domain.Deployment{}, fmt.Errorf("%w: context is required", domain.ErrInvalidRequest)
+	}
+	if uc.Deployments == nil {
+		return domain.Deployment{}, fmt.Errorf("%w: deployment store is not configured", domain.ErrStoreUnavailable)
+	}
+	if !domain.IsValidUUID(req.DeploymentID) {
+		return domain.Deployment{}, fmt.Errorf("%w: deployment_id must be a canonical lowercase UUID", domain.ErrInvalidRequest)
+	}
+	if err := domain.ValidateActorID(req.ActorID); err != nil {
+		return domain.Deployment{}, err
+	}
+	if err := domain.ValidateIdempotencyKey(req.IdempotencyKey); err != nil {
+		return domain.Deployment{}, err
+	}
+
+	now := uc.nowUTC()
+	var dep domain.Deployment
+	var err error
+	if lifecycle, ok := uc.Deployments.(port.DeploymentLifecycleStore); ok {
+		dep, err = lifecycle.CancelDeployment(ctx, req.DeploymentID, now)
+		if err != nil {
+			return domain.Deployment{}, err
+		}
+	} else {
+		dep, err = uc.Deployments.GetByID(ctx, req.DeploymentID)
+		if err != nil {
+			return domain.Deployment{}, err
+		}
+		if !dep.CanCancel() {
+			return domain.Deployment{}, domain.ErrDeploymentAlreadyTerminal
+		}
+		for _, t := range dep.Targets {
+			if t.State == domain.TargetStateQueued {
+				_, _, uErr := uc.Deployments.UpdateTarget(ctx, dep.DeploymentID, t.AgentID, port.DeploymentTargetUpdate{
+					State:              domain.TargetStateSkipped,
+					SkipReason:         domain.SkipReasonDeploymentCancelled,
+					UpdatedAt:          now,
+					OnlyIfCurrentState: domain.TargetStateQueued,
+				})
+				if uErr != nil {
+					return domain.Deployment{}, uErr
+				}
+			}
+		}
+		dep.ApplyCancellation(now)
+		if staged, ok := uc.Deployments.(port.StagedDeploymentStore); ok {
+			if err := staged.UpdateDeploymentProgress(ctx, dep.DeploymentID, domain.DeploymentStatusCancelled, dep.CurrentWave, "", now); err != nil {
+				return domain.Deployment{}, err
+			}
+		}
+	}
+
+	if uc.Audit != nil {
+		uc.Audit(ctx, "fleet.deployment.cancelled", "fleet.deployment", dep.DeploymentID, map[string]string{
+			"actor_id":        req.ActorID,
+			"idempotency_key": req.IdempotencyKey,
+		})
+	}
+	// Reload full targets when we need dynamic assignment convergence counts for summary.
+	if uc.Assignments != nil {
+		fullDep, gErr := uc.Deployments.GetByID(ctx, dep.DeploymentID)
+		if gErr == nil {
+			dep = fullDep
+		}
+		ids := collectDispatchedAgentIDs([]domain.Deployment{dep})
+		if len(ids) > 0 {
+			assignments, aErr := uc.Assignments.FindByAgentIDs(ctx, ids)
+			if aErr != nil {
+				return domain.Deployment{}, aErr
+			}
+			domain.EnrichDeploymentWithAssignments(&dep, assignments)
+		} else {
+			domain.EnrichDeploymentWithAssignments(&dep, nil)
+		}
+	}
+	dep.Status = domain.DeploymentStatusCancelled
+	dep.PausedReason = ""
+	return dep, nil
+}
+
+func (uc DeploymentUseCase) loadAssignmentsForTargets(ctx context.Context, targets []domain.DeploymentTarget) (map[string]domain.Assignment, error) {
+	if uc.Assignments == nil || len(targets) == 0 {
+		return map[string]domain.Assignment{}, nil
+	}
+	var ids []string
+	for _, t := range targets {
+		if t.State == domain.TargetStateDispatched {
+			ids = append(ids, t.AgentID)
+		}
+	}
+	if len(ids) == 0 {
+		return map[string]domain.Assignment{}, nil
+	}
+	return uc.Assignments.FindByAgentIDs(ctx, ids)
+}
+
+func (uc DeploymentUseCase) resolveHostnames(ctx context.Context, targets []domain.DeploymentTarget) map[string]string {
+	out := make(map[string]string, len(targets))
+	if uc.Agents == nil || len(targets) == 0 {
+		return out
+	}
+	ids := make([]string, 0, len(targets))
+	for _, t := range targets {
+		ids = append(ids, t.AgentID)
+	}
+	if batch, ok := uc.Agents.(port.BatchAgentDirectoryPort); ok {
+		agents := batch.GetAgentsByIDs(ctx, ids)
+		for id, a := range agents {
+			if a.Hostname != "" {
+				out[id] = a.Hostname
+			}
+		}
+		return out
+	}
+	for _, id := range ids {
+		if a, ok := uc.Agents.GetAgent(id); ok && a.Hostname != "" {
+			out[id] = a.Hostname
+		}
+	}
+	return out
+}
+
+func filterTargetsInMemory(targets []domain.DeploymentTarget, query port.DeploymentTargetListQuery, cursor string) port.DeploymentTargetPage {
+	filtered := make([]domain.DeploymentTarget, 0, len(targets))
+	for _, t := range targets {
+		if query.HasWaveIndex && t.WaveIndex != query.WaveIndex {
+			continue
+		}
+		if query.State != "" && t.State != query.State {
+			continue
+		}
+		if cursor != "" && t.AgentID <= cursor {
+			continue
+		}
+		filtered = append(filtered, t)
+	}
+	return port.DeploymentTargetPage{Items: filtered}
+}
+
+func nextQueuedWaveTargets(dep domain.Deployment) ([]string, int) {
+	var currentIDs []string
+	nextWave := -1
+	for _, t := range dep.Targets {
+		if t.State != domain.TargetStateQueued {
+			continue
+		}
+		if t.WaveIndex == dep.CurrentWave {
+			currentIDs = append(currentIDs, t.AgentID)
+		} else if t.WaveIndex > dep.CurrentWave && (nextWave == -1 || t.WaveIndex < nextWave) {
+			nextWave = t.WaveIndex
+		}
+	}
+	if len(currentIDs) > 0 {
+		return currentIDs, dep.CurrentWave
+	}
+	if nextWave == -1 {
+		return nil, dep.CurrentWave
+	}
+	var nextIDs []string
+	for _, t := range dep.Targets {
+		if t.State == domain.TargetStateQueued && t.WaveIndex == nextWave {
+			nextIDs = append(nextIDs, t.AgentID)
+		}
+	}
+	return nextIDs, nextWave
 }
 
 // RollbackTarget rolls back one target agent belonging to deploymentID after verifying

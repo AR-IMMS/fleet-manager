@@ -199,7 +199,7 @@ func (h *Handler) ListDeployments(ctx context.Context, req *fleetrolloutv1.ListD
 	}, nil
 }
 
-// GetDeployment returns a deployment summary and per-target convergence breakdown.
+// GetDeployment returns a deployment summary and wave status without embedding targets.
 func (h *Handler) GetDeployment(ctx context.Context, req *fleetrolloutv1.GetDeploymentRequest) (*fleetrolloutv1.GetDeploymentResponse, error) {
 	if req == nil {
 		return nil, mapError(fmt.Errorf("%w: request is required", domain.ErrInvalidRequest))
@@ -209,6 +209,90 @@ func (h *Handler) GetDeployment(ctx context.Context, req *fleetrolloutv1.GetDepl
 		return nil, mapError(err)
 	}
 	return &fleetrolloutv1.GetDeploymentResponse{Deployment: toProtoDeployment(dep)}, nil
+}
+
+// ListDeploymentTargets returns cursor-paginated targets for a bulk deployment.
+func (h *Handler) ListDeploymentTargets(ctx context.Context, req *fleetrolloutv1.ListDeploymentTargetsRequest) (*fleetrolloutv1.ListDeploymentTargetsResponse, error) {
+	if req == nil {
+		return nil, mapError(fmt.Errorf("%w: request is required", domain.ErrInvalidRequest))
+	}
+	targetState, err := fromProtoTargetState(req.GetState())
+	if err != nil {
+		return nil, mapError(err)
+	}
+	assignState, err := fromProtoAssignmentState(req.GetAssignmentState())
+	if err != nil {
+		return nil, mapError(err)
+	}
+	query := port.DeploymentTargetListQuery{
+		DeploymentID:    req.GetDeploymentId(),
+		Cursor:          req.GetCursor(),
+		Limit:           int(req.GetLimit()),
+		State:           targetState,
+		AssignmentState: assignState,
+	}
+	if req.WaveIndex != nil {
+		query.HasWaveIndex = true
+		query.WaveIndex = int(req.GetWaveIndex())
+	}
+	page, err := h.deployments.ListTargets(ctx, query)
+	if err != nil {
+		return nil, mapError(err)
+	}
+	items := make([]*fleetrolloutv1.DeploymentTarget, 0, len(page.Items))
+	for _, t := range page.Items {
+		items = append(items, toProtoDeploymentTarget(t))
+	}
+	return &fleetrolloutv1.ListDeploymentTargetsResponse{
+		Items:      items,
+		NextCursor: page.NextCursor,
+	}, nil
+}
+
+// ResumeDeployment transitions a PAUSED deployment back to IN_PROGRESS.
+func (h *Handler) ResumeDeployment(ctx context.Context, req *fleetrolloutv1.ResumeDeploymentRequest) (*fleetrolloutv1.ResumeDeploymentResponse, error) {
+	if req == nil {
+		return nil, mapError(fmt.Errorf("%w: request is required", domain.ErrInvalidRequest))
+	}
+	caller, err := requireCallerContext(ctx, req.GetIdempotencyKey())
+	if err != nil {
+		return nil, err
+	}
+	if caller.IdempotencyKey == "" {
+		return nil, mapError(fmt.Errorf("%w: idempotency_key is required", domain.ErrInvalidRequest))
+	}
+	dep, err := h.deployments.Resume(ctx, usecase.ResumeDeploymentRequest{
+		DeploymentID:   req.GetDeploymentId(),
+		ActorID:        caller.ActorID,
+		IdempotencyKey: caller.IdempotencyKey,
+	})
+	if err != nil {
+		return nil, mapError(err)
+	}
+	return &fleetrolloutv1.ResumeDeploymentResponse{Deployment: toProtoDeploymentSummaryItem(dep)}, nil
+}
+
+// CancelDeployment transitions a non-terminal deployment to CANCELLED.
+func (h *Handler) CancelDeployment(ctx context.Context, req *fleetrolloutv1.CancelDeploymentRequest) (*fleetrolloutv1.CancelDeploymentResponse, error) {
+	if req == nil {
+		return nil, mapError(fmt.Errorf("%w: request is required", domain.ErrInvalidRequest))
+	}
+	caller, err := requireCallerContext(ctx, req.GetIdempotencyKey())
+	if err != nil {
+		return nil, err
+	}
+	if caller.IdempotencyKey == "" {
+		return nil, mapError(fmt.Errorf("%w: idempotency_key is required", domain.ErrInvalidRequest))
+	}
+	dep, err := h.deployments.Cancel(ctx, usecase.CancelDeploymentRequest{
+		DeploymentID:   req.GetDeploymentId(),
+		ActorID:        caller.ActorID,
+		IdempotencyKey: caller.IdempotencyKey,
+	})
+	if err != nil {
+		return nil, mapError(err)
+	}
+	return &fleetrolloutv1.CancelDeploymentResponse{Deployment: toProtoDeploymentSummaryItem(dep)}, nil
 }
 
 // RollbackDeploymentTarget rolls back one target agent owned by the specified deployment.
@@ -288,21 +372,23 @@ func toProtoState(s domain.AssignmentState) fleetrolloutv1.AssignmentState {
 	}
 }
 
-func toProtoDeployment(d domain.Deployment) *fleetrolloutv1.Deployment {
-	targets := make([]*fleetrolloutv1.DeploymentTarget, 0, len(d.Targets))
-	for _, t := range d.Targets {
-		targets = append(targets, &fleetrolloutv1.DeploymentTarget{
-			AgentId:            t.AgentID,
-			ManagedBy:          toProtoManagedBy(t.ManagedBy),
-			State:              toProtoTargetState(t.State),
-			AssignmentState:    toProtoState(t.AssignmentState),
-			SkipReason:         t.SkipReason,
-			PreviousRevisionId: t.PreviousRevisionID,
-			LastError:          t.LastError,
-			UpdatedAt:          timestamppb.New(t.UpdatedAt),
-			WaveIndex:          uint32(t.WaveIndex),
-		})
+func toProtoDeploymentTarget(t domain.DeploymentTarget) *fleetrolloutv1.DeploymentTarget {
+	return &fleetrolloutv1.DeploymentTarget{
+		AgentId:            t.AgentID,
+		Hostname:           t.Hostname,
+		ManagedBy:          toProtoManagedBy(t.ManagedBy),
+		State:              toProtoTargetState(t.State),
+		AssignmentState:    toProtoState(t.AssignmentState),
+		SkipReason:         t.SkipReason,
+		PreviousRevisionId: t.PreviousRevisionID,
+		CanRollback:        t.CanRollback,
+		LastError:          t.LastError,
+		UpdatedAt:          timestamppb.New(t.UpdatedAt),
+		WaveIndex:          uint32(t.WaveIndex),
 	}
+}
+
+func toProtoDeployment(d domain.Deployment) *fleetrolloutv1.Deployment {
 	var schedAt *timestamppb.Timestamp
 	if d.ScheduledAt != nil && !d.ScheduledAt.IsZero() {
 		schedAt = timestamppb.New(*d.ScheduledAt)
@@ -314,7 +400,6 @@ func toProtoDeployment(d domain.Deployment) *fleetrolloutv1.Deployment {
 		ForceOverride: d.ForceOverride,
 		Status:        toProtoDeploymentStatus(d.Status),
 		Summary:       toProtoDeploymentSummary(d.Summary),
-		Targets:       targets,
 		CreatedBy:     d.CreatedBy,
 		CreatedAt:     timestamppb.New(d.CreatedAt),
 		UpdatedAt:     timestamppb.New(d.UpdatedAt),
@@ -379,6 +464,8 @@ func toProtoDeploymentStatus(s domain.DeploymentStatus) fleetrolloutv1.Deploymen
 		return fleetrolloutv1.DeploymentStatus_DEPLOYMENT_STATUS_PAUSED
 	case domain.DeploymentStatusRolledBack:
 		return fleetrolloutv1.DeploymentStatus_DEPLOYMENT_STATUS_ROLLED_BACK
+	case domain.DeploymentStatusCancelled:
+		return fleetrolloutv1.DeploymentStatus_DEPLOYMENT_STATUS_CANCELLED
 	default:
 		return fleetrolloutv1.DeploymentStatus_DEPLOYMENT_STATUS_UNSPECIFIED
 	}
@@ -400,8 +487,40 @@ func fromProtoDeploymentStatus(s fleetrolloutv1.DeploymentStatus) (domain.Deploy
 		return domain.DeploymentStatusPaused, nil
 	case fleetrolloutv1.DeploymentStatus_DEPLOYMENT_STATUS_ROLLED_BACK:
 		return domain.DeploymentStatusRolledBack, nil
+	case fleetrolloutv1.DeploymentStatus_DEPLOYMENT_STATUS_CANCELLED:
+		return domain.DeploymentStatusCancelled, nil
 	default:
 		return "", fmt.Errorf("%w: unsupported deployment status", domain.ErrInvalidRequest)
+	}
+}
+
+func fromProtoTargetState(s fleetrolloutv1.DeploymentTargetState) (domain.TargetState, error) {
+	switch s {
+	case fleetrolloutv1.DeploymentTargetState_DEPLOYMENT_TARGET_STATE_UNSPECIFIED:
+		return "", nil
+	case fleetrolloutv1.DeploymentTargetState_DEPLOYMENT_TARGET_STATE_QUEUED:
+		return domain.TargetStateQueued, nil
+	case fleetrolloutv1.DeploymentTargetState_DEPLOYMENT_TARGET_STATE_DISPATCHED:
+		return domain.TargetStateDispatched, nil
+	case fleetrolloutv1.DeploymentTargetState_DEPLOYMENT_TARGET_STATE_SKIPPED:
+		return domain.TargetStateSkipped, nil
+	default:
+		return "", fmt.Errorf("%w: unsupported deployment target state", domain.ErrInvalidRequest)
+	}
+}
+
+func fromProtoAssignmentState(s fleetrolloutv1.AssignmentState) (domain.AssignmentState, error) {
+	switch s {
+	case fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_UNSPECIFIED:
+		return "", nil
+	case fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_PENDING:
+		return domain.AssignmentStatePending, nil
+	case fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_CONVERGED:
+		return domain.AssignmentStateConverged, nil
+	case fleetrolloutv1.AssignmentState_ASSIGNMENT_STATE_ERROR:
+		return domain.AssignmentStateError, nil
+	default:
+		return "", fmt.Errorf("%w: unsupported assignment state", domain.ErrInvalidRequest)
 	}
 }
 

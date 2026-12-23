@@ -401,6 +401,185 @@ func (s *MongoDeploymentStore) UpdateDeploymentProgress(
 	return nil
 }
 
+// CancelDeployment atomically transitions a non-terminal Deployment to CANCELLED and marks
+// all QUEUED targets as SKIPPED (DEPLOYMENT_CANCELLED), preserving DISPATCHED targets.
+func (s *MongoDeploymentStore) CancelDeployment(ctx context.Context, deploymentID string, updatedAt time.Time) (domain.Deployment, error) {
+	if s == nil || s.col == nil || s.targetsCol == nil {
+		return domain.Deployment{}, domain.ErrStoreUnavailable
+	}
+	ts := updatedAt.UTC().Truncate(time.Millisecond)
+	if ts.IsZero() {
+		ts = time.Now().UTC().Truncate(time.Millisecond)
+	}
+	var updatedHeader deploymentDoc
+	err := s.col.FindOneAndUpdate(
+		ctx,
+		bson.M{
+			"_id": deploymentID,
+			"status": bson.M{
+				"$in": bson.A{
+					string(domain.DeploymentStatusScheduled),
+					string(domain.DeploymentStatusPaused),
+					string(domain.DeploymentStatusInProgress),
+				},
+			},
+		},
+		bson.M{
+			"$set": bson.M{
+				"status":     string(domain.DeploymentStatusCancelled),
+				"updated_at": ts,
+			},
+			"$unset": bson.M{"paused_reason": ""},
+		},
+		options.FindOneAndUpdate().SetReturnDocument(options.After),
+	).Decode(&updatedHeader)
+	if err != nil {
+		if !errors.Is(err, mongo.ErrNoDocuments) {
+			return domain.Deployment{}, fmt.Errorf("%w: cancel deployment: %v", domain.ErrStoreUnavailable, err)
+		}
+		var existing deploymentDoc
+		if findErr := s.col.FindOne(ctx, bson.M{"_id": deploymentID}).Decode(&existing); findErr != nil {
+			if errors.Is(findErr, mongo.ErrNoDocuments) {
+				return domain.Deployment{}, domain.ErrDeploymentNotFound
+			}
+			return domain.Deployment{}, fmt.Errorf("%w: inspect deployment for cancel: %v", domain.ErrStoreUnavailable, findErr)
+		}
+		return domain.Deployment{}, domain.ErrDeploymentAlreadyTerminal
+	}
+
+	if _, err := s.targetsCol.UpdateMany(
+		ctx,
+		bson.M{"deployment_id": deploymentID, "state": string(domain.TargetStateQueued)},
+		bson.M{
+			"$set": bson.M{
+				"state":       string(domain.TargetStateSkipped),
+				"skip_reason": domain.SkipReasonDeploymentCancelled,
+				"updated_at":  ts,
+			},
+		},
+	); err != nil {
+		return domain.Deployment{}, fmt.Errorf("%w: cancel queued deployment targets: %v", domain.ErrStoreUnavailable, err)
+	}
+
+	queuedCount, qErr := s.targetsCol.CountDocuments(ctx, bson.M{"deployment_id": deploymentID, "state": string(domain.TargetStateQueued)})
+	dispatchedCount, dErr := s.targetsCol.CountDocuments(ctx, bson.M{"deployment_id": deploymentID, "state": string(domain.TargetStateDispatched)})
+	skippedCount, sErr := s.targetsCol.CountDocuments(ctx, bson.M{"deployment_id": deploymentID, "state": string(domain.TargetStateSkipped)})
+	if qErr == nil && dErr == nil && sErr == nil && (queuedCount+dispatchedCount+skippedCount > 0) {
+		totalCount := queuedCount + dispatchedCount + skippedCount
+		updatedHeader.Summary = deploymentSummaryDoc{
+			Total:      int32(totalCount),
+			Queued:     int32(queuedCount),
+			Dispatched: int32(dispatchedCount),
+			Skipped:    int32(skippedCount),
+		}
+		_, _ = s.col.UpdateOne(
+			ctx,
+			bson.M{"_id": deploymentID},
+			bson.M{
+				"$set": bson.M{
+					"summary":    updatedHeader.Summary,
+					"updated_at": ts,
+				},
+			},
+		)
+	}
+	return fromDeploymentDocWithTargets(updatedHeader, nil), nil
+}
+
+// ResumeDeployment atomically transitions a PAUSED Deployment back to IN_PROGRESS.
+func (s *MongoDeploymentStore) ResumeDeployment(ctx context.Context, deploymentID string, updatedAt time.Time) (domain.Deployment, error) {
+	if s == nil || s.col == nil || s.targetsCol == nil {
+		return domain.Deployment{}, domain.ErrStoreUnavailable
+	}
+	ts := updatedAt.UTC().Truncate(time.Millisecond)
+	if ts.IsZero() {
+		ts = time.Now().UTC().Truncate(time.Millisecond)
+	}
+	var updatedHeader deploymentDoc
+	err := s.col.FindOneAndUpdate(
+		ctx,
+		bson.M{
+			"_id":    deploymentID,
+			"status": string(domain.DeploymentStatusPaused),
+		},
+		bson.M{
+			"$set": bson.M{
+				"status":     string(domain.DeploymentStatusInProgress),
+				"updated_at": ts,
+			},
+			"$unset": bson.M{"paused_reason": ""},
+		},
+		options.FindOneAndUpdate().SetReturnDocument(options.After),
+	).Decode(&updatedHeader)
+	if err != nil {
+		if !errors.Is(err, mongo.ErrNoDocuments) {
+			return domain.Deployment{}, fmt.Errorf("%w: resume deployment: %v", domain.ErrStoreUnavailable, err)
+		}
+		var existing deploymentDoc
+		if findErr := s.col.FindOne(ctx, bson.M{"_id": deploymentID}).Decode(&existing); findErr != nil {
+			if errors.Is(findErr, mongo.ErrNoDocuments) {
+				return domain.Deployment{}, domain.ErrDeploymentNotFound
+			}
+			return domain.Deployment{}, fmt.Errorf("%w: inspect deployment for resume: %v", domain.ErrStoreUnavailable, findErr)
+		}
+		return domain.Deployment{}, domain.ErrDeploymentNotPaused
+	}
+	targets, loadErr := s.loadTargetsForDeployment(ctx, updatedHeader.DeploymentID, updatedHeader.Targets)
+	if loadErr != nil {
+		return domain.Deployment{}, loadErr
+	}
+	return fromDeploymentDocWithTargets(updatedHeader, targets), nil
+}
+
+// ListTargets returns ascending agent_id cursor-paginated targets for one Deployment.
+func (s *MongoDeploymentStore) ListTargets(ctx context.Context, query port.DeploymentTargetListQuery) (port.DeploymentTargetPage, error) {
+	if s == nil || s.col == nil || s.targetsCol == nil {
+		return port.DeploymentTargetPage{}, domain.ErrStoreUnavailable
+	}
+	limit := query.Limit
+	if limit <= 0 {
+		limit = domain.DefaultDeploymentTargetListLim
+	} else if limit > domain.MaxDeploymentTargetListLimit {
+		limit = domain.MaxDeploymentTargetListLimit
+	}
+	filter := bson.M{"deployment_id": query.DeploymentID}
+	if query.HasWaveIndex {
+		filter["wave_index"] = query.WaveIndex
+	}
+	if query.State != "" {
+		filter["state"] = string(query.State)
+	}
+	if query.Cursor != "" {
+		if !domain.IsValidUUID(query.Cursor) {
+			return port.DeploymentTargetPage{}, fmt.Errorf("%w: invalid deployment target cursor", domain.ErrInvalidRequest)
+		}
+		filter["agent_id"] = bson.M{"$gt": query.Cursor}
+	}
+	opts := options.Find().
+		SetSort(bson.D{{Key: "agent_id", Value: 1}}).
+		SetLimit(int64(limit + 1))
+
+	cursor, err := s.targetsCol.Find(ctx, filter, opts)
+	if err != nil {
+		return port.DeploymentTargetPage{}, fmt.Errorf("%w: list deployment targets: %v", domain.ErrStoreUnavailable, err)
+	}
+	defer func() { _ = cursor.Close(ctx) }()
+
+	var docs []deploymentTargetDoc
+	if err := cursor.All(ctx, &docs); err != nil {
+		return port.DeploymentTargetPage{}, fmt.Errorf("%w: decode deployment targets: %v", domain.ErrStoreUnavailable, err)
+	}
+	var nextCursor string
+	if len(docs) > limit {
+		docs = docs[:limit]
+		nextCursor = docs[len(docs)-1].AgentID
+	}
+	return port.DeploymentTargetPage{
+		Items:      fromTargetDocs(docs),
+		NextCursor: nextCursor,
+	}, nil
+}
+
 func (s *MongoDeploymentStore) insertTargetsBatched(ctx context.Context, deploymentID string, targets []domain.DeploymentTarget) error {
 	for start := 0; start < len(targets); start += deploymentTargetBatchSize {
 		end := start + deploymentTargetBatchSize

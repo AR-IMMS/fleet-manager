@@ -26,6 +26,9 @@ const (
 	RolloutService_CreateDeployment_FullMethodName         = "/arimms.fleet.rollout.v1.RolloutService/CreateDeployment"
 	RolloutService_ListDeployments_FullMethodName          = "/arimms.fleet.rollout.v1.RolloutService/ListDeployments"
 	RolloutService_GetDeployment_FullMethodName            = "/arimms.fleet.rollout.v1.RolloutService/GetDeployment"
+	RolloutService_ListDeploymentTargets_FullMethodName    = "/arimms.fleet.rollout.v1.RolloutService/ListDeploymentTargets"
+	RolloutService_ResumeDeployment_FullMethodName         = "/arimms.fleet.rollout.v1.RolloutService/ResumeDeployment"
+	RolloutService_CancelDeployment_FullMethodName         = "/arimms.fleet.rollout.v1.RolloutService/CancelDeployment"
 	RolloutService_RollbackDeploymentTarget_FullMethodName = "/arimms.fleet.rollout.v1.RolloutService/RollbackDeploymentTarget"
 	RolloutService_CreatePolicy_FullMethodName             = "/arimms.fleet.rollout.v1.RolloutService/CreatePolicy"
 	RolloutService_ListPolicies_FullMethodName             = "/arimms.fleet.rollout.v1.RolloutService/ListPolicies"
@@ -54,8 +57,14 @@ type RolloutServiceClient interface {
 	CreateDeployment(ctx context.Context, in *CreateDeploymentRequest, opts ...grpc.CallOption) (*CreateDeploymentResponse, error)
 	// Lists bulk deployments in descending creation order with cursor pagination.
 	ListDeployments(ctx context.Context, in *ListDeploymentsRequest, opts ...grpc.CallOption) (*ListDeploymentsResponse, error)
-	// Reads a deployment summary and per-target status breakdown.
+	// Reads a deployment summary and wave status without embedding targets.
 	GetDeployment(ctx context.Context, in *GetDeploymentRequest, opts ...grpc.CallOption) (*GetDeploymentResponse, error)
+	// Lists cursor-paginated targets for a bulk deployment with optional filters.
+	ListDeploymentTargets(ctx context.Context, in *ListDeploymentTargetsRequest, opts ...grpc.CallOption) (*ListDeploymentTargetsResponse, error)
+	// Resumes a PAUSED bulk deployment and dispatches remaining queued targets.
+	ResumeDeployment(ctx context.Context, in *ResumeDeploymentRequest, opts ...grpc.CallOption) (*ResumeDeploymentResponse, error)
+	// Cancels a SCHEDULED, PAUSED, or IN_PROGRESS bulk deployment.
+	CancelDeployment(ctx context.Context, in *CancelDeploymentRequest, opts ...grpc.CallOption) (*CancelDeploymentResponse, error)
 	// Rolls back a single deployment target to its prior revision if still owned by this deployment.
 	RollbackDeploymentTarget(ctx context.Context, in *RollbackDeploymentTargetRequest, opts ...grpc.CallOption) (*RollbackDeploymentTargetResponse, error)
 	// Creates an exact-match Policy and reconciles matching non-MANUAL Agents.
@@ -148,6 +157,36 @@ func (c *rolloutServiceClient) GetDeployment(ctx context.Context, in *GetDeploym
 	return out, nil
 }
 
+func (c *rolloutServiceClient) ListDeploymentTargets(ctx context.Context, in *ListDeploymentTargetsRequest, opts ...grpc.CallOption) (*ListDeploymentTargetsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListDeploymentTargetsResponse)
+	err := c.cc.Invoke(ctx, RolloutService_ListDeploymentTargets_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *rolloutServiceClient) ResumeDeployment(ctx context.Context, in *ResumeDeploymentRequest, opts ...grpc.CallOption) (*ResumeDeploymentResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ResumeDeploymentResponse)
+	err := c.cc.Invoke(ctx, RolloutService_ResumeDeployment_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *rolloutServiceClient) CancelDeployment(ctx context.Context, in *CancelDeploymentRequest, opts ...grpc.CallOption) (*CancelDeploymentResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CancelDeploymentResponse)
+	err := c.cc.Invoke(ctx, RolloutService_CancelDeployment_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *rolloutServiceClient) RollbackDeploymentTarget(ctx context.Context, in *RollbackDeploymentTargetRequest, opts ...grpc.CallOption) (*RollbackDeploymentTargetResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(RollbackDeploymentTargetResponse)
@@ -228,8 +267,14 @@ type RolloutServiceServer interface {
 	CreateDeployment(context.Context, *CreateDeploymentRequest) (*CreateDeploymentResponse, error)
 	// Lists bulk deployments in descending creation order with cursor pagination.
 	ListDeployments(context.Context, *ListDeploymentsRequest) (*ListDeploymentsResponse, error)
-	// Reads a deployment summary and per-target status breakdown.
+	// Reads a deployment summary and wave status without embedding targets.
 	GetDeployment(context.Context, *GetDeploymentRequest) (*GetDeploymentResponse, error)
+	// Lists cursor-paginated targets for a bulk deployment with optional filters.
+	ListDeploymentTargets(context.Context, *ListDeploymentTargetsRequest) (*ListDeploymentTargetsResponse, error)
+	// Resumes a PAUSED bulk deployment and dispatches remaining queued targets.
+	ResumeDeployment(context.Context, *ResumeDeploymentRequest) (*ResumeDeploymentResponse, error)
+	// Cancels a SCHEDULED, PAUSED, or IN_PROGRESS bulk deployment.
+	CancelDeployment(context.Context, *CancelDeploymentRequest) (*CancelDeploymentResponse, error)
 	// Rolls back a single deployment target to its prior revision if still owned by this deployment.
 	RollbackDeploymentTarget(context.Context, *RollbackDeploymentTargetRequest) (*RollbackDeploymentTargetResponse, error)
 	// Creates an exact-match Policy and reconciles matching non-MANUAL Agents.
@@ -272,6 +317,15 @@ func (UnimplementedRolloutServiceServer) ListDeployments(context.Context, *ListD
 }
 func (UnimplementedRolloutServiceServer) GetDeployment(context.Context, *GetDeploymentRequest) (*GetDeploymentResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetDeployment not implemented")
+}
+func (UnimplementedRolloutServiceServer) ListDeploymentTargets(context.Context, *ListDeploymentTargetsRequest) (*ListDeploymentTargetsResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListDeploymentTargets not implemented")
+}
+func (UnimplementedRolloutServiceServer) ResumeDeployment(context.Context, *ResumeDeploymentRequest) (*ResumeDeploymentResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ResumeDeployment not implemented")
+}
+func (UnimplementedRolloutServiceServer) CancelDeployment(context.Context, *CancelDeploymentRequest) (*CancelDeploymentResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method CancelDeployment not implemented")
 }
 func (UnimplementedRolloutServiceServer) RollbackDeploymentTarget(context.Context, *RollbackDeploymentTargetRequest) (*RollbackDeploymentTargetResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method RollbackDeploymentTarget not implemented")
@@ -438,6 +492,60 @@ func _RolloutService_GetDeployment_Handler(srv interface{}, ctx context.Context,
 	return interceptor(ctx, in, info, handler)
 }
 
+func _RolloutService_ListDeploymentTargets_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListDeploymentTargetsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(RolloutServiceServer).ListDeploymentTargets(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: RolloutService_ListDeploymentTargets_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(RolloutServiceServer).ListDeploymentTargets(ctx, req.(*ListDeploymentTargetsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _RolloutService_ResumeDeployment_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ResumeDeploymentRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(RolloutServiceServer).ResumeDeployment(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: RolloutService_ResumeDeployment_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(RolloutServiceServer).ResumeDeployment(ctx, req.(*ResumeDeploymentRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _RolloutService_CancelDeployment_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CancelDeploymentRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(RolloutServiceServer).CancelDeployment(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: RolloutService_CancelDeployment_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(RolloutServiceServer).CancelDeployment(ctx, req.(*CancelDeploymentRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _RolloutService_RollbackDeploymentTarget_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(RollbackDeploymentTargetRequest)
 	if err := dec(in); err != nil {
@@ -580,6 +688,18 @@ var RolloutService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetDeployment",
 			Handler:    _RolloutService_GetDeployment_Handler,
+		},
+		{
+			MethodName: "ListDeploymentTargets",
+			Handler:    _RolloutService_ListDeploymentTargets_Handler,
+		},
+		{
+			MethodName: "ResumeDeployment",
+			Handler:    _RolloutService_ResumeDeployment_Handler,
+		},
+		{
+			MethodName: "CancelDeployment",
+			Handler:    _RolloutService_CancelDeployment_Handler,
 		},
 		{
 			MethodName: "RollbackDeploymentTarget",

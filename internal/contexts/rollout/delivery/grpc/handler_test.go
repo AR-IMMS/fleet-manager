@@ -23,6 +23,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 const (
@@ -265,12 +266,35 @@ func (s *memDepStore) UpdateTarget(_ context.Context, deploymentID, agentID stri
 			}
 			dep.Targets[i].LastError = update.LastError
 			dep.Targets[i].UpdatedAt = update.UpdatedAt
+			prevStatus := dep.Status
 			dep.Summary, dep.Status = domain.ComputeDeploymentSummary(dep.Targets)
+			if prevStatus == domain.DeploymentStatusScheduled || prevStatus == domain.DeploymentStatusPaused || prevStatus == domain.DeploymentStatusRolledBack || prevStatus == domain.DeploymentStatusCancelled {
+				dep.Status = prevStatus
+			}
 			s.byID[deploymentID] = dep
 			return dep.Clone(), true, nil
 		}
 	}
 	return domain.Deployment{}, false, domain.ErrDeploymentTargetNotFound
+}
+
+func (s *memDepStore) ListActiveStaged(_ context.Context) ([]domain.Deployment, error) {
+	return nil, nil
+}
+
+func (s *memDepStore) UpdateDeploymentProgress(_ context.Context, deploymentID string, status domain.DeploymentStatus, currentWave int, pausedReason string, updatedAt time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	dep, ok := s.byID[deploymentID]
+	if !ok {
+		return domain.ErrDeploymentNotFound
+	}
+	dep.Status = status
+	dep.CurrentWave = currentWave
+	dep.PausedReason = pausedReason
+	dep.UpdatedAt = updatedAt
+	s.byID[deploymentID] = dep
+	return nil
 }
 
 func dialRolloutBufConn(t *testing.T, compat port.CompatibilityCheck) (fleetrolloutv1.RolloutServiceClient, port.ReconcilerDispatcher) {
@@ -498,8 +522,11 @@ func TestRolloutServiceDeploymentsAndRollbackTargetE2E(t *testing.T) {
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		got, err := client.GetDeployment(ctx, &fleetrolloutv1.GetDeploymentRequest{DeploymentId: depID})
-		if err == nil && got.GetDeployment().GetSummary().GetDispatched() == 1 && got.GetDeployment().GetTargets()[0].GetManagedBy() == fleetrolloutv1.ManagedBy_MANAGED_BY_MANUAL {
-			break
+		if err == nil && got.GetDeployment().GetSummary().GetDispatched() == 1 {
+			tgts, tErr := client.ListDeploymentTargets(ctx, &fleetrolloutv1.ListDeploymentTargetsRequest{DeploymentId: depID, Limit: 10})
+			if tErr == nil && len(tgts.GetItems()) == 1 && tgts.GetItems()[0].GetManagedBy() == fleetrolloutv1.ManagedBy_MANAGED_BY_MANUAL {
+				break
+			}
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
@@ -614,6 +641,115 @@ func extractBranchTag(err error) string {
 	for _, detail := range status.Convert(err).Details() {
 		if ei, ok := detail.(*errdetails.ErrorInfo); ok {
 			return ei.GetMetadata()["branchTag"]
+		}
+	}
+	return ""
+}
+
+func TestRolloutServiceDeploymentTargetsResumeAndCancel(t *testing.T) {
+	client, _ := dialRolloutBufConn(t, port.CompatibilityCheck{
+		EnrollmentID: "enroll-1",
+		Live:         true,
+		OS:           "linux",
+		Compatible:   true,
+	})
+
+	ctx := metadata.NewOutgoingContext(context.Background(), metadata.Pairs(
+		"x-arimms-actor-id", "operator-1",
+		"x-idempotency-key", "grpc-dep-layer2a-1",
+	))
+	created, err := client.CreateDeployment(ctx, &fleetrolloutv1.CreateDeploymentRequest{
+		RevisionId:     grpcRev1ID,
+		TargetAgentIds: []string{grpcAgentID},
+		IdempotencyKey: "grpc-dep-layer2a-1",
+	})
+	if err != nil {
+		t.Fatalf("CreateDeployment: %v", err)
+	}
+	if len(created.GetDeployment().GetTargets()) != 0 {
+		t.Fatalf("expected CreateDeployment not to embed targets, got %d", len(created.GetDeployment().GetTargets()))
+	}
+	depID := created.GetDeployment().GetDeploymentId()
+
+	got, err := client.GetDeployment(ctx, &fleetrolloutv1.GetDeploymentRequest{DeploymentId: depID})
+	if err != nil {
+		t.Fatalf("GetDeployment: %v", err)
+	}
+	if len(got.GetDeployment().GetTargets()) != 0 {
+		t.Fatalf("expected GetDeployment not to embed targets, got %d", len(got.GetDeployment().GetTargets()))
+	}
+
+	targetsResp, err := client.ListDeploymentTargets(ctx, &fleetrolloutv1.ListDeploymentTargetsRequest{
+		DeploymentId: depID,
+		Limit:        50,
+	})
+	if err != nil || len(targetsResp.GetItems()) != 1 || targetsResp.GetItems()[0].GetAgentId() != grpcAgentID {
+		t.Fatalf("ListDeploymentTargets unexpected: %+v err=%v", targetsResp, err)
+	}
+
+	// Resume on non-PAUSED returns FailedPrecondition with DEPLOYMENT_NOT_PAUSED reason.
+	resCtx := metadata.NewOutgoingContext(context.Background(), metadata.Pairs(
+		"x-arimms-actor-id", "operator-1",
+		"x-idempotency-key", "grpc-res-bad-00001",
+	))
+	_, err = client.ResumeDeployment(resCtx, &fleetrolloutv1.ResumeDeploymentRequest{
+		DeploymentId:   depID,
+		IdempotencyKey: "grpc-res-bad-00001",
+	})
+	if status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("expected FailedPrecondition for ResumeDeployment, got %v", err)
+	}
+	if gotReason := extractErrorReason(err); gotReason != "DEPLOYMENT_NOT_PAUSED" {
+		t.Fatalf("expected reason DEPLOYMENT_NOT_PAUSED, got %q", gotReason)
+	}
+
+	// Cancel succeeds and transitions to DEPLOYMENT_STATUS_CANCELLED.
+	// Use a scheduled deployment so it is guaranteed non-terminal even if DirectDeploymentDispatcher finishes quickly.
+	schedCtx := metadata.NewOutgoingContext(context.Background(), metadata.Pairs(
+		"x-arimms-actor-id", "operator-1",
+		"x-idempotency-key", "grpc-dep-layer2a-sched",
+	))
+	schedAt := time.Now().UTC().Add(time.Hour)
+	sched, err := client.CreateDeployment(schedCtx, &fleetrolloutv1.CreateDeploymentRequest{
+		RevisionId:     grpcRev1ID,
+		TargetAgentIds: []string{grpcAgentID},
+		IdempotencyKey: "grpc-dep-layer2a-sched",
+		ScheduledAt:    timestamppb.New(schedAt),
+	})
+	if err != nil {
+		t.Fatalf("CreateDeployment(scheduled): %v", err)
+	}
+	schedID := sched.GetDeployment().GetDeploymentId()
+	cancelCtx := metadata.NewOutgoingContext(context.Background(), metadata.Pairs(
+		"x-arimms-actor-id", "operator-1",
+		"x-idempotency-key", "grpc-cancel-ok-001",
+	))
+	cancelled, err := client.CancelDeployment(cancelCtx, &fleetrolloutv1.CancelDeploymentRequest{
+		DeploymentId:   schedID,
+		IdempotencyKey: "grpc-cancel-ok-001",
+	})
+	if err != nil || cancelled.GetDeployment().GetStatus() != fleetrolloutv1.DeploymentStatus_DEPLOYMENT_STATUS_CANCELLED {
+		t.Fatalf("CancelDeployment unexpected: %+v err=%v", cancelled, err)
+	}
+
+	// Cancel again returns FailedPrecondition with DEPLOYMENT_ALREADY_TERMINAL reason.
+	cancelAgainCtx := metadata.NewOutgoingContext(context.Background(), metadata.Pairs(
+		"x-arimms-actor-id", "operator-1",
+		"x-idempotency-key", "grpc-cancel-again-1",
+	))
+	_, err = client.CancelDeployment(cancelAgainCtx, &fleetrolloutv1.CancelDeploymentRequest{
+		DeploymentId:   schedID,
+		IdempotencyKey: "grpc-cancel-again-1",
+	})
+	if status.Code(err) != codes.FailedPrecondition || extractErrorReason(err) != "DEPLOYMENT_ALREADY_TERMINAL" {
+		t.Fatalf("expected DEPLOYMENT_ALREADY_TERMINAL, got code=%v reason=%q", status.Code(err), extractErrorReason(err))
+	}
+}
+
+func extractErrorReason(err error) string {
+	for _, detail := range status.Convert(err).Details() {
+		if ei, ok := detail.(*errdetails.ErrorInfo); ok {
+			return ei.GetReason()
 		}
 	}
 	return ""

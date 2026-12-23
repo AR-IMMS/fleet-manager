@@ -184,6 +184,20 @@ func (p *DeploymentWorkerPool) processMessage(msg jetstream.Msg) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
+	if dep, err := p.store.GetByID(ctx, job.DeploymentID); err != nil {
+		if errors.Is(err, domain.ErrStoreUnavailable) {
+			_ = msg.NakWithDelay(3 * time.Second)
+			return
+		}
+		if errors.Is(err, domain.ErrDeploymentNotFound) {
+			_ = msg.Ack()
+			return
+		}
+	} else if dep.Status == domain.DeploymentStatusCancelled || dep.Status == domain.DeploymentStatusPaused {
+		_ = msg.Ack()
+		return
+	}
+
 	assignment, assignErr := p.reconciler.Assign(ctx, port.AssignCommand{
 		AgentID:        job.AgentID,
 		RevisionID:     job.RevisionID,

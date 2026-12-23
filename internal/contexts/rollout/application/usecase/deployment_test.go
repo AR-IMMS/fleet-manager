@@ -111,7 +111,7 @@ func (s *memDeploymentStore) UpdateTarget(_ context.Context, deploymentID, agent
 	}
 	prevStatus := dep.Status
 	dep.Summary, dep.Status = domain.ComputeDeploymentSummary(dep.Targets)
-	if prevStatus == domain.DeploymentStatusScheduled || prevStatus == domain.DeploymentStatusPaused || prevStatus == domain.DeploymentStatusRolledBack {
+	if prevStatus == domain.DeploymentStatusScheduled || prevStatus == domain.DeploymentStatusPaused || prevStatus == domain.DeploymentStatusRolledBack || prevStatus == domain.DeploymentStatusCancelled {
 		dep.Status = prevStatus
 	}
 	dep.UpdatedAt = update.UpdatedAt.UTC()
@@ -523,5 +523,147 @@ func TestDeploymentUseCase_CanaryWaveScheduledAndAutoRollback(t *testing.T) {
 	if finalDep.Status != domain.DeploymentStatusRolledBack || rbCalls != 1 || !strings.Contains(finalDep.PausedReason, "auto-rollback") {
 		t.Fatalf("expected ROLLED_BACK with 1 target rolled back, got status=%s reason=%q rbCalls=%d",
 			finalDep.Status, finalDep.PausedReason, rbCalls)
+	}
+}
+
+type stubAgentDir struct {
+	byID map[string]port.LiveAgent
+}
+
+func (s stubAgentDir) ListAgents() []port.LiveAgent {
+	out := make([]port.LiveAgent, 0, len(s.byID))
+	for _, a := range s.byID {
+		out = append(out, a)
+	}
+	return out
+}
+
+func (s stubAgentDir) GetAgent(agentID string) (port.LiveAgent, bool) {
+	a, ok := s.byID[agentID]
+	return a, ok
+}
+
+func TestDeploymentResumeCancelAndListTargets(t *testing.T) {
+	ctx := context.Background()
+	h1 := strings.Repeat("1", 64)
+	h2 := strings.Repeat("2", 64)
+	agent1 := "11111111-1111-4111-8111-111111111111"
+	agent2 := "22222222-2222-4222-8222-222222222222"
+	agent3 := "33333333-3333-4333-8333-333333333333"
+
+	store := newMemDeploymentStore()
+	assignStore := newFakeStore()
+	runner := &spyDeploymentRunner{}
+	var audits []string
+	uc := DeploymentUseCase{
+		Revisions: fakeRevisions{items: map[string]port.RevisionSnapshot{
+			ucRev1ID: {RevisionID: ucRev1ID, SHA256: h1},
+		}},
+		Deployments: store,
+		Assignments: assignStore,
+		Agents: stubAgentDir{byID: map[string]port.LiveAgent{
+			agent1: {AgentID: agent1, Hostname: "web-prod-01"},
+			agent2: {AgentID: agent2, Hostname: "web-prod-02"},
+			agent3: {AgentID: agent3, Hostname: "web-prod-03"},
+		}},
+		Runner: runner,
+		Audit: func(_ context.Context, action, _, _ string, _ map[string]string) {
+			audits = append(audits, action)
+		},
+	}
+
+	created, err := uc.Create(ctx, CreateDeploymentRequest{
+		RevisionID:     ucRev1ID,
+		TargetAgentIDs: []string{agent1, agent2, agent3},
+		Strategy:       domain.StrategyRolling,
+		WaveSize:       1,
+		ActorID:        "ops-1",
+		IdempotencyKey: "resume-cancel-1",
+	})
+	if err != nil {
+		t.Fatalf("Create failed: %v", err)
+	}
+	depID := created.Deployment.DeploymentID
+
+	// Cannot resume when not PAUSED.
+	if _, err := uc.Resume(ctx, ResumeDeploymentRequest{
+		DeploymentID: depID, ActorID: "ops-1", IdempotencyKey: "res-bad",
+	}); !errors.Is(err, domain.ErrDeploymentNotPaused) {
+		t.Fatalf("expected ErrDeploymentNotPaused, got %v", err)
+	}
+
+	// Mark wave 0 dispatched with previous revision + active ownership.
+	_, _ = uc.RecordTargetAssignOutcome(ctx, depID, agent1, domain.Assignment{
+		AgentID: agent1, ManagedBy: domain.ManagedByManual, OwnerID: depID,
+		DesiredHash: h1, PreviousRevisionID: ucRev2ID,
+	}, nil)
+	_ = assignStore.Upsert(ctx, domain.Assignment{
+		AgentID: agent1, EnrollmentID: "e-1", ManagedBy: domain.ManagedByManual, OwnerID: depID,
+		DesiredHash: h1, ReportedHash: h2, ReportedStatus: "FAILED", ReportedHealthy: false,
+		PreviousRevisionID: ucRev2ID, LastError: "bad yaml",
+	})
+
+	// ListTargets filtered by assignment_state=ERROR returns only agent1 with hostname and can_rollback=true.
+	errPage, err := uc.ListTargets(ctx, port.DeploymentTargetListQuery{
+		DeploymentID:    depID,
+		Limit:           50,
+		AssignmentState: domain.AssignmentStateError,
+	})
+	if err != nil || len(errPage.Items) != 1 {
+		t.Fatalf("ListTargets(ERROR) unexpected items=%+v err=%v", errPage.Items, err)
+	}
+	if errPage.Items[0].AgentID != agent1 || errPage.Items[0].Hostname != "web-prod-01" || !errPage.Items[0].CanRollback {
+		t.Fatalf("unexpected enriched target: %+v", errPage.Items[0])
+	}
+
+	// ListTargets pagination limit=2 returns 2 items + cursor pointing to agent2.
+	page1, err := uc.ListTargets(ctx, port.DeploymentTargetListQuery{DeploymentID: depID, Limit: 2})
+	if err != nil || len(page1.Items) != 2 || page1.NextCursor != agent2 {
+		t.Fatalf("ListTargets page1 unexpected: items=%d cursor=%q err=%v", len(page1.Items), page1.NextCursor, err)
+	}
+	page2, err := uc.ListTargets(ctx, port.DeploymentTargetListQuery{DeploymentID: depID, Limit: 2, Cursor: page1.NextCursor})
+	if err != nil || len(page2.Items) != 1 || page2.Items[0].AgentID != agent3 || page2.NextCursor != "" {
+		t.Fatalf("ListTargets page2 unexpected: items=%+v cursor=%q err=%v", page2.Items, page2.NextCursor, err)
+	}
+
+	// Pause and Resume advances to next queued wave (wave 1 = agent2).
+	if err := store.UpdateDeploymentProgress(ctx, depID, domain.DeploymentStatusPaused, 0, "manual pause", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	resumed, err := uc.Resume(ctx, ResumeDeploymentRequest{
+		DeploymentID: depID, ActorID: "ops-1", IdempotencyKey: "res-ok",
+	})
+	if err != nil || resumed.Status != domain.DeploymentStatusInProgress || resumed.PausedReason != "" || resumed.CurrentWave != 1 {
+		t.Fatalf("Resume unexpected: %+v err=%v", resumed, err)
+	}
+	if len(runner.started) != 2 || len(runner.started[1].TargetAgentIDs) != 1 || runner.started[1].TargetAgentIDs[0] != agent2 {
+		t.Fatalf("expected Resume to dispatch wave 1 [agent2], got %+v", runner.started)
+	}
+
+	// Cancel marks remaining QUEUED targets SKIPPED/DEPLOYMENT_CANCELLED and preserves DISPATCHED.
+	cancelled, err := uc.Cancel(ctx, CancelDeploymentRequest{
+		DeploymentID: depID, ActorID: "ops-1", IdempotencyKey: "cancel-ok",
+	})
+	if err != nil || cancelled.Status != domain.DeploymentStatusCancelled {
+		t.Fatalf("Cancel unexpected: status=%s err=%v", cancelled.Status, err)
+	}
+	if cancelled.Summary.Queued != 0 || cancelled.Summary.Dispatched != 1 || cancelled.Summary.Skipped != 2 {
+		t.Fatalf("Cancel summary unexpected: %+v", cancelled.Summary)
+	}
+
+	// Cannot cancel again once terminal.
+	if _, err := uc.Cancel(ctx, CancelDeploymentRequest{
+		DeploymentID: depID, ActorID: "ops-1", IdempotencyKey: "cancel-again",
+	}); !errors.Is(err, domain.ErrDeploymentAlreadyTerminal) {
+		t.Fatalf("expected ErrDeploymentAlreadyTerminal, got %v", err)
+	}
+
+	// List accepts CANCELLED filter.
+	listed, err := uc.List(ctx, port.DeploymentListQuery{Status: domain.DeploymentStatusCancelled})
+	if err != nil || len(listed.Items) != 1 || listed.Items[0].DeploymentID != depID {
+		t.Fatalf("List(CANCELLED) unexpected: %+v err=%v", listed, err)
+	}
+	if !slices.Contains(audits, "fleet.deployment.resumed") || !slices.Contains(audits, "fleet.deployment.cancelled") {
+		t.Fatalf("expected resumed and cancelled audit events, got %v", audits)
 	}
 }
