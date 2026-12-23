@@ -82,3 +82,82 @@ func TestDeploymentBranchErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestDeploymentCancellationAndTerminalHelpers(t *testing.T) {
+	if !DeploymentStatusCompleted.IsTerminal() ||
+		!DeploymentStatusCompletedWithFailures.IsTerminal() ||
+		!DeploymentStatusRolledBack.IsTerminal() ||
+		!DeploymentStatusCancelled.IsTerminal() {
+		t.Fatalf("expected completed, completed_with_failures, rolled_back, cancelled to be terminal")
+	}
+	if DeploymentStatusInProgress.IsTerminal() ||
+		DeploymentStatusScheduled.IsTerminal() ||
+		DeploymentStatusPaused.IsTerminal() {
+		t.Fatalf("expected in_progress, scheduled, paused not to be terminal")
+	}
+
+	now := time.Date(2026, 12, 24, 3, 0, 0, 0, time.UTC)
+	agentA := "11111111-1111-4111-8111-111111111111"
+	agentB := "22222222-2222-4222-8222-222222222222"
+	agentC := "33333333-3333-4333-8333-333333333333"
+
+	dep := Deployment{
+		DeploymentID: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+		Status:       DeploymentStatusPaused,
+		PausedReason: "wave 0 failed",
+		Targets: []DeploymentTarget{
+			{AgentID: agentA, State: TargetStateDispatched},
+			{AgentID: agentB, State: TargetStateQueued},
+			{AgentID: agentC, State: TargetStateSkipped, SkipReason: SkipReasonOwnedByManual},
+		},
+	}
+	if !dep.CanResume() || !dep.CanCancel() {
+		t.Fatalf("paused deployment should be both resumable and cancellable")
+	}
+
+	cancelledCount := dep.ApplyCancellation(now)
+	if cancelledCount != 1 {
+		t.Fatalf("expected 1 queued target cancelled, got %d", cancelledCount)
+	}
+	if dep.Status != DeploymentStatusCancelled || dep.PausedReason != "" {
+		t.Fatalf("unexpected status=%s paused_reason=%q", dep.Status, dep.PausedReason)
+	}
+	if dep.Targets[0].State != TargetStateDispatched {
+		t.Fatalf("dispatched target must remain DISPATCHED")
+	}
+	if dep.Targets[1].State != TargetStateSkipped || dep.Targets[1].SkipReason != SkipReasonDeploymentCancelled {
+		t.Fatalf("queued target must become SKIPPED/DEPLOYMENT_CANCELLED, got %+v", dep.Targets[1])
+	}
+	if dep.Targets[2].SkipReason != SkipReasonOwnedByManual {
+		t.Fatalf("existing skipped target skip_reason must be preserved")
+	}
+	if dep.Summary.Queued != 0 || dep.Summary.Dispatched != 1 || dep.Summary.Skipped != 2 {
+		t.Fatalf("unexpected summary after cancel: %+v", dep.Summary)
+	}
+
+	// EnrichDeploymentWithAssignments must preserve CANCELLED even with pending/converged targets.
+	EnrichDeploymentWithAssignments(&dep, map[string]Assignment{
+		agentA: {AgentID: agentA, DesiredHash: testHash('1'), ReportedHash: testHash('1'), ReportedStatus: "APPLIED", ReportedHealthy: true},
+	})
+	if dep.Status != DeploymentStatusCancelled {
+		t.Fatalf("expected CANCELLED preserved after enrich, got %s", dep.Status)
+	}
+	if dep.CanResume() || dep.CanCancel() {
+		t.Fatalf("cancelled deployment must not be resumable or cancellable")
+	}
+
+	// All-DISPATCHED cancellation case.
+	allDispatched := Deployment{
+		DeploymentID: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+		Status:       DeploymentStatusInProgress,
+		Targets: []DeploymentTarget{
+			{AgentID: agentA, State: TargetStateDispatched},
+		},
+	}
+	if got := allDispatched.ApplyCancellation(now); got != 0 {
+		t.Fatalf("expected 0 queued targets cancelled, got %d", got)
+	}
+	if allDispatched.Status != DeploymentStatusCancelled || allDispatched.Targets[0].State != TargetStateDispatched {
+		t.Fatalf("unexpected all-dispatched cancel state: %+v", allDispatched)
+	}
+}
