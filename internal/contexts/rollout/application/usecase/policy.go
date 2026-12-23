@@ -84,7 +84,7 @@ func (uc PolicyUseCase) Create(ctx context.Context, req CreatePolicyRequest) (Po
 	if ctx == nil || uc.Policies == nil || uc.Revisions == nil {
 		return PolicyEvaluationSummary{}, fmt.Errorf("%w: policy use case dependencies are required", domain.ErrStoreUnavailable)
 	}
-	if err := checkPolicyBranches(req.SelectorCEL, req.Priority, req.RemediationScript); err != nil {
+	if err := checkPolicyBranches(req.RemediationScript); err != nil {
 		return PolicyEvaluationSummary{}, err
 	}
 	if _, err := uc.Revisions.GetValidatedRevision(ctx, req.DesiredRevisionID); err != nil {
@@ -150,7 +150,7 @@ func (uc PolicyUseCase) Update(ctx context.Context, req UpdatePolicyRequest) (Po
 	if ctx == nil || uc.Policies == nil || uc.Revisions == nil {
 		return PolicyEvaluationSummary{}, fmt.Errorf("%w: policy use case dependencies are required", domain.ErrStoreUnavailable)
 	}
-	if err := checkPolicyBranches(req.SelectorCEL, req.Priority, req.RemediationScript); err != nil {
+	if err := checkPolicyBranches(req.RemediationScript); err != nil {
 		return PolicyEvaluationSummary{}, err
 	}
 	if !domain.IsValidUUID(req.PolicyID) {
@@ -368,7 +368,7 @@ func (uc PolicyUseCase) evaluatePolicySummaryOnly(ctx context.Context, policy do
 	return res
 }
 
-func checkPolicyBranches(_, _ any, script string) error {
+func checkPolicyBranches(script string) error {
 	if strings.TrimSpace(script) != "" {
 		return domain.ErrCustomRemediationScripts()
 	}

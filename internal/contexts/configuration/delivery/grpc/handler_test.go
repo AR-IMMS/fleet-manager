@@ -216,6 +216,9 @@ service:
 	if !valResp.GetValid() || len(valResp.GetRequiredComponents()) == 0 {
 		t.Fatalf("unexpected ValidateConfig response: %+v", valResp)
 	}
+	if len(valResp.GetReferencedEnvVars()) != 1 || valResp.GetReferencedEnvVars()[0] != "OTLP_TOKEN" {
+		t.Fatalf("expected referenced_env_vars [OTLP_TOKEN], got %v", valResp.GetReferencedEnvVars())
+	}
 
 	c1, err := client.CreateRevision(actorCtx, &fleetconfigv1.CreateRevisionRequest{RawYaml: validYAML, Description: "initial"})
 	if err != nil {

@@ -12,6 +12,7 @@ import (
 type ValidateConfigReport struct {
 	Valid              bool
 	RequiredComponents []domain.ComponentRef
+	ReferencedEnvVars  []string
 	Diagnostics        []string
 }
 
@@ -40,6 +41,7 @@ func (uc ValidateConfigUseCase) Execute(ctx context.Context, rawYAML string) (Va
 	if err != nil {
 		return ValidateConfigReport{}, err
 	}
+	userEnvVars := domain.FilterUserEnvVars(envVars)
 	valRes, err := uc.Validator.Validate(ctx, normalized, envVars)
 	if err != nil {
 		return ValidateConfigReport{}, err
@@ -48,12 +50,14 @@ func (uc ValidateConfigUseCase) Execute(ctx context.Context, rawYAML string) (Va
 		return ValidateConfigReport{
 			Valid:              false,
 			RequiredComponents: components,
+			ReferencedEnvVars:  userEnvVars,
 			Diagnostics:        valRes.Diagnostics,
 		}, nil
 	}
 	return ValidateConfigReport{
 		Valid:              true,
 		RequiredComponents: components,
+		ReferencedEnvVars:  userEnvVars,
 		Diagnostics:        valRes.Diagnostics,
 	}, nil
 }

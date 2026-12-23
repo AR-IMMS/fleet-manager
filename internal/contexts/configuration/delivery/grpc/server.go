@@ -142,8 +142,7 @@ func (h *Handler) ValidateConfig(ctx context.Context, req *fleetconfigv1.Validat
 	report, err := h.validate.Execute(ctx, req.GetRawYaml())
 	if err != nil {
 		if errors.Is(err, domain.ErrInvalidConfig) && !errors.Is(err, domain.ErrUnsupportedConfmapScheme) {
-			var asBranch error
-			if !isSecretBranchError(err, &asBranch) {
+			if !isSecretBranchError(err) {
 				return &fleetconfigv1.ValidateConfigResponse{
 					Valid:       false,
 					Diagnostics: []string{err.Error()},
@@ -155,6 +154,7 @@ func (h *Handler) ValidateConfig(ctx context.Context, req *fleetconfigv1.Validat
 	return &fleetconfigv1.ValidateConfigResponse{
 		Valid:              report.Valid,
 		RequiredComponents: toProtoComponents(report.RequiredComponents),
+		ReferencedEnvVars:  append([]string(nil), report.ReferencedEnvVars...),
 		Diagnostics:        report.Diagnostics,
 	}, nil
 }
@@ -302,7 +302,7 @@ func (h *Handler) ComposeRevision(ctx context.Context, req *fleetconfigv1.Compos
 	return resp, nil
 }
 
-func isSecretBranchError(err error, _ *error) bool {
+func isSecretBranchError(err error) bool {
 	return err != nil && errors.Is(err, domain.ErrSecretLiteralDetected(""))
 }
 
