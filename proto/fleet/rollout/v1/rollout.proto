@@ -28,8 +28,17 @@ service RolloutService {
   // Lists bulk deployments in descending creation order with cursor pagination.
   rpc ListDeployments(ListDeploymentsRequest) returns (ListDeploymentsResponse);
 
-  // Reads a deployment summary and per-target status breakdown.
+  // Reads a deployment summary and wave status without embedding targets.
   rpc GetDeployment(GetDeploymentRequest) returns (GetDeploymentResponse);
+
+  // Lists cursor-paginated targets for a bulk deployment with optional filters.
+  rpc ListDeploymentTargets(ListDeploymentTargetsRequest) returns (ListDeploymentTargetsResponse);
+
+  // Resumes a PAUSED bulk deployment and dispatches remaining queued targets.
+  rpc ResumeDeployment(ResumeDeploymentRequest) returns (ResumeDeploymentResponse);
+
+  // Cancels a SCHEDULED, PAUSED, or IN_PROGRESS bulk deployment.
+  rpc CancelDeployment(CancelDeploymentRequest) returns (CancelDeploymentResponse);
 
   // Rolls back a single deployment target to its prior revision if still owned by this deployment.
   rpc RollbackDeploymentTarget(RollbackDeploymentTargetRequest) returns (RollbackDeploymentTargetResponse);
@@ -125,6 +134,7 @@ enum DeploymentStatus {
   DEPLOYMENT_STATUS_SCHEDULED = 4;
   DEPLOYMENT_STATUS_PAUSED = 5;
   DEPLOYMENT_STATUS_ROLLED_BACK = 6;
+  DEPLOYMENT_STATUS_CANCELLED = 7;
 }
 
 enum DeploymentTargetState {
@@ -154,6 +164,8 @@ message DeploymentTarget {
   google.protobuf.Timestamp updated_at = 7;
   AssignmentState assignment_state = 8;
   uint32 wave_index = 9;
+  string hostname = 10;
+  bool can_rollback = 11;
 }
 
 message Deployment {
@@ -231,6 +243,38 @@ message GetDeploymentRequest {
 
 message GetDeploymentResponse {
   Deployment deployment = 1;
+}
+
+message ListDeploymentTargetsRequest {
+  string deployment_id = 1;
+  string cursor = 2;
+  uint32 limit = 3;
+  optional uint32 wave_index = 4;
+  DeploymentTargetState state = 5;
+  AssignmentState assignment_state = 6;
+}
+
+message ListDeploymentTargetsResponse {
+  repeated DeploymentTarget items = 1;
+  string next_cursor = 2;
+}
+
+message ResumeDeploymentRequest {
+  string deployment_id = 1;
+  string idempotency_key = 2;
+}
+
+message ResumeDeploymentResponse {
+  DeploymentSummaryItem deployment = 1;
+}
+
+message CancelDeploymentRequest {
+  string deployment_id = 1;
+  string idempotency_key = 2;
+}
+
+message CancelDeploymentResponse {
+  DeploymentSummaryItem deployment = 1;
 }
 
 message RollbackDeploymentTargetRequest {
