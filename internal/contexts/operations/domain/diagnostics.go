@@ -16,8 +16,6 @@ const (
 	DiagnosticsCapability = "io.arimms.diagnostics.v1"
 	// DiagnosticsRequestType is the OpAMP CustomMessage request type.
 	DiagnosticsRequestType = "diagnostics_request"
-	// DiagnosticsResponseType is the OpAMP CustomMessage response type.
-	DiagnosticsResponseType = "diagnostics_response"
 
 	// MaxDiagnosticLogLines caps returned error log lines per diagnostics query.
 	MaxDiagnosticLogLines = 200

@@ -1,4 +1,4 @@
-.PHONY: help test test-race test-int test-pkg lint
+.PHONY: help test test-race test-int test-pkg lint deadcode deadcode-report
 
 PKG ?= ./...
 DOCKER ?= docker
@@ -11,6 +11,8 @@ help:
 	@echo "make test-int   - integration test (-tags=integration)"
 	@echo "make test-pkg   - test for 1 package (eg: make test-pkg PKG=./internal/app)"
 	@echo "make lint       - go vet and golangci-lint"
+	@echo "make deadcode   - run deadcode, unused/unparam/ineffassign, and tidy diff"
+	@echo "make deadcode-report - write deadcode-report.txt"
 	@echo "make ci         - local static, test, build and Go security gates"
 	@echo "make image      - build the production container"
 	@echo "make scan-image - build and scan HIGH/CRITICAL CVEs"
@@ -31,6 +33,12 @@ test-pkg:
 lint:
 	go vet ./...
 	golangci-lint run
+
+deadcode:
+	powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ci/scan-deadcode.ps1
+
+deadcode-report:
+	powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ci/scan-deadcode.ps1 -WriteReport
 
 .PHONY: test-integration test-integration-up test-integration-down test-integration-status test-integration-only
 

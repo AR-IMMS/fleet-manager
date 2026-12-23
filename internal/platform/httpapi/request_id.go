@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"unicode"
 
@@ -79,12 +78,4 @@ func validRequestID(id string, validate *validator.Validate) bool {
 		}
 	}
 	return true
-}
-
-// ValidateRequestID exposes the baseline length and safe-header checks to adapters.
-func ValidateRequestID(id string) error {
-	if !validRequestID(id, validator.New()) {
-		return fmt.Errorf("request ID must contain 1 to 128 non-control characters")
-	}
-	return nil
 }

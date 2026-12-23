@@ -26,6 +26,7 @@ const (
 	FleetService_GetActiveAgentByNode_FullMethodName = "/arimms.fleet.v1.FleetService/GetActiveAgentByNode"
 	FleetService_RevokeAgent_FullMethodName          = "/arimms.fleet.v1.FleetService/RevokeAgent"
 	FleetService_GetInventorySummary_FullMethodName  = "/arimms.fleet.v1.FleetService/GetInventorySummary"
+	FleetService_ListInvitations_FullMethodName      = "/arimms.fleet.v1.FleetService/ListInvitations"
 )
 
 // FleetServiceClient is the client API for FleetService service.
@@ -55,6 +56,8 @@ type FleetServiceClient interface {
 	RevokeAgent(ctx context.Context, in *RevokeAgentRequest, opts ...grpc.CallOption) (*RevokeAgentResponse, error)
 	// Returns an aggregated inventory summary across registered Fleet-managed Agents.
 	GetInventorySummary(ctx context.Context, in *GetInventorySummaryRequest, opts ...grpc.CallOption) (*GetInventorySummaryResponse, error)
+	// Lists enrollment invitations (secret-free metadata) with optional filters.
+	ListInvitations(ctx context.Context, in *ListInvitationsRequest, opts ...grpc.CallOption) (*ListInvitationsResponse, error)
 }
 
 type fleetServiceClient struct {
@@ -135,6 +138,16 @@ func (c *fleetServiceClient) GetInventorySummary(ctx context.Context, in *GetInv
 	return out, nil
 }
 
+func (c *fleetServiceClient) ListInvitations(ctx context.Context, in *ListInvitationsRequest, opts ...grpc.CallOption) (*ListInvitationsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListInvitationsResponse)
+	err := c.cc.Invoke(ctx, FleetService_ListInvitations_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // FleetServiceServer is the server API for FleetService service.
 // All implementations must embed UnimplementedFleetServiceServer
 // for forward compatibility.
@@ -162,6 +175,8 @@ type FleetServiceServer interface {
 	RevokeAgent(context.Context, *RevokeAgentRequest) (*RevokeAgentResponse, error)
 	// Returns an aggregated inventory summary across registered Fleet-managed Agents.
 	GetInventorySummary(context.Context, *GetInventorySummaryRequest) (*GetInventorySummaryResponse, error)
+	// Lists enrollment invitations (secret-free metadata) with optional filters.
+	ListInvitations(context.Context, *ListInvitationsRequest) (*ListInvitationsResponse, error)
 	mustEmbedUnimplementedFleetServiceServer()
 }
 
@@ -192,6 +207,9 @@ func (UnimplementedFleetServiceServer) RevokeAgent(context.Context, *RevokeAgent
 }
 func (UnimplementedFleetServiceServer) GetInventorySummary(context.Context, *GetInventorySummaryRequest) (*GetInventorySummaryResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetInventorySummary not implemented")
+}
+func (UnimplementedFleetServiceServer) ListInvitations(context.Context, *ListInvitationsRequest) (*ListInvitationsResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListInvitations not implemented")
 }
 func (UnimplementedFleetServiceServer) mustEmbedUnimplementedFleetServiceServer() {}
 func (UnimplementedFleetServiceServer) testEmbeddedByValue()                      {}
@@ -340,6 +358,24 @@ func _FleetService_GetInventorySummary_Handler(srv interface{}, ctx context.Cont
 	return interceptor(ctx, in, info, handler)
 }
 
+func _FleetService_ListInvitations_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListInvitationsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(FleetServiceServer).ListInvitations(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: FleetService_ListInvitations_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(FleetServiceServer).ListInvitations(ctx, req.(*ListInvitationsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // FleetService_ServiceDesc is the grpc.ServiceDesc for FleetService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -374,6 +410,10 @@ var FleetService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetInventorySummary",
 			Handler:    _FleetService_GetInventorySummary_Handler,
+		},
+		{
+			MethodName: "ListInvitations",
+			Handler:    _FleetService_ListInvitations_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

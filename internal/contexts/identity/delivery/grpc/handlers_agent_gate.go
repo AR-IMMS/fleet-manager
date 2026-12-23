@@ -77,12 +77,76 @@ func (h *Handler) ListAgents(ctx context.Context, req *fleetv1.ListAgentsRequest
 			return nil, invalidArgument("trust_status filter must be ACTIVE or REVOKED")
 		}
 	}
+	var connectivityFilter string
+	if req.Connectivity != nil {
+		switch *req.Connectivity {
+		case fleetv1.ConnectivityStatus_CONNECTIVITY_STATUS_ONLINE:
+			connectivityFilter = "ONLINE"
+		case fleetv1.ConnectivityStatus_CONNECTIVITY_STATUS_OFFLINE:
+			connectivityFilter = "OFFLINE"
+		default:
+			return nil, invalidArgument("connectivity filter must be ONLINE or OFFLINE")
+		}
+	}
+	var managedByFilter string
+	if req.ManagedBy != nil {
+		switch *req.ManagedBy {
+		case fleetv1.ManagedByStatus_MANAGED_BY_STATUS_MANUAL:
+			managedByFilter = "MANUAL"
+		case fleetv1.ManagedByStatus_MANAGED_BY_STATUS_POLICY:
+			managedByFilter = "POLICY"
+		default:
+			return nil, invalidArgument("managed_by filter must be MANUAL or POLICY")
+		}
+	}
+	var configStateFilter string
+	if req.ConfigState != nil {
+		switch *req.ConfigState {
+		case fleetv1.ConfigState_CONFIG_STATE_UNASSIGNED:
+			configStateFilter = "UNASSIGNED"
+		case fleetv1.ConfigState_CONFIG_STATE_PENDING:
+			configStateFilter = "PENDING"
+		case fleetv1.ConfigState_CONFIG_STATE_CONVERGED:
+			configStateFilter = "CONVERGED"
+		case fleetv1.ConfigState_CONFIG_STATE_ERROR:
+			configStateFilter = "ERROR"
+		default:
+			return nil, invalidArgument("config_state filter must be UNASSIGNED, PENDING, CONVERGED, or ERROR")
+		}
+	}
+	search := strings.TrimSpace(req.GetSearch())
+	if len(search) > 128 {
+		return nil, invalidArgument("search must not exceed 128 characters")
+	}
+	osFilter := strings.TrimSpace(req.GetOs())
+	if len(osFilter) > 64 {
+		return nil, invalidArgument("os must not exceed 64 characters")
+	}
+	envFilter := strings.TrimSpace(req.GetEnv())
+	if len(envFilter) > 64 {
+		return nil, invalidArgument("env must not exceed 64 characters")
+	}
+	if len(req.GetSearchNodeIds()) > 100 {
+		return nil, invalidArgument("search_node_ids must not exceed 100 entries")
+	}
+	for _, id := range req.GetSearchNodeIds() {
+		if err := validateBoundedID(id, "search_node_ids"); err != nil {
+			return nil, invalidArgument(err.Error())
+		}
+	}
 
 	page, err := h.queries.ListInstallations(ctx, port.InstallationListQuery{
-		After:  cursor,
-		Limit:  limit,
-		NodeID: nodeID,
-		Status: statusFilter,
+		After:         cursor,
+		Limit:         limit,
+		NodeID:        nodeID,
+		Status:        statusFilter,
+		Search:        search,
+		Connectivity:  connectivityFilter,
+		ConfigState:   configStateFilter,
+		OS:            osFilter,
+		Env:           envFilter,
+		ManagedBy:     managedByFilter,
+		SearchNodeIDs: req.GetSearchNodeIds(),
 	})
 	if err != nil {
 		return nil, mapError(err)
@@ -205,6 +269,7 @@ func (h *Handler) GetInventorySummary(ctx context.Context, req *fleetv1.GetInven
 				Active:  summary.Lifecycle.ByTrustStatus.Active,
 				Revoked: summary.Lifecycle.ByTrustStatus.Revoked,
 			},
+			PendingInvitations: summary.Lifecycle.PendingInvitations,
 		},
 		Connectivity: &fleetv1.ConnectivitySummary{
 			ByStatus: &fleetv1.ConnectivityStatusCounts{
@@ -233,6 +298,72 @@ func toAgentView(item domain.EnrollmentInstallation) (*fleetv1.AgentView, error)
 	view := &fleetv1.AgentView{
 		AgentId:     item.InstallationID,
 		TrustStatus: trust,
+	}
+	switch item.Connectivity {
+	case "ONLINE":
+		c := fleetv1.ConnectivityStatus_CONNECTIVITY_STATUS_ONLINE
+		view.Connectivity = &c
+	case "OFFLINE":
+		c := fleetv1.ConnectivityStatus_CONNECTIVITY_STATUS_OFFLINE
+		view.Connectivity = &c
+	}
+	if item.OS != "" {
+		v := item.OS
+		view.Os = &v
+	}
+	if item.Env != "" {
+		v := item.Env
+		view.Env = &v
+	}
+	if item.Hostname != "" {
+		v := item.Hostname
+		view.Hostname = &v
+	}
+	if item.PrimaryIP != "" {
+		v := item.PrimaryIP
+		view.PrimaryIp = &v
+	}
+	switch item.ManagedBy {
+	case "MANUAL":
+		m := fleetv1.ManagedByStatus_MANAGED_BY_STATUS_MANUAL
+		view.ManagedBy = &m
+	case "POLICY":
+		m := fleetv1.ManagedByStatus_MANAGED_BY_STATUS_POLICY
+		view.ManagedBy = &m
+	}
+	if item.LastSeenAt != nil && !item.LastSeenAt.IsZero() {
+		view.LastSeenAt = timestamppb.New(item.LastSeenAt.UTC())
+	}
+	switch item.ConfigState {
+	case "UNASSIGNED":
+		cs := fleetv1.ConfigState_CONFIG_STATE_UNASSIGNED
+		view.ConfigState = &cs
+	case "PENDING":
+		cs := fleetv1.ConfigState_CONFIG_STATE_PENDING
+		view.ConfigState = &cs
+	case "CONVERGED":
+		cs := fleetv1.ConfigState_CONFIG_STATE_CONVERGED
+		view.ConfigState = &cs
+	case "ERROR":
+		cs := fleetv1.ConfigState_CONFIG_STATE_ERROR
+		view.ConfigState = &cs
+	}
+	if item.CollectorVersion != "" {
+		v := item.CollectorVersion
+		view.CollectorVersion = &v
+	}
+	if item.StartedAt != nil && !item.StartedAt.IsZero() {
+		view.StartedAt = timestamppb.New(item.StartedAt.UTC())
+	}
+	if item.OSVersion != "" {
+		v := item.OSVersion
+		view.OsVersion = &v
+	}
+	if item.ManagedBy == "POLICY" && item.PolicyID != "" {
+		view.Policy = &fleetv1.AgentPolicyRef{
+			Id:   item.PolicyID,
+			Name: item.PolicyName,
+		}
 	}
 	if trust == fleetv1.TrustStatus_TRUST_STATUS_UNKNOWN {
 		return view, nil

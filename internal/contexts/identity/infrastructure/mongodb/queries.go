@@ -5,54 +5,39 @@ import (
 
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 // GetInstallationByAgentID roots lookup in identity_agents and composes the
-// active or latest revoked enrollment and its OpAMP credential ID.
+// active or latest revoked enrollment, connectivity, config state, host metadata, and management authority.
 func (s *MongoEnrollmentStore) GetInstallationByAgentID(ctx context.Context, agentIDRaw string) (domain.EnrollmentInstallation, error) {
 	agentID, err := domain.ParseAgentID(agentIDRaw)
 	if err != nil {
 		return domain.EnrollmentInstallation{}, domain.ErrEnrollmentNotFound
 	}
-	exists, err := s.agents.exists(ctx, agentID.String())
+	onlineCutoff := s.clock().Add(-domain.OnlineConnectivityWindow)
+	pipeline := mongo.Pipeline{
+		{{Key: "$match", Value: bson.M{"_id": agentID.String()}}},
+	}
+	pipeline = append(pipeline, buildInstallationEnrichmentStages(onlineCutoff)...)
+
+	cursor, err := s.database.Collection(agentsCollectionName).Aggregate(ctx, pipeline)
 	if err != nil {
 		return domain.EnrollmentInstallation{}, errEnrollmentStoreUnavailable
 	}
-	if !exists {
+	defer func() { _ = cursor.Close(ctx) }()
+	var rows []installationProjectionRow
+	if err = cursor.All(ctx, &rows); err != nil {
+		return domain.EnrollmentInstallation{}, errEnrollmentStoreUnavailable
+	}
+	if len(rows) == 0 {
 		return domain.EnrollmentInstallation{}, domain.ErrEnrollmentNotFound
 	}
-
-	cursor, err := s.database.Collection(enrollmentsCollectionName).Find(
-		ctx,
-		bson.M{"agent_id": agentID.String(), "status": bson.M{"$in": bson.A{string(domain.EnrollmentActive), string(domain.EnrollmentRevoked)}}},
-		options.Find().SetSort(bson.D{{Key: "status", Value: 1}, {Key: "enrolled_at", Value: -1}, {Key: "_id", Value: -1}}).SetLimit(2),
-	)
-	if err != nil {
-		return domain.EnrollmentInstallation{}, errEnrollmentStoreUnavailable
-	}
-	var matches []enrollmentRecord
-	allErr := cursor.All(ctx, &matches)
-	closeErr := cursor.Close(ctx)
-	if allErr != nil || closeErr != nil {
-		return domain.EnrollmentInstallation{}, errEnrollmentStoreUnavailable
-	}
-	if len(matches) == 0 {
-		return domain.EnrollmentInstallation{
-			InstallationID: agentID.String(),
-			Status:         "UNKNOWN",
-		}, nil
-	}
-	selected := matches[0]
-	if len(matches) > 1 && selected.Status == string(domain.EnrollmentActive) && matches[1].Status == string(domain.EnrollmentActive) {
+	if rows[0].ActiveCount > 1 {
 		return domain.EnrollmentInstallation{}, domain.ErrEnrollmentConflict
 	}
-	return domain.EnrollmentInstallation{
-		InstallationID: agentID.String(),
-		NodeID:         selected.NodeID,
-		Status:         selected.Status,
-		EnrollmentID:   selected.ID,
-	}, nil
+	return rowToEnrollmentInstallation(rows[0]), nil
 }
 
 // GetActiveInstallationByNode returns the sole active Agent enrollment for a Node.
@@ -83,12 +68,7 @@ func (s *MongoEnrollmentStore) GetActiveInstallationByNode(ctx context.Context, 
 		if !exists {
 			return domain.EnrollmentInstallation{}, domain.ErrEnrollmentConflict
 		}
-		return domain.EnrollmentInstallation{
-			InstallationID: found.AgentID,
-			NodeID:         found.NodeID,
-			Status:         found.Status,
-			EnrollmentID:   found.ID,
-		}, nil
+		return s.GetInstallationByAgentID(ctx, found.AgentID)
 	default:
 		return domain.EnrollmentInstallation{}, domain.ErrEnrollmentConflict
 	}

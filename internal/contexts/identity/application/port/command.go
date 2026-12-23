@@ -62,16 +62,6 @@ type HealthObserver interface {
 	OnHealthReported(ctx context.Context, event HealthReportEvent)
 }
 
-// CommandSender dispatches typed native OpAMP commands over live Agent leases.
-type CommandSender interface {
-	SendRestartCommand(ctx context.Context, agentID domain.AgentID) (previousStartTimeUnixNano uint64, err error)
-}
-
-// HealthReader reads bounded live OpAMP Health evidence for an Agent.
-type HealthReader interface {
-	LiveHealth(agentID domain.AgentID) (AgentHealthSnapshot, bool)
-}
-
 // AgentHardwareEvent carries normalized host hardware metadata from OpAMP AgentDescription.
 type AgentHardwareEvent struct {
 	AgentID     domain.AgentID

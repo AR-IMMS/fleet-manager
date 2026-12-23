@@ -59,7 +59,7 @@ func TestInvitationIdempotencyUsesCorePrincipalNotForwardedActor(t *testing.T) {
 		t.Fatal("initialize identity schema", err)
 	}
 	assertIndexNames(t, ctx, database.Collection(invitationsCollectionName), []string{
-		"_id_", "core_principal_id_1_idempotency_hash_1", "invitation_id_1", "node_id_1_status_1", "token_hash_1",
+		"_id_", "core_principal_id_1_idempotency_hash_1", "invitation_id_1", "node_id_1_status_1", "status_1_expires_at_1", "token_hash_1",
 	})
 	store, err := NewMongoEnrollmentStore(database, []byte("0123456789abcdef0123456789abcdef"))
 	if err != nil {

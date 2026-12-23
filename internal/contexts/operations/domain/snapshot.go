@@ -13,9 +13,8 @@ import (
 )
 
 const (
-	SnapshotCapability   = "io.arimms.snapshot.v1"
-	SnapshotRequestType  = "capture_request"
-	SnapshotResponseType = "capture_response"
+	SnapshotCapability  = "io.arimms.snapshot.v1"
+	SnapshotRequestType = "capture_request"
 
 	DefaultSnapshotItems   = 10
 	MaxSnapshotItems       = 20

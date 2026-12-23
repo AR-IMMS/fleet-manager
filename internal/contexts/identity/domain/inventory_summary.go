@@ -31,6 +31,7 @@ type LifecycleSummary struct {
 	ActiveNodes         uint64
 	RecentlyEnrolled24h uint64
 	ByTrustStatus       TrustStatusCounts
+	PendingInvitations  uint64
 }
 
 // ConnectivitySummary holds OpAMP connectivity breakdown and staleness metrics across ACTIVE Agents.

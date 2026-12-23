@@ -30,10 +30,7 @@ type CustomMessageSendFunc func(ctx context.Context, capability, msgType string,
 // CommandSendFunc delivers a typed ServerToAgentCommand frame over an active connection.
 type CommandSendFunc func(ctx context.Context) error
 
-// LiveConnHub is the canonical alias for the live OpAMP connection hub (RAM-only socket registry).
-type LiveConnHub = Registry
-
-// LocalCommandRouter implements port.LiveCommandRouter directly over RAM LiveConnHub
+// LocalCommandRouter implements port.LiveCommandRouter directly over RAM Registry
 // for single-replica Phase 1; wrapped by NATS Core router in Phase 3.
 type LocalCommandRouter struct {
 	Hub *Registry

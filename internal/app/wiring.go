@@ -218,7 +218,7 @@ func wireRuntime(
 				return runtime, fmt.Errorf("initialize artifact presigner: %w", signErr)
 			}
 			if signer != nil {
-				opsPresigner = opsadapters.S3ArtifactPresigner{Signer: signer}
+				opsPresigner = signer
 			}
 		}
 		opsAudit := auditEmitFunc(runtime.natsClient, logger)

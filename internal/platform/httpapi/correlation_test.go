@@ -41,3 +41,26 @@ func TestNestedMiddlewareReusesCorrelation(t *testing.T) {
 		})
 	}
 }
+
+func TestRequestIDMiddlewareRejectsUnsafeHeaderAndGeneratesNewID(t *testing.T) {
+	tooLong := string(make([]byte, 129))
+	for _, header := range []string{"bad\nheader", tooLong} {
+		generator := &countingGenerator{}
+		middleware := RequestIDMiddleware(generator)
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set(RequestIDHeader, header)
+		res := httptest.NewRecorder()
+		middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			id, ok := correlation.RequestIDFromContext(r.Context())
+			if !ok || id != "selected" {
+				t.Fatalf("expected generated ID 'selected', got %q (ok=%v)", id, ok)
+			}
+		})).ServeHTTP(res, req)
+		if generator.calls != 1 {
+			t.Fatalf("expected generator to be called once, got %d", generator.calls)
+		}
+		if res.Header().Get(RequestIDHeader) != "selected" {
+			t.Fatalf("expected response header 'selected', got %q", res.Header().Get(RequestIDHeader))
+		}
+	}
+}
