@@ -140,6 +140,7 @@ func TestMongoRevisionStoreCreateGetListAndConcurrentDedupe(t *testing.T) {
 			}
 			stored, dedupe, storeErr := store.CreateOrGetBySHA256(ctx, domain.Revision{
 				RevisionID:         id,
+				Name:               "concurrent-base",
 				SHA256:             sha,
 				RawYAML:            yamlText,
 				RequiredComponents: []domain.ComponentRef{{Kind: "receiver", Type: "otlp"}},
@@ -179,7 +180,7 @@ func TestMongoRevisionStoreCreateGetListAndConcurrentDedupe(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetByID() failed: %v", err)
 	}
-	if fetched.RawYAML != yamlText || fetched.SHA256 != sha {
+	if fetched.RawYAML != yamlText || fetched.SHA256 != sha || fetched.Name != "concurrent-base" {
 		t.Fatalf("unexpected fetched revision: %+v", fetched)
 	}
 	if _, err := store.GetByID(ctx, "00000000-0000-4000-8000-000000000000"); !errors.Is(err, domain.ErrRevisionNotFound) {

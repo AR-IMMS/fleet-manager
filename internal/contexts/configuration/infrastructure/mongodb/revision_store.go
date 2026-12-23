@@ -28,6 +28,7 @@ type componentDoc struct {
 
 type revisionDoc struct {
 	ID                 string         `bson:"_id"`
+	Name               string         `bson:"name,omitempty"`
 	SHA256             string         `bson:"sha256"`
 	RawYAML            string         `bson:"raw_yaml"`
 	RequiredComponents []componentDoc `bson:"required_components"`
@@ -148,6 +149,7 @@ func toRevisionDoc(rev domain.Revision) revisionDoc {
 	}
 	return revisionDoc{
 		ID:                 rev.RevisionID,
+		Name:               rev.Name,
 		SHA256:             rev.SHA256,
 		RawYAML:            rev.RawYAML,
 		RequiredComponents: components,
@@ -166,6 +168,7 @@ func fromRevisionDoc(doc revisionDoc) domain.Revision {
 	}
 	return domain.Revision{
 		RevisionID:         doc.ID,
+		Name:               doc.Name,
 		SHA256:             doc.SHA256,
 		RawYAML:            doc.RawYAML,
 		RequiredComponents: components,
