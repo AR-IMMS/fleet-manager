@@ -1,7 +1,6 @@
 package port
 
 import (
-	"context"
 	"errors"
 
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
@@ -31,9 +30,4 @@ type CustomMessageResponse struct {
 	Capability string
 	Type       string
 	Data       []byte
-}
-
-// CustomMessageSender abstracts bounded synchronous request/reply over live OpAMP leases.
-type CustomMessageSender interface {
-	SendCustomMessage(ctx context.Context, req CustomMessageRequest) (CustomMessageResponse, error)
 }
