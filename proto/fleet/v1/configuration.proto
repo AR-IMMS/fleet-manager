@@ -68,6 +68,7 @@ message Revision {
   string created_by = 8;
   google.protobuf.Timestamp created_at = 9;
   repeated string referenced_env_vars = 10;
+  string name = 11;
 }
 
 message RevisionSummary {
@@ -79,11 +80,13 @@ message RevisionSummary {
   string description = 6;
   string created_by = 7;
   google.protobuf.Timestamp created_at = 8;
+  string name = 9;
 }
 
 message CreateRevisionRequest {
   string raw_yaml = 1;
   string description = 2;
+  string name = 3;
 }
 
 message CreateRevisionResponse {
@@ -196,6 +199,7 @@ message ComposeRevisionRequest {
   string composer_json = 1;
   bool dry_run = 2;
   string description = 3;
+  string name = 4;
 }
 
 message ComposeRevisionResponse {

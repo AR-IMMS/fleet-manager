@@ -73,3 +73,25 @@ func TestBranchErrorsWrapping(t *testing.T) {
 		t.Fatalf("expected ErrRevisionImmutable to match ErrBranchDeferred")
 	}
 }
+
+func TestNormalizeAndValidateRevisionName(t *testing.T) {
+	if got, err := NormalizeAndValidateRevisionName(""); err != nil || got != "" {
+		t.Fatalf("expected empty name allowed, got %q err=%v", got, err)
+	}
+	if got, err := NormalizeAndValidateRevisionName("  linux-prod-base-v3  "); err != nil || got != "linux-prod-base-v3" {
+		t.Fatalf("expected trimmed name, got %q err=%v", got, err)
+	}
+	maxRunes := strings.Repeat("😀", MaxNameRunes)
+	if got, err := NormalizeAndValidateRevisionName(" " + maxRunes + " "); err != nil || got != maxRunes {
+		t.Fatalf("expected 128 Unicode runes allowed, got len=%d err=%v", len([]rune(got)), err)
+	}
+	if _, err := NormalizeAndValidateRevisionName("   \t\n  "); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("expected whitespace-only name rejected, got %v", err)
+	}
+	if _, err := NormalizeAndValidateRevisionName(strings.Repeat("😀", MaxNameRunes+1)); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("expected 129 runes rejected, got %v", err)
+	}
+	if _, err := NormalizeAndValidateRevisionName(string([]byte{0xff, 0xfe})); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("expected invalid UTF-8 rejected, got %v", err)
+	}
+}

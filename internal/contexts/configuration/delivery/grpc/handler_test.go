@@ -220,30 +220,34 @@ service:
 		t.Fatalf("expected referenced_env_vars [OTLP_TOKEN], got %v", valResp.GetReferencedEnvVars())
 	}
 
-	c1, err := client.CreateRevision(actorCtx, &fleetconfigv1.CreateRevisionRequest{RawYaml: validYAML, Description: "initial"})
+	c1, err := client.CreateRevision(actorCtx, &fleetconfigv1.CreateRevisionRequest{RawYaml: validYAML, Name: "  linux-prod-base  ", Description: "initial"})
 	if err != nil {
 		t.Fatalf("CreateRevision #1 failed: %v", err)
 	}
-	if c1.GetDeduplicated() || c1.GetRevision().GetCreatedBy() != "ops-engineer" {
+	if c1.GetDeduplicated() || c1.GetRevision().GetCreatedBy() != "ops-engineer" || c1.GetRevision().GetName() != "linux-prod-base" {
 		t.Fatalf("unexpected CreateRevision #1 response: %+v", c1)
 	}
 
-	c2, err := client.CreateRevision(actorCtx, &fleetconfigv1.CreateRevisionRequest{RawYaml: strings.ReplaceAll(validYAML, "\n", "\r\n")})
+	c2, err := client.CreateRevision(actorCtx, &fleetconfigv1.CreateRevisionRequest{RawYaml: strings.ReplaceAll(validYAML, "\n", "\r\n"), Name: "ignored-name"})
 	if err != nil {
 		t.Fatalf("CreateRevision #2 failed: %v", err)
 	}
-	if !c2.GetDeduplicated() || c2.GetRevision().GetRevisionId() != c1.GetRevision().GetRevisionId() {
-		t.Fatalf("expected CRLF-normalized deduplicated revision, got %+v", c2)
+	if !c2.GetDeduplicated() || c2.GetRevision().GetRevisionId() != c1.GetRevision().GetRevisionId() || c2.GetRevision().GetName() != "linux-prod-base" {
+		t.Fatalf("expected CRLF-normalized deduplicated revision preserving name, got %+v", c2)
 	}
 
 	got, err := client.GetRevision(actorCtx, &fleetconfigv1.GetRevisionRequest{RevisionId: c1.GetRevision().GetRevisionId()})
-	if err != nil || got.GetRevision().GetSha256() != c1.GetRevision().GetSha256() {
+	if err != nil || got.GetRevision().GetSha256() != c1.GetRevision().GetSha256() || got.GetRevision().GetName() != "linux-prod-base" {
 		t.Fatalf("GetRevision mismatch: %v %+v", err, got)
 	}
 
 	listResp, err := client.ListRevisions(actorCtx, &fleetconfigv1.ListRevisionsRequest{Limit: 10})
-	if err != nil || len(listResp.GetItems()) != 1 {
+	if err != nil || len(listResp.GetItems()) != 1 || listResp.GetItems()[0].GetName() != "linux-prod-base" {
 		t.Fatalf("ListRevisions failed: %v %+v", err, listResp)
+	}
+
+	if _, err := client.CreateRevision(actorCtx, &fleetconfigv1.CreateRevisionRequest{RawYaml: validYAML, Name: "   "}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("expected InvalidArgument for whitespace-only name, got %v", err)
 	}
 }
 
@@ -393,13 +397,14 @@ func TestConfigurationServiceCatalogTemplatesAndComposerE2E(t *testing.T) {
 	c1, err := client.ComposeRevision(actorCtx, &fleetconfigv1.ComposeRevisionRequest{
 		ComposerJson: inst.GetDraftJson(),
 		DryRun:       false,
+		Name:         "  host-metrics-composer  ",
 		Description:  "Host metrics composer revision",
 	})
 	if err != nil || !c1.GetValid() || c1.GetDeduplicated() || c1.GetRevision() == nil {
 		t.Fatalf("unexpected ComposeRevision #1: %+v err=%v", c1, err)
 	}
-	if c1.GetRevision().GetSource() != fleetconfigv1.RevisionSource_REVISION_SOURCE_COMPOSER {
-		t.Fatalf("expected REVISION_SOURCE_COMPOSER, got %v", c1.GetRevision().GetSource())
+	if c1.GetRevision().GetSource() != fleetconfigv1.RevisionSource_REVISION_SOURCE_COMPOSER || c1.GetRevision().GetName() != "host-metrics-composer" {
+		t.Fatalf("expected REVISION_SOURCE_COMPOSER with trimmed name, got %v %q", c1.GetRevision().GetSource(), c1.GetRevision().GetName())
 	}
 
 	shuffledJSON := `{

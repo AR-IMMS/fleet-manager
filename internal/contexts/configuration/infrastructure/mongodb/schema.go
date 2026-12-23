@@ -67,6 +67,7 @@ func revisionCollectionValidator() bson.M {
 				},
 				"source":      bson.M{"bsonType": "string", "enum": bson.A{"RAW_YAML", "COMPOSER"}},
 				"status":      bson.M{"bsonType": "string", "enum": bson.A{"VALIDATED"}},
+				"name":        bson.M{"bsonType": "string", "minLength": int32(1), "maxLength": int32(128)},
 				"description": bson.M{"bsonType": "string"},
 				"created_by":  bson.M{"bsonType": "string", "minLength": int32(1)},
 				"created_at":  bson.M{"bsonType": "date"},

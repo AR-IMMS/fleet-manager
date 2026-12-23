@@ -183,6 +183,7 @@ type Revision struct {
 	CreatedBy          string                 `protobuf:"bytes,8,opt,name=created_by,json=createdBy,proto3" json:"created_by,omitempty"`
 	CreatedAt          *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	ReferencedEnvVars  []string               `protobuf:"bytes,10,rep,name=referenced_env_vars,json=referencedEnvVars,proto3" json:"referenced_env_vars,omitempty"`
+	Name               string                 `protobuf:"bytes,11,opt,name=name,proto3" json:"name,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -287,6 +288,13 @@ func (x *Revision) GetReferencedEnvVars() []string {
 	return nil
 }
 
+func (x *Revision) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
 type RevisionSummary struct {
 	state              protoimpl.MessageState `protogen:"open.v1"`
 	RevisionId         string                 `protobuf:"bytes,1,opt,name=revision_id,json=revisionId,proto3" json:"revision_id,omitempty"`
@@ -297,6 +305,7 @@ type RevisionSummary struct {
 	Description        string                 `protobuf:"bytes,6,opt,name=description,proto3" json:"description,omitempty"`
 	CreatedBy          string                 `protobuf:"bytes,7,opt,name=created_by,json=createdBy,proto3" json:"created_by,omitempty"`
 	CreatedAt          *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	Name               string                 `protobuf:"bytes,9,opt,name=name,proto3" json:"name,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -387,10 +396,18 @@ func (x *RevisionSummary) GetCreatedAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *RevisionSummary) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
 type CreateRevisionRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	RawYaml       string                 `protobuf:"bytes,1,opt,name=raw_yaml,json=rawYaml,proto3" json:"raw_yaml,omitempty"`
 	Description   string                 `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
+	Name          string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -435,6 +452,13 @@ func (x *CreateRevisionRequest) GetRawYaml() string {
 func (x *CreateRevisionRequest) GetDescription() string {
 	if x != nil {
 		return x.Description
+	}
+	return ""
+}
+
+func (x *CreateRevisionRequest) GetName() string {
+	if x != nil {
+		return x.Name
 	}
 	return ""
 }
@@ -1508,6 +1532,7 @@ type ComposeRevisionRequest struct {
 	ComposerJson  string                 `protobuf:"bytes,1,opt,name=composer_json,json=composerJson,proto3" json:"composer_json,omitempty"`
 	DryRun        bool                   `protobuf:"varint,2,opt,name=dry_run,json=dryRun,proto3" json:"dry_run,omitempty"`
 	Description   string                 `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
+	Name          string                 `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1559,6 +1584,13 @@ func (x *ComposeRevisionRequest) GetDryRun() bool {
 func (x *ComposeRevisionRequest) GetDescription() string {
 	if x != nil {
 		return x.Description
+	}
+	return ""
+}
+
+func (x *ComposeRevisionRequest) GetName() string {
+	if x != nil {
+		return x.Name
 	}
 	return ""
 }
@@ -1662,7 +1694,7 @@ const file_fleet_v1_configuration_proto_rawDesc = "" +
 	"\x1cfleet/v1/configuration.proto\x12\x16arimms.fleet.config.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"6\n" +
 	"\fComponentRef\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x12\n" +
-	"\x04type\x18\x02 \x01(\tR\x04type\"\xe1\x03\n" +
+	"\x04type\x18\x02 \x01(\tR\x04type\"\xf5\x03\n" +
 	"\bRevision\x12\x1f\n" +
 	"\vrevision_id\x18\x01 \x01(\tR\n" +
 	"revisionId\x12\x16\n" +
@@ -1677,7 +1709,8 @@ const file_fleet_v1_configuration_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12.\n" +
 	"\x13referenced_env_vars\x18\n" +
-	" \x03(\tR\x11referencedEnvVars\"\x9d\x03\n" +
+	" \x03(\tR\x11referencedEnvVars\x12\x12\n" +
+	"\x04name\x18\v \x01(\tR\x04name\"\xb1\x03\n" +
 	"\x0fRevisionSummary\x12\x1f\n" +
 	"\vrevision_id\x18\x01 \x01(\tR\n" +
 	"revisionId\x12\x16\n" +
@@ -1689,10 +1722,12 @@ const file_fleet_v1_configuration_proto_rawDesc = "" +
 	"\n" +
 	"created_by\x18\a \x01(\tR\tcreatedBy\x129\n" +
 	"\n" +
-	"created_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"T\n" +
+	"created_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x12\n" +
+	"\x04name\x18\t \x01(\tR\x04name\"h\n" +
 	"\x15CreateRevisionRequest\x12\x19\n" +
 	"\braw_yaml\x18\x01 \x01(\tR\arawYaml\x12 \n" +
-	"\vdescription\x18\x02 \x01(\tR\vdescription\"z\n" +
+	"\vdescription\x18\x02 \x01(\tR\vdescription\x12\x12\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\"z\n" +
 	"\x16CreateRevisionResponse\x12<\n" +
 	"\brevision\x18\x01 \x01(\v2 .arimms.fleet.config.v1.RevisionR\brevision\x12\"\n" +
 	"\fdeduplicated\x18\x02 \x01(\bR\fdeduplicated\"5\n" +
@@ -1773,11 +1808,12 @@ const file_fleet_v1_configuration_proto_rawDesc = "" +
 	"draft_json\x18\x01 \x01(\tR\tdraftJson\x12(\n" +
 	"\x10raw_yaml_preview\x18\x02 \x01(\tR\x0erawYamlPreview\x12U\n" +
 	"\x13required_components\x18\x03 \x03(\v2$.arimms.fleet.config.v1.ComponentRefR\x12requiredComponents\x12.\n" +
-	"\x13referenced_env_vars\x18\x04 \x03(\tR\x11referencedEnvVars\"x\n" +
+	"\x13referenced_env_vars\x18\x04 \x03(\tR\x11referencedEnvVars\"\x8c\x01\n" +
 	"\x16ComposeRevisionRequest\x12#\n" +
 	"\rcomposer_json\x18\x01 \x01(\tR\fcomposerJson\x12\x17\n" +
 	"\adry_run\x18\x02 \x01(\bR\x06dryRun\x12 \n" +
-	"\vdescription\x18\x03 \x01(\tR\vdescription\"\xd5\x02\n" +
+	"\vdescription\x18\x03 \x01(\tR\vdescription\x12\x12\n" +
+	"\x04name\x18\x04 \x01(\tR\x04name\"\xd5\x02\n" +
 	"\x17ComposeRevisionResponse\x12\x14\n" +
 	"\x05valid\x18\x01 \x01(\bR\x05valid\x12\x19\n" +
 	"\braw_yaml\x18\x02 \x01(\tR\arawYaml\x12U\n" +

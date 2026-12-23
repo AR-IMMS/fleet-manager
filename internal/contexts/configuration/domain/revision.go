@@ -40,6 +40,7 @@ const (
 
 const (
 	DefaultMaxYAMLBytes = 262144
+	MaxNameRunes        = 128
 	MaxDescriptionRunes = 256
 	MaxActorIDLength    = 128
 	MaxDiagnosticsCount = 20
@@ -93,6 +94,7 @@ type ComponentRef struct {
 // Revision is an immutable, content-addressed OTel Collector configuration.
 type Revision struct {
 	RevisionID         string
+	Name               string
 	SHA256             string
 	RawYAML            string
 	RequiredComponents []ComponentRef
@@ -175,6 +177,19 @@ func CanonicalizeComponents(items []ComponentRef) []ComponentRef {
 		return strings.Compare(a.Type, b.Type)
 	})
 	return out
+}
+
+// NormalizeAndValidateRevisionName trims an optional revision name and validates
+// that, when provided, it contains 1..MaxNameRunes valid UTF-8 characters.
+func NormalizeAndValidateRevisionName(raw string) (string, error) {
+	if raw == "" {
+		return "", nil
+	}
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || !utf8.ValidString(trimmed) || utf8.RuneCountInString(trimmed) > MaxNameRunes {
+		return "", fmt.Errorf("%w: name must be between 1 and %d valid UTF-8 characters", ErrInvalidRequest, MaxNameRunes)
+	}
+	return trimmed, nil
 }
 
 // ValidateRawYAMLInput checks UTF-8 validity, non-emptiness, and max byte bounds.
