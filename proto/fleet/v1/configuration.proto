@@ -118,6 +118,7 @@ message ValidateConfigResponse {
   bool valid = 1;
   repeated ComponentRef required_components = 2;
   repeated string diagnostics = 3;
+  repeated string referenced_env_vars = 4;
 }
 
 message ListCatalogComponentsRequest {

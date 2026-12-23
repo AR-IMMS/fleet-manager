@@ -740,6 +740,7 @@ type ValidateConfigResponse struct {
 	Valid              bool                   `protobuf:"varint,1,opt,name=valid,proto3" json:"valid,omitempty"`
 	RequiredComponents []*ComponentRef        `protobuf:"bytes,2,rep,name=required_components,json=requiredComponents,proto3" json:"required_components,omitempty"`
 	Diagnostics        []string               `protobuf:"bytes,3,rep,name=diagnostics,proto3" json:"diagnostics,omitempty"`
+	ReferencedEnvVars  []string               `protobuf:"bytes,4,rep,name=referenced_env_vars,json=referencedEnvVars,proto3" json:"referenced_env_vars,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -791,6 +792,13 @@ func (x *ValidateConfigResponse) GetRequiredComponents() []*ComponentRef {
 func (x *ValidateConfigResponse) GetDiagnostics() []string {
 	if x != nil {
 		return x.Diagnostics
+	}
+	return nil
+}
+
+func (x *ValidateConfigResponse) GetReferencedEnvVars() []string {
+	if x != nil {
+		return x.ReferencedEnvVars
 	}
 	return nil
 }
@@ -1702,11 +1710,12 @@ const file_fleet_v1_configuration_proto_rawDesc = "" +
 	"\vnext_cursor\x18\x02 \x01(\tR\n" +
 	"nextCursor\"2\n" +
 	"\x15ValidateConfigRequest\x12\x19\n" +
-	"\braw_yaml\x18\x01 \x01(\tR\arawYaml\"\xa7\x01\n" +
+	"\braw_yaml\x18\x01 \x01(\tR\arawYaml\"\xd7\x01\n" +
 	"\x16ValidateConfigResponse\x12\x14\n" +
 	"\x05valid\x18\x01 \x01(\bR\x05valid\x12U\n" +
 	"\x13required_components\x18\x02 \x03(\v2$.arimms.fleet.config.v1.ComponentRefR\x12requiredComponents\x12 \n" +
-	"\vdiagnostics\x18\x03 \x03(\tR\vdiagnostics\"2\n" +
+	"\vdiagnostics\x18\x03 \x03(\tR\vdiagnostics\x12.\n" +
+	"\x13referenced_env_vars\x18\x04 \x03(\tR\x11referencedEnvVars\"2\n" +
 	"\x1cListCatalogComponentsRequest\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\"\x9a\x02\n" +
 	"\x10CatalogComponent\x12\x12\n" +

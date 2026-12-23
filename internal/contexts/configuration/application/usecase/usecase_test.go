@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -162,7 +163,7 @@ func TestCreateRevisionRejectsInvalidOtelConfigWithoutStoring(t *testing.T) {
 func TestValidateConfigDryRunDoesNotRequireStore(t *testing.T) {
 	validator := &stubValidator{res: port.ValidationResult{Valid: false, Diagnostics: []string{"invalid pipeline"}}}
 	uc := ValidateConfigUseCase{
-		Guard:     &stubGuard{envVars: []string{"OTLP_ENDPOINT"}},
+		Guard:     &stubGuard{envVars: []string{"OTLP_ENDPOINT", "AR_IMMS_AGENT_ID", "OTEL_GATEWAY_ENDPOINT"}},
 		Extractor: &stubExtractor{items: []domain.ComponentRef{{Kind: "receiver", Type: "otlp"}}},
 		Validator: validator,
 	}
@@ -170,8 +171,11 @@ func TestValidateConfigDryRunDoesNotRequireStore(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ValidateConfig unexpected error: %v", err)
 	}
-	if report.Valid || len(report.Diagnostics) != 1 || len(validator.envVars) != 1 {
+	if report.Valid || len(report.Diagnostics) != 1 || len(validator.envVars) != 3 {
 		t.Fatalf("unexpected validation report: %+v", report)
+	}
+	if !slices.Equal(report.ReferencedEnvVars, []string{"OTLP_ENDPOINT"}) {
+		t.Fatalf("expected filtered referenced env vars [OTLP_ENDPOINT], got %v", report.ReferencedEnvVars)
 	}
 }
 
