@@ -419,9 +419,13 @@ func persistLegacyViaConfigStore(
 	if err != nil {
 		return domain.Revision{}, false, fmt.Errorf("%w: %v", domain.ErrStoreUnavailable, err)
 	}
+	shaPrefix := rev.SHA256
+	if len(shaPrefix) > 7 {
+		shaPrefix = shaPrefix[:7]
+	}
 	baseName := strings.TrimSpace(rev.Name)
 	if baseName == "" {
-		baseName = "legacy-" + rev.SHA256[:7]
+		baseName = "legacy-" + shaPrefix
 	}
 	name, nameNorm, err := domain.NormalizeConfigurationName(baseName)
 	if err != nil {
@@ -451,7 +455,12 @@ func persistLegacyViaConfigStore(
 
 	_, storedRev, err := cfgStore.CreateWithInitialRevision(ctx, cfg, rev)
 	if errors.Is(err, domain.ErrConfigurationNameConflict) {
-		suffix := "-" + rev.SHA256[:7]
+		if existing, ok, findErr := revStore.FindBySHA256(ctx, rev.SHA256); findErr != nil {
+			return domain.Revision{}, false, findErr
+		} else if ok {
+			return existing, true, nil
+		}
+		suffix := "-" + shaPrefix
 		altBase := name
 		if utf8.RuneCountInString(altBase)+len(suffix) > domain.MaxNameRunes {
 			runes := []rune(altBase)

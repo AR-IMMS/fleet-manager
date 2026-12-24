@@ -48,7 +48,9 @@ func InitializeSchema(ctx context.Context, database *mongo.Database) error {
 	}
 
 	// Drop legacy global sha256 unique index before backfilling or adding 2-tier indexes.
-	dropIndexIfExists(ctx, database.Collection(revisionsCollectionName), "ix_config_revisions_sha256_unique")
+	if err := dropIndexIfExists(ctx, database.Collection(revisionsCollectionName), "ix_config_revisions_sha256_unique"); err != nil {
+		return err
+	}
 
 	if err := platformmongo.EnsureValidatedCollection(
 		ctx,
@@ -68,17 +70,19 @@ func InitializeSchema(ctx context.Context, database *mongo.Database) error {
 	return nil
 }
 
-func dropIndexIfExists(ctx context.Context, col *mongo.Collection, name string) {
+func dropIndexIfExists(ctx context.Context, col *mongo.Collection, name string) error {
 	if err := col.Indexes().DropOne(ctx, name); err != nil {
 		// Ignore NamespaceNotFound (26) and IndexNotFound (27) for idempotent startup.
 		var cmdErr mongo.CommandError
 		if errors.As(err, &cmdErr) && (cmdErr.Code == 26 || cmdErr.Code == 27) {
-			return
+			return nil
 		}
 		if strings.Contains(err.Error(), "index not found") || strings.Contains(err.Error(), "ns does not exist") {
-			return
+			return nil
 		}
+		return fmt.Errorf("drop legacy index %q on %s: %w", name, col.Name(), err)
 	}
+	return nil
 }
 
 func componentArraySchema() bson.M {
@@ -212,52 +216,65 @@ func backfillOrphanRevisions(ctx context.Context, database *mongo.Database) erro
 		return fmt.Errorf("decode orphan configuration revisions: %w", err)
 	}
 	for _, doc := range orphans {
-		cfgID, err := domain.NewConfigID()
-		if err != nil {
-			return fmt.Errorf("generate backfill config_id: %w", err)
-		}
-		baseName := strings.TrimSpace(doc.Name)
-		if baseName == "" {
-			prefix := doc.SHA256
-			if len(prefix) > 7 {
-				prefix = prefix[:7]
-			}
-			baseName = "rev-" + prefix
-		}
-		name, nameNorm, err := allocateUniqueBackfillName(ctx, cfgCol, baseName, doc.SHA256)
-		if err != nil {
-			return err
-		}
-		refs := make([]domain.ComponentRef, 0, len(doc.RequiredComponents))
-		for _, c := range doc.RequiredComponents {
-			refs = append(refs, domain.ComponentRef{Kind: c.Kind, Type: c.Type})
-		}
 		desc := strings.TrimSpace(doc.Description)
 		if utf8.RuneCountInString(desc) > domain.MaxDescriptionRunes {
 			desc = string([]rune(desc)[:domain.MaxDescriptionRunes])
 		}
-		ts := doc.CreatedAt.UTC().Truncate(time.Millisecond)
-		if ts.IsZero() {
-			ts = time.Now().UTC().Truncate(time.Millisecond)
+
+		var existingCfg configurationDoc
+		findErr := cfgCol.FindOne(ctx, bson.M{"latest_revision_id": doc.ID}).Decode(&existingCfg)
+		if findErr != nil && !errors.Is(findErr, mongo.ErrNoDocuments) {
+			return fmt.Errorf("check existing configuration for orphan revision %q: %w", doc.ID, findErr)
 		}
-		cfgDoc := configurationDoc{
-			ID:                       cfgID,
-			Name:                     name,
-			NameNormalized:           nameNorm,
-			Description:              desc,
-			Platform:                 domain.InferPlatformFromComponents(refs, name),
-			LatestVersion:            1,
-			LatestRevisionID:         doc.ID,
-			LatestRevisionSHA256:     doc.SHA256,
-			LatestSource:             doc.Source,
-			LatestRequiredComponents: doc.RequiredComponents,
-			CreatedBy:                doc.CreatedBy,
-			CreatedAt:                ts,
-			UpdatedAt:                ts,
+
+		var cfgID string
+		if findErr == nil {
+			cfgID = existingCfg.ID
+		} else {
+			cfgID, err = domain.NewConfigID()
+			if err != nil {
+				return fmt.Errorf("generate backfill config_id: %w", err)
+			}
+			baseName := strings.TrimSpace(doc.Name)
+			if baseName == "" {
+				prefix := doc.SHA256
+				if len(prefix) > 7 {
+					prefix = prefix[:7]
+				}
+				baseName = "rev-" + prefix
+			}
+			name, nameNorm, err := allocateUniqueBackfillName(ctx, cfgCol, baseName, doc.SHA256)
+			if err != nil {
+				return err
+			}
+			refs := make([]domain.ComponentRef, 0, len(doc.RequiredComponents))
+			for _, c := range doc.RequiredComponents {
+				refs = append(refs, domain.ComponentRef{Kind: c.Kind, Type: c.Type})
+			}
+			ts := doc.CreatedAt.UTC().Truncate(time.Millisecond)
+			if ts.IsZero() {
+				ts = time.Now().UTC().Truncate(time.Millisecond)
+			}
+			cfgDoc := configurationDoc{
+				ID:                       cfgID,
+				Name:                     name,
+				NameNormalized:           nameNorm,
+				Description:              desc,
+				Platform:                 domain.InferPlatformFromComponents(refs, name),
+				LatestVersion:            1,
+				LatestRevisionID:         doc.ID,
+				LatestRevisionSHA256:     doc.SHA256,
+				LatestSource:             doc.Source,
+				LatestRequiredComponents: doc.RequiredComponents,
+				CreatedBy:                doc.CreatedBy,
+				CreatedAt:                ts,
+				UpdatedAt:                ts,
+			}
+			if _, err := cfgCol.InsertOne(ctx, cfgDoc); err != nil {
+				return fmt.Errorf("insert backfilled configuration for revision %q: %w", doc.ID, err)
+			}
 		}
-		if _, err := cfgCol.InsertOne(ctx, cfgDoc); err != nil {
-			return fmt.Errorf("insert backfilled configuration for revision %q: %w", doc.ID, err)
-		}
+
 		setFields := bson.M{
 			"config_id": cfgID,
 			"version":   int32(1),

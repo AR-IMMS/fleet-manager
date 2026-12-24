@@ -52,23 +52,16 @@ func NewMongoRevisionStore(database *mongo.Database) (*MongoRevisionStore, error
 	}, nil
 }
 
-// CreateOrGetBySHA256 inserts a new revision or returns the existing immutable
-// revision sharing the same SHA-256 without overwriting any fields.
+// CreateOrGetBySHA256 inserts a 2-tier immutable revision document requiring a
+// non-empty ConfigID. Cross-configuration or per-configuration SHA-256
+// deduplication is handled at the ConfigurationStore and use-case layers.
 func (s *MongoRevisionStore) CreateOrGetBySHA256(ctx context.Context, rev domain.Revision) (domain.Revision, bool, error) {
+	if strings.TrimSpace(rev.ConfigID) == "" {
+		return domain.Revision{}, false, fmt.Errorf("%w: config_id is required", domain.ErrInvalidRequest)
+	}
 	doc := toRevisionDoc(rev)
 	if _, err := s.collection.InsertOne(ctx, doc); err != nil {
-		if !mongo.IsDuplicateKeyError(err) {
-			return domain.Revision{}, false, fmt.Errorf("%w: insert configuration revision: %v", domain.ErrStoreUnavailable, err)
-		}
-		var existing revisionDoc
-		findErr := s.collection.FindOne(ctx, bson.M{"sha256": rev.SHA256}).Decode(&existing)
-		if findErr != nil {
-			if errors.Is(findErr, mongo.ErrNoDocuments) {
-				return domain.Revision{}, false, fmt.Errorf("%w: concurrent duplicate revision disappeared", domain.ErrStoreUnavailable)
-			}
-			return domain.Revision{}, false, fmt.Errorf("%w: read deduplicated revision: %v", domain.ErrStoreUnavailable, findErr)
-		}
-		return fromRevisionDoc(existing), true, nil
+		return domain.Revision{}, false, fmt.Errorf("%w: insert configuration revision: %v", domain.ErrStoreUnavailable, err)
 	}
 	return fromRevisionDoc(doc), false, nil
 }

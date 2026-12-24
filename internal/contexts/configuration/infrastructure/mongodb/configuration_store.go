@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"strconv"
 	"time"
@@ -416,7 +417,7 @@ func decodeVersionCursor(token string) (uint32, error) {
 		return 0, errors.New("malformed version cursor")
 	}
 	n, err := strconv.ParseUint(s[2:], 10, 32)
-	if err != nil || n == 0 {
+	if err != nil || n == 0 || n > math.MaxInt32 {
 		return 0, errors.New("invalid version cursor")
 	}
 	return uint32(n), nil

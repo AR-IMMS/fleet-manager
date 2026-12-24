@@ -57,6 +57,9 @@ func NewHandler(deps Dependencies) (*Handler, error) {
 	if deps.Compose.Compiler == nil || deps.Compose.Guard == nil || deps.Compose.Extractor == nil || deps.Compose.Validator == nil || deps.Compose.Store == nil {
 		return nil, fmt.Errorf("configuration ComposeRevision dependencies are required")
 	}
+	if deps.Configs.ConfigStore == nil || deps.Configs.RevStore == nil || deps.Configs.Catalog == nil || deps.Configs.Guard == nil || deps.Configs.Extractor == nil || deps.Configs.Validator == nil {
+		return nil, fmt.Errorf("configuration Configs dependencies are required")
+	}
 	return &Handler{
 		create:    deps.Create,
 		validate:  deps.Validate,

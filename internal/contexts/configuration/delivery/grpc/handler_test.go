@@ -74,6 +74,32 @@ func (f fakeValidator) Validate(context.Context, string, []string) (port.Validat
 	return f.res, f.err
 }
 
+type stubConfigStore struct{}
+
+func (stubConfigStore) CreateWithInitialRevision(context.Context, domain.Configuration, domain.Revision) (domain.Configuration, domain.Revision, error) {
+	return domain.Configuration{}, domain.Revision{}, domain.ErrStoreUnavailable
+}
+
+func (stubConfigStore) GetByID(context.Context, string) (domain.Configuration, error) {
+	return domain.Configuration{}, domain.ErrConfigurationNotFound
+}
+
+func (stubConfigStore) List(context.Context, port.ConfigurationListQuery) (port.ConfigurationPage, error) {
+	return port.ConfigurationPage{}, nil
+}
+
+func (stubConfigStore) UpdateMetadata(context.Context, string, port.ConfigurationUpdatePatch) (domain.Configuration, error) {
+	return domain.Configuration{}, domain.ErrConfigurationNotFound
+}
+
+func (stubConfigStore) AppendRevisionIfChanged(context.Context, string, domain.Revision) (domain.Revision, bool, error) {
+	return domain.Revision{}, false, domain.ErrConfigurationNotFound
+}
+
+func (stubConfigStore) ListRevisionsByConfig(context.Context, port.ConfigurationRevisionListQuery) (port.RevisionPage, error) {
+	return port.RevisionPage{}, nil
+}
+
 func dialBufConn(t *testing.T, val port.ConfigValidator) (fleetconfigv1.ConfigurationServiceClient, *memRevisionStore) {
 	t.Helper()
 	store := newMemRevisionStore()
@@ -114,6 +140,15 @@ func dialBufConn(t *testing.T, val port.ConfigValidator) (fleetconfigv1.Configur
 			Extractor: extractor,
 			Validator: val,
 			Store:     store,
+		},
+		Configs: usecase.ConfigurationUseCase{
+			ConfigStore: stubConfigStore{},
+			RevStore:    store,
+			Catalog:     catRepo,
+			Compiler:    compiler,
+			Guard:       guard,
+			Extractor:   extractor,
+			Validator:   val,
 		},
 	})
 	if err != nil {
