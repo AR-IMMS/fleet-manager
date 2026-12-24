@@ -94,6 +94,8 @@ type ComponentRef struct {
 // Revision is an immutable, content-addressed OTel Collector configuration.
 type Revision struct {
 	RevisionID         string
+	ConfigID           string
+	Version            uint32
 	Name               string
 	SHA256             string
 	RawYAML            string
@@ -102,6 +104,7 @@ type Revision struct {
 	Source             RevisionSource
 	Status             RevisionStatus
 	Description        string
+	ChangeNote         string
 	CreatedBy          string
 	CreatedAt          time.Time
 }

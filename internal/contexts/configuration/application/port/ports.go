@@ -3,6 +3,7 @@ package port
 
 import (
 	"context"
+	"time"
 
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/domain"
 )
@@ -52,8 +53,52 @@ type RevisionPage struct {
 // RevisionStore persists and queries immutable configuration revisions.
 type RevisionStore interface {
 	CreateOrGetBySHA256(ctx context.Context, rev domain.Revision) (stored domain.Revision, deduplicated bool, err error)
+	FindBySHA256(ctx context.Context, sha256 string) (domain.Revision, bool, error)
 	GetByID(ctx context.Context, revisionID string) (domain.Revision, error)
 	List(ctx context.Context, query RevisionListQuery) (RevisionPage, error)
+}
+
+// ConfigurationListQuery controls cursor-based listing of 2-tier configurations.
+type ConfigurationListQuery struct {
+	Cursor   string
+	Limit    int
+	Platform string
+	Source   domain.RevisionSource
+	Search   string
+}
+
+// ConfigurationPage holds a page of Configuration summaries and the next opaque cursor.
+type ConfigurationPage struct {
+	Items      []domain.Configuration
+	NextCursor string
+}
+
+// ConfigurationRevisionListQuery controls version DESC pagination within one Configuration.
+type ConfigurationRevisionListQuery struct {
+	ConfigID string
+	Cursor   string
+	Limit    int
+}
+
+// ConfigurationUpdatePatch captures metadata-only updates to a Configuration.
+type ConfigurationUpdatePatch struct {
+	HasName          bool
+	Name             string
+	NameNormalized   string
+	HasDescription   bool
+	Description      string
+	ClearDescription bool
+	UpdatedAt        time.Time
+}
+
+// ConfigurationStore manages atomic 2-tier Configuration + Revision persistence.
+type ConfigurationStore interface {
+	CreateWithInitialRevision(ctx context.Context, cfg domain.Configuration, rev domain.Revision) (domain.Configuration, domain.Revision, error)
+	GetByID(ctx context.Context, configID string) (domain.Configuration, error)
+	List(ctx context.Context, query ConfigurationListQuery) (ConfigurationPage, error)
+	UpdateMetadata(ctx context.Context, configID string, patch ConfigurationUpdatePatch) (domain.Configuration, error)
+	AppendRevisionIfChanged(ctx context.Context, configID string, rev domain.Revision) (stored domain.Revision, deduplicated bool, err error)
+	ListRevisionsByConfig(ctx context.Context, query ConfigurationRevisionListQuery) (RevisionPage, error)
 }
 
 // CatalogRepository provides read-only access to the curated ar-imms-otelcol component catalog.
