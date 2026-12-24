@@ -19,15 +19,21 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	ConfigurationService_CreateRevision_FullMethodName            = "/arimms.fleet.config.v1.ConfigurationService/CreateRevision"
-	ConfigurationService_GetRevision_FullMethodName               = "/arimms.fleet.config.v1.ConfigurationService/GetRevision"
-	ConfigurationService_ListRevisions_FullMethodName             = "/arimms.fleet.config.v1.ConfigurationService/ListRevisions"
-	ConfigurationService_ValidateConfig_FullMethodName            = "/arimms.fleet.config.v1.ConfigurationService/ValidateConfig"
-	ConfigurationService_ListCatalogComponents_FullMethodName     = "/arimms.fleet.config.v1.ConfigurationService/ListCatalogComponents"
-	ConfigurationService_ListTemplates_FullMethodName             = "/arimms.fleet.config.v1.ConfigurationService/ListTemplates"
-	ConfigurationService_InstantiateTemplate_FullMethodName       = "/arimms.fleet.config.v1.ConfigurationService/InstantiateTemplate"
-	ConfigurationService_InstantiateTemplateBundle_FullMethodName = "/arimms.fleet.config.v1.ConfigurationService/InstantiateTemplateBundle"
-	ConfigurationService_ComposeRevision_FullMethodName           = "/arimms.fleet.config.v1.ConfigurationService/ComposeRevision"
+	ConfigurationService_CreateRevision_FullMethodName              = "/arimms.fleet.config.v1.ConfigurationService/CreateRevision"
+	ConfigurationService_GetRevision_FullMethodName                 = "/arimms.fleet.config.v1.ConfigurationService/GetRevision"
+	ConfigurationService_ListRevisions_FullMethodName               = "/arimms.fleet.config.v1.ConfigurationService/ListRevisions"
+	ConfigurationService_ValidateConfig_FullMethodName              = "/arimms.fleet.config.v1.ConfigurationService/ValidateConfig"
+	ConfigurationService_ListCatalogComponents_FullMethodName       = "/arimms.fleet.config.v1.ConfigurationService/ListCatalogComponents"
+	ConfigurationService_ListTemplates_FullMethodName               = "/arimms.fleet.config.v1.ConfigurationService/ListTemplates"
+	ConfigurationService_InstantiateTemplate_FullMethodName         = "/arimms.fleet.config.v1.ConfigurationService/InstantiateTemplate"
+	ConfigurationService_InstantiateTemplateBundle_FullMethodName   = "/arimms.fleet.config.v1.ConfigurationService/InstantiateTemplateBundle"
+	ConfigurationService_ComposeRevision_FullMethodName             = "/arimms.fleet.config.v1.ConfigurationService/ComposeRevision"
+	ConfigurationService_CreateConfiguration_FullMethodName         = "/arimms.fleet.config.v1.ConfigurationService/CreateConfiguration"
+	ConfigurationService_ListConfigurations_FullMethodName          = "/arimms.fleet.config.v1.ConfigurationService/ListConfigurations"
+	ConfigurationService_GetConfiguration_FullMethodName            = "/arimms.fleet.config.v1.ConfigurationService/GetConfiguration"
+	ConfigurationService_UpdateConfiguration_FullMethodName         = "/arimms.fleet.config.v1.ConfigurationService/UpdateConfiguration"
+	ConfigurationService_ListConfigurationRevisions_FullMethodName  = "/arimms.fleet.config.v1.ConfigurationService/ListConfigurationRevisions"
+	ConfigurationService_CreateConfigurationRevision_FullMethodName = "/arimms.fleet.config.v1.ConfigurationService/CreateConfigurationRevision"
 )
 
 // ConfigurationServiceClient is the client API for ConfigurationService service.
@@ -57,6 +63,18 @@ type ConfigurationServiceClient interface {
 	InstantiateTemplateBundle(ctx context.Context, in *InstantiateTemplateBundleRequest, opts ...grpc.CallOption) (*InstantiateTemplateBundleResponse, error)
 	// Compiles Composer JSON (1-way) into deterministic OTel YAML and optionally persists a revision.
 	ComposeRevision(ctx context.Context, in *ComposeRevisionRequest, opts ...grpc.CallOption) (*ComposeRevisionResponse, error)
+	// Creates a 2-tier Configuration and its initial immutable Revision (v1) atomically.
+	CreateConfiguration(ctx context.Context, in *CreateConfigurationRequest, opts ...grpc.CallOption) (*CreateConfigurationResponse, error)
+	// Lists 2-tier Configurations ordered by updated_at DESC, config_id DESC.
+	ListConfigurations(ctx context.Context, in *ListConfigurationsRequest, opts ...grpc.CallOption) (*ListConfigurationsResponse, error)
+	// Reads a Configuration together with its latest immutable Revision.
+	GetConfiguration(ctx context.Context, in *GetConfigurationRequest, opts ...grpc.CallOption) (*GetConfigurationResponse, error)
+	// Updates Configuration metadata (name/description) without creating a new Revision.
+	UpdateConfiguration(ctx context.Context, in *UpdateConfigurationRequest, opts ...grpc.CallOption) (*UpdateConfigurationResponse, error)
+	// Lists version history summaries for a Configuration ordered by version DESC.
+	ListConfigurationRevisions(ctx context.Context, in *ListConfigurationRevisionsRequest, opts ...grpc.CallOption) (*ListConfigurationRevisionsResponse, error)
+	// Appends Revision v(n+1) to a Configuration (deduplicates only against latest_revision).
+	CreateConfigurationRevision(ctx context.Context, in *CreateConfigurationRevisionRequest, opts ...grpc.CallOption) (*CreateConfigurationRevisionResponse, error)
 }
 
 type configurationServiceClient struct {
@@ -157,6 +175,66 @@ func (c *configurationServiceClient) ComposeRevision(ctx context.Context, in *Co
 	return out, nil
 }
 
+func (c *configurationServiceClient) CreateConfiguration(ctx context.Context, in *CreateConfigurationRequest, opts ...grpc.CallOption) (*CreateConfigurationResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CreateConfigurationResponse)
+	err := c.cc.Invoke(ctx, ConfigurationService_CreateConfiguration_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *configurationServiceClient) ListConfigurations(ctx context.Context, in *ListConfigurationsRequest, opts ...grpc.CallOption) (*ListConfigurationsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListConfigurationsResponse)
+	err := c.cc.Invoke(ctx, ConfigurationService_ListConfigurations_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *configurationServiceClient) GetConfiguration(ctx context.Context, in *GetConfigurationRequest, opts ...grpc.CallOption) (*GetConfigurationResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetConfigurationResponse)
+	err := c.cc.Invoke(ctx, ConfigurationService_GetConfiguration_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *configurationServiceClient) UpdateConfiguration(ctx context.Context, in *UpdateConfigurationRequest, opts ...grpc.CallOption) (*UpdateConfigurationResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(UpdateConfigurationResponse)
+	err := c.cc.Invoke(ctx, ConfigurationService_UpdateConfiguration_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *configurationServiceClient) ListConfigurationRevisions(ctx context.Context, in *ListConfigurationRevisionsRequest, opts ...grpc.CallOption) (*ListConfigurationRevisionsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListConfigurationRevisionsResponse)
+	err := c.cc.Invoke(ctx, ConfigurationService_ListConfigurationRevisions_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *configurationServiceClient) CreateConfigurationRevision(ctx context.Context, in *CreateConfigurationRevisionRequest, opts ...grpc.CallOption) (*CreateConfigurationRevisionResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CreateConfigurationRevisionResponse)
+	err := c.cc.Invoke(ctx, ConfigurationService_CreateConfigurationRevision_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ConfigurationServiceServer is the server API for ConfigurationService service.
 // All implementations must embed UnimplementedConfigurationServiceServer
 // for forward compatibility.
@@ -184,6 +262,18 @@ type ConfigurationServiceServer interface {
 	InstantiateTemplateBundle(context.Context, *InstantiateTemplateBundleRequest) (*InstantiateTemplateBundleResponse, error)
 	// Compiles Composer JSON (1-way) into deterministic OTel YAML and optionally persists a revision.
 	ComposeRevision(context.Context, *ComposeRevisionRequest) (*ComposeRevisionResponse, error)
+	// Creates a 2-tier Configuration and its initial immutable Revision (v1) atomically.
+	CreateConfiguration(context.Context, *CreateConfigurationRequest) (*CreateConfigurationResponse, error)
+	// Lists 2-tier Configurations ordered by updated_at DESC, config_id DESC.
+	ListConfigurations(context.Context, *ListConfigurationsRequest) (*ListConfigurationsResponse, error)
+	// Reads a Configuration together with its latest immutable Revision.
+	GetConfiguration(context.Context, *GetConfigurationRequest) (*GetConfigurationResponse, error)
+	// Updates Configuration metadata (name/description) without creating a new Revision.
+	UpdateConfiguration(context.Context, *UpdateConfigurationRequest) (*UpdateConfigurationResponse, error)
+	// Lists version history summaries for a Configuration ordered by version DESC.
+	ListConfigurationRevisions(context.Context, *ListConfigurationRevisionsRequest) (*ListConfigurationRevisionsResponse, error)
+	// Appends Revision v(n+1) to a Configuration (deduplicates only against latest_revision).
+	CreateConfigurationRevision(context.Context, *CreateConfigurationRevisionRequest) (*CreateConfigurationRevisionResponse, error)
 	mustEmbedUnimplementedConfigurationServiceServer()
 }
 
@@ -220,6 +310,24 @@ func (UnimplementedConfigurationServiceServer) InstantiateTemplateBundle(context
 }
 func (UnimplementedConfigurationServiceServer) ComposeRevision(context.Context, *ComposeRevisionRequest) (*ComposeRevisionResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ComposeRevision not implemented")
+}
+func (UnimplementedConfigurationServiceServer) CreateConfiguration(context.Context, *CreateConfigurationRequest) (*CreateConfigurationResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method CreateConfiguration not implemented")
+}
+func (UnimplementedConfigurationServiceServer) ListConfigurations(context.Context, *ListConfigurationsRequest) (*ListConfigurationsResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListConfigurations not implemented")
+}
+func (UnimplementedConfigurationServiceServer) GetConfiguration(context.Context, *GetConfigurationRequest) (*GetConfigurationResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetConfiguration not implemented")
+}
+func (UnimplementedConfigurationServiceServer) UpdateConfiguration(context.Context, *UpdateConfigurationRequest) (*UpdateConfigurationResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method UpdateConfiguration not implemented")
+}
+func (UnimplementedConfigurationServiceServer) ListConfigurationRevisions(context.Context, *ListConfigurationRevisionsRequest) (*ListConfigurationRevisionsResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListConfigurationRevisions not implemented")
+}
+func (UnimplementedConfigurationServiceServer) CreateConfigurationRevision(context.Context, *CreateConfigurationRevisionRequest) (*CreateConfigurationRevisionResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method CreateConfigurationRevision not implemented")
 }
 func (UnimplementedConfigurationServiceServer) mustEmbedUnimplementedConfigurationServiceServer() {}
 func (UnimplementedConfigurationServiceServer) testEmbeddedByValue()                              {}
@@ -404,6 +512,114 @@ func _ConfigurationService_ComposeRevision_Handler(srv interface{}, ctx context.
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ConfigurationService_CreateConfiguration_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateConfigurationRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ConfigurationServiceServer).CreateConfiguration(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ConfigurationService_CreateConfiguration_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ConfigurationServiceServer).CreateConfiguration(ctx, req.(*CreateConfigurationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ConfigurationService_ListConfigurations_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListConfigurationsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ConfigurationServiceServer).ListConfigurations(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ConfigurationService_ListConfigurations_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ConfigurationServiceServer).ListConfigurations(ctx, req.(*ListConfigurationsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ConfigurationService_GetConfiguration_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetConfigurationRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ConfigurationServiceServer).GetConfiguration(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ConfigurationService_GetConfiguration_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ConfigurationServiceServer).GetConfiguration(ctx, req.(*GetConfigurationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ConfigurationService_UpdateConfiguration_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpdateConfigurationRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ConfigurationServiceServer).UpdateConfiguration(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ConfigurationService_UpdateConfiguration_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ConfigurationServiceServer).UpdateConfiguration(ctx, req.(*UpdateConfigurationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ConfigurationService_ListConfigurationRevisions_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListConfigurationRevisionsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ConfigurationServiceServer).ListConfigurationRevisions(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ConfigurationService_ListConfigurationRevisions_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ConfigurationServiceServer).ListConfigurationRevisions(ctx, req.(*ListConfigurationRevisionsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ConfigurationService_CreateConfigurationRevision_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateConfigurationRevisionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ConfigurationServiceServer).CreateConfigurationRevision(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ConfigurationService_CreateConfigurationRevision_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ConfigurationServiceServer).CreateConfigurationRevision(ctx, req.(*CreateConfigurationRevisionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // ConfigurationService_ServiceDesc is the grpc.ServiceDesc for ConfigurationService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -446,6 +662,30 @@ var ConfigurationService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ComposeRevision",
 			Handler:    _ConfigurationService_ComposeRevision_Handler,
+		},
+		{
+			MethodName: "CreateConfiguration",
+			Handler:    _ConfigurationService_CreateConfiguration_Handler,
+		},
+		{
+			MethodName: "ListConfigurations",
+			Handler:    _ConfigurationService_ListConfigurations_Handler,
+		},
+		{
+			MethodName: "GetConfiguration",
+			Handler:    _ConfigurationService_GetConfiguration_Handler,
+		},
+		{
+			MethodName: "UpdateConfiguration",
+			Handler:    _ConfigurationService_UpdateConfiguration_Handler,
+		},
+		{
+			MethodName: "ListConfigurationRevisions",
+			Handler:    _ConfigurationService_ListConfigurationRevisions_Handler,
+		},
+		{
+			MethodName: "CreateConfigurationRevision",
+			Handler:    _ConfigurationService_CreateConfigurationRevision_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
