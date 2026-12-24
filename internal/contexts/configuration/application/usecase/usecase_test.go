@@ -65,6 +65,11 @@ func (s *stubStore) CreateOrGetBySHA256(_ context.Context, rev domain.Revision) 
 	return rev, false, nil
 }
 
+func (s *stubStore) FindBySHA256(_ context.Context, sha256 string) (domain.Revision, bool, error) {
+	rev, ok := s.bySHA[sha256]
+	return rev, ok, nil
+}
+
 func (s *stubStore) GetByID(_ context.Context, id string) (domain.Revision, error) {
 	rev, ok := s.byID[id]
 	if !ok {

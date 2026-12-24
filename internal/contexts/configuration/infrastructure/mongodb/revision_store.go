@@ -28,6 +28,8 @@ type componentDoc struct {
 
 type revisionDoc struct {
 	ID                 string         `bson:"_id"`
+	ConfigID           string         `bson:"config_id"`
+	Version            int32          `bson:"version"`
 	Name               string         `bson:"name,omitempty"`
 	SHA256             string         `bson:"sha256"`
 	RawYAML            string         `bson:"raw_yaml"`
@@ -35,6 +37,7 @@ type revisionDoc struct {
 	Source             string         `bson:"source"`
 	Status             string         `bson:"status"`
 	Description        string         `bson:"description,omitempty"`
+	ChangeNote         string         `bson:"change_note,omitempty"`
 	CreatedBy          string         `bson:"created_by"`
 	CreatedAt          time.Time      `bson:"created_at"`
 }
@@ -49,25 +52,35 @@ func NewMongoRevisionStore(database *mongo.Database) (*MongoRevisionStore, error
 	}, nil
 }
 
-// CreateOrGetBySHA256 inserts a new revision or returns the existing immutable
-// revision sharing the same SHA-256 without overwriting any fields.
+// CreateOrGetBySHA256 inserts a 2-tier immutable revision document requiring a
+// non-empty ConfigID. Cross-configuration or per-configuration SHA-256
+// deduplication is handled at the ConfigurationStore and use-case layers.
 func (s *MongoRevisionStore) CreateOrGetBySHA256(ctx context.Context, rev domain.Revision) (domain.Revision, bool, error) {
+	if strings.TrimSpace(rev.ConfigID) == "" {
+		return domain.Revision{}, false, fmt.Errorf("%w: config_id is required", domain.ErrInvalidRequest)
+	}
 	doc := toRevisionDoc(rev)
 	if _, err := s.collection.InsertOne(ctx, doc); err != nil {
-		if !mongo.IsDuplicateKeyError(err) {
-			return domain.Revision{}, false, fmt.Errorf("%w: insert configuration revision: %v", domain.ErrStoreUnavailable, err)
-		}
-		var existing revisionDoc
-		findErr := s.collection.FindOne(ctx, bson.M{"sha256": rev.SHA256}).Decode(&existing)
-		if findErr != nil {
-			if errors.Is(findErr, mongo.ErrNoDocuments) {
-				return domain.Revision{}, false, fmt.Errorf("%w: concurrent duplicate revision disappeared", domain.ErrStoreUnavailable)
-			}
-			return domain.Revision{}, false, fmt.Errorf("%w: read deduplicated revision: %v", domain.ErrStoreUnavailable, findErr)
-		}
-		return fromRevisionDoc(existing), true, nil
+		return domain.Revision{}, false, fmt.Errorf("%w: insert configuration revision: %v", domain.ErrStoreUnavailable, err)
 	}
 	return fromRevisionDoc(doc), false, nil
+}
+
+// FindBySHA256 returns the oldest immutable revision matching SHA-256 if any exists.
+func (s *MongoRevisionStore) FindBySHA256(ctx context.Context, sha256 string) (domain.Revision, bool, error) {
+	var doc revisionDoc
+	err := s.collection.FindOne(
+		ctx,
+		bson.M{"sha256": sha256},
+		options.FindOne().SetSort(bson.D{{Key: "created_at", Value: 1}, {Key: "_id", Value: 1}}),
+	).Decode(&doc)
+	if err != nil {
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			return domain.Revision{}, false, nil
+		}
+		return domain.Revision{}, false, fmt.Errorf("%w: find revision by sha256: %v", domain.ErrStoreUnavailable, err)
+	}
+	return fromRevisionDoc(doc), true, nil
 }
 
 // GetByID fetches one immutable revision by UUID.
@@ -147,8 +160,14 @@ func toRevisionDoc(rev domain.Revision) revisionDoc {
 	for _, c := range rev.RequiredComponents {
 		components = append(components, componentDoc{Kind: c.Kind, Type: c.Type})
 	}
+	version := int32(rev.Version)
+	if version < 1 {
+		version = 1
+	}
 	return revisionDoc{
 		ID:                 rev.RevisionID,
+		ConfigID:           rev.ConfigID,
+		Version:            version,
 		Name:               rev.Name,
 		SHA256:             rev.SHA256,
 		RawYAML:            rev.RawYAML,
@@ -156,6 +175,7 @@ func toRevisionDoc(rev domain.Revision) revisionDoc {
 		Source:             string(rev.Source),
 		Status:             string(rev.Status),
 		Description:        rev.Description,
+		ChangeNote:         rev.ChangeNote,
 		CreatedBy:          rev.CreatedBy,
 		CreatedAt:          rev.CreatedAt.UTC().Truncate(time.Millisecond),
 	}
@@ -166,8 +186,18 @@ func fromRevisionDoc(doc revisionDoc) domain.Revision {
 	for _, c := range doc.RequiredComponents {
 		components = append(components, domain.ComponentRef{Kind: c.Kind, Type: c.Type})
 	}
+	changeNote := doc.ChangeNote
+	if changeNote == "" {
+		changeNote = doc.Description
+	}
+	var version uint32
+	if doc.Version > 0 {
+		version = uint32(doc.Version)
+	}
 	return domain.Revision{
 		RevisionID:         doc.ID,
+		ConfigID:           doc.ConfigID,
+		Version:            version,
 		Name:               doc.Name,
 		SHA256:             doc.SHA256,
 		RawYAML:            doc.RawYAML,
@@ -175,6 +205,7 @@ func fromRevisionDoc(doc revisionDoc) domain.Revision {
 		Source:             domain.RevisionSource(doc.Source),
 		Status:             domain.RevisionStatus(doc.Status),
 		Description:        doc.Description,
+		ChangeNote:         changeNote,
 		CreatedBy:          doc.CreatedBy,
 		CreatedAt:          doc.CreatedAt.UTC(),
 	}

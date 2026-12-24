@@ -186,6 +186,8 @@ message Deployment {
   uint32 total_waves = 15;
   string paused_reason = 16;
   bool auto_rollback = 17;
+  string config_id = 18;
+  uint32 revision_version = 19;
 }
 
 message DeploymentSummaryItem {
@@ -205,6 +207,8 @@ message DeploymentSummaryItem {
   uint32 total_waves = 14;
   string paused_reason = 15;
   bool auto_rollback = 16;
+  string config_id = 17;
+  uint32 revision_version = 18;
 }
 
 message CreateDeploymentRequest {
@@ -230,6 +234,8 @@ message ListDeploymentsRequest {
   string cursor = 1;
   uint32 limit = 2;
   DeploymentStatus status = 3;
+  string config_id = 4;
+  string revision_id = 5;
 }
 
 message ListDeploymentsResponse {

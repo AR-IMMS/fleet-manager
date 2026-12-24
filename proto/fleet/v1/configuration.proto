@@ -37,6 +37,24 @@ service ConfigurationService {
 
   // Compiles Composer JSON (1-way) into deterministic OTel YAML and optionally persists a revision.
   rpc ComposeRevision(ComposeRevisionRequest) returns (ComposeRevisionResponse);
+
+  // Creates a 2-tier Configuration and its initial immutable Revision (v1) atomically.
+  rpc CreateConfiguration(CreateConfigurationRequest) returns (CreateConfigurationResponse);
+
+  // Lists 2-tier Configurations ordered by updated_at DESC, config_id DESC.
+  rpc ListConfigurations(ListConfigurationsRequest) returns (ListConfigurationsResponse);
+
+  // Reads a Configuration together with its latest immutable Revision.
+  rpc GetConfiguration(GetConfigurationRequest) returns (GetConfigurationResponse);
+
+  // Updates Configuration metadata (name/description) without creating a new Revision.
+  rpc UpdateConfiguration(UpdateConfigurationRequest) returns (UpdateConfigurationResponse);
+
+  // Lists version history summaries for a Configuration ordered by version DESC.
+  rpc ListConfigurationRevisions(ListConfigurationRevisionsRequest) returns (ListConfigurationRevisionsResponse);
+
+  // Appends Revision v(n+1) to a Configuration (deduplicates only against latest_revision).
+  rpc CreateConfigurationRevision(CreateConfigurationRevisionRequest) returns (CreateConfigurationRevisionResponse);
 }
 
 enum RevisionSource {
@@ -69,6 +87,9 @@ message Revision {
   google.protobuf.Timestamp created_at = 9;
   repeated string referenced_env_vars = 10;
   string name = 11;
+  string config_id = 12;
+  uint32 version = 13;
+  string change_note = 14;
 }
 
 message RevisionSummary {
@@ -81,6 +102,9 @@ message RevisionSummary {
   string created_by = 7;
   google.protobuf.Timestamp created_at = 8;
   string name = 9;
+  string config_id = 10;
+  uint32 version = 11;
+  string change_note = 12;
 }
 
 message CreateRevisionRequest {
@@ -210,4 +234,131 @@ message ComposeRevisionResponse {
   Revision revision = 5;
   bool deduplicated = 6;
   repeated string referenced_env_vars = 7;
+}
+
+message ConfigurationSummary {
+  string config_id = 1;
+  string name = 2;
+  string description = 3;
+  string platform = 4;
+  uint32 latest_version = 5;
+  string latest_revision_id = 6;
+  string latest_revision_sha256 = 7;
+  RevisionSource latest_source = 8;
+  repeated ComponentRef latest_required_components = 9;
+  string created_by = 10;
+  google.protobuf.Timestamp created_at = 11;
+  google.protobuf.Timestamp updated_at = 12;
+}
+
+message ConfigurationRevisionSummary {
+  string revision_id = 1;
+  string config_id = 2;
+  uint32 version = 3;
+  string sha256 = 4;
+  repeated ComponentRef required_components = 5;
+  RevisionSource source = 6;
+  RevisionStatus status = 7;
+  string change_note = 8;
+  string created_by = 9;
+  google.protobuf.Timestamp created_at = 10;
+}
+
+message ConfigurationRevision {
+  string revision_id = 1;
+  string config_id = 2;
+  uint32 version = 3;
+  string sha256 = 4;
+  string raw_yaml = 5;
+  repeated ComponentRef required_components = 6;
+  repeated string referenced_env_vars = 7;
+  RevisionSource source = 8;
+  RevisionStatus status = 9;
+  string change_note = 10;
+  string created_by = 11;
+  google.protobuf.Timestamp created_at = 12;
+}
+
+message ConfigurationDetail {
+  string config_id = 1;
+  string name = 2;
+  string description = 3;
+  string platform = 4;
+  uint32 latest_version = 5;
+  string created_by = 6;
+  google.protobuf.Timestamp created_at = 7;
+  google.protobuf.Timestamp updated_at = 8;
+  ConfigurationRevision latest_revision = 9;
+}
+
+message CreateConfigurationRequest {
+  string name = 1;
+  string description = 2;
+  string platform = 3;
+  string change_note = 4;
+  oneof content {
+    string raw_yaml = 5;
+    string composer_json = 6;
+  }
+}
+
+message CreateConfigurationResponse {
+  ConfigurationDetail configuration = 1;
+}
+
+message ListConfigurationsRequest {
+  string cursor = 1;
+  uint32 limit = 2;
+  string platform = 3;
+  RevisionSource source = 4;
+  string search = 5;
+}
+
+message ListConfigurationsResponse {
+  repeated ConfigurationSummary items = 1;
+  string next_cursor = 2;
+}
+
+message GetConfigurationRequest {
+  string config_id = 1;
+}
+
+message GetConfigurationResponse {
+  ConfigurationDetail configuration = 1;
+}
+
+message UpdateConfigurationRequest {
+  string config_id = 1;
+  optional string name = 2;
+  optional string description = 3;
+  bool clear_description = 4;
+}
+
+message UpdateConfigurationResponse {
+  ConfigurationSummary configuration = 1;
+}
+
+message ListConfigurationRevisionsRequest {
+  string config_id = 1;
+  string cursor = 2;
+  uint32 limit = 3;
+}
+
+message ListConfigurationRevisionsResponse {
+  repeated ConfigurationRevisionSummary items = 1;
+  string next_cursor = 2;
+}
+
+message CreateConfigurationRevisionRequest {
+  string config_id = 1;
+  string change_note = 2;
+  oneof content {
+    string raw_yaml = 3;
+    string composer_json = 4;
+  }
+}
+
+message CreateConfigurationRevisionResponse {
+  ConfigurationRevision revision = 1;
+  bool deduplicated = 2;
 }

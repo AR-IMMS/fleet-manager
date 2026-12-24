@@ -22,6 +22,7 @@ type Dependencies struct {
 	Catalog   usecase.ListCatalogComponentsUseCase
 	Templates usecase.TemplateUseCase
 	Compose   usecase.ComposeRevisionUseCase
+	Configs   usecase.ConfigurationUseCase
 }
 
 // Handler implements fleetconfigv1.ConfigurationServiceServer.
@@ -33,6 +34,7 @@ type Handler struct {
 	catalog   usecase.ListCatalogComponentsUseCase
 	templates usecase.TemplateUseCase
 	compose   usecase.ComposeRevisionUseCase
+	configs   usecase.ConfigurationUseCase
 }
 
 // NewHandler verifies required use-case dependencies before registration.
@@ -55,6 +57,9 @@ func NewHandler(deps Dependencies) (*Handler, error) {
 	if deps.Compose.Compiler == nil || deps.Compose.Guard == nil || deps.Compose.Extractor == nil || deps.Compose.Validator == nil || deps.Compose.Store == nil {
 		return nil, fmt.Errorf("configuration ComposeRevision dependencies are required")
 	}
+	if deps.Configs.ConfigStore == nil || deps.Configs.RevStore == nil || deps.Configs.Catalog == nil || deps.Configs.Guard == nil || deps.Configs.Extractor == nil || deps.Configs.Validator == nil {
+		return nil, fmt.Errorf("configuration Configs dependencies are required")
+	}
 	return &Handler{
 		create:    deps.Create,
 		validate:  deps.Validate,
@@ -62,6 +67,7 @@ func NewHandler(deps Dependencies) (*Handler, error) {
 		catalog:   deps.Catalog,
 		templates: deps.Templates,
 		compose:   deps.Compose,
+		configs:   deps.Configs,
 	}, nil
 }
 
@@ -304,6 +310,150 @@ func (h *Handler) ComposeRevision(ctx context.Context, req *fleetconfigv1.Compos
 	return resp, nil
 }
 
+// CreateConfiguration creates a 2-tier Configuration and Revision v1 atomically.
+func (h *Handler) CreateConfiguration(ctx context.Context, req *fleetconfigv1.CreateConfigurationRequest) (*fleetconfigv1.CreateConfigurationResponse, error) {
+	actor, err := requireActorContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if req == nil {
+		return nil, mapError(fmt.Errorf("%w: request is required", domain.ErrInvalidRequest))
+	}
+	detail, err := h.configs.Create(ctx, usecase.CreateConfigurationRequest{
+		Name:         req.GetName(),
+		Description:  req.GetDescription(),
+		Platform:     req.GetPlatform(),
+		ChangeNote:   req.GetChangeNote(),
+		RawYAML:      req.GetRawYaml(),
+		ComposerJSON: req.GetComposerJson(),
+		ActorID:      actor.ActorID,
+	})
+	if err != nil {
+		return nil, mapError(err)
+	}
+	return &fleetconfigv1.CreateConfigurationResponse{
+		Configuration: toProtoConfigurationDetail(detail),
+	}, nil
+}
+
+// ListConfigurations returns cursor-paginated 2-tier Configuration summaries.
+func (h *Handler) ListConfigurations(ctx context.Context, req *fleetconfigv1.ListConfigurationsRequest) (*fleetconfigv1.ListConfigurationsResponse, error) {
+	if req == nil {
+		req = &fleetconfigv1.ListConfigurationsRequest{}
+	}
+	source, err := fromProtoSource(req.GetSource())
+	if err != nil {
+		return nil, mapError(err)
+	}
+	page, err := h.configs.List(ctx, port.ConfigurationListQuery{
+		Cursor:   req.GetCursor(),
+		Limit:    int(req.GetLimit()),
+		Platform: req.GetPlatform(),
+		Source:   source,
+		Search:   req.GetSearch(),
+	})
+	if err != nil {
+		return nil, mapError(err)
+	}
+	items := make([]*fleetconfigv1.ConfigurationSummary, 0, len(page.Items))
+	for _, cfg := range page.Items {
+		items = append(items, toProtoConfigurationSummary(cfg))
+	}
+	return &fleetconfigv1.ListConfigurationsResponse{
+		Items:      items,
+		NextCursor: page.NextCursor,
+	}, nil
+}
+
+// GetConfiguration reads a Configuration and its latest immutable Revision.
+func (h *Handler) GetConfiguration(ctx context.Context, req *fleetconfigv1.GetConfigurationRequest) (*fleetconfigv1.GetConfigurationResponse, error) {
+	if req == nil {
+		return nil, mapError(fmt.Errorf("%w: request is required", domain.ErrInvalidRequest))
+	}
+	detail, err := h.configs.Get(ctx, req.GetConfigId())
+	if err != nil {
+		return nil, mapError(err)
+	}
+	return &fleetconfigv1.GetConfigurationResponse{
+		Configuration: toProtoConfigurationDetail(detail),
+	}, nil
+}
+
+// UpdateConfiguration updates name and/or description without creating a new Revision.
+func (h *Handler) UpdateConfiguration(ctx context.Context, req *fleetconfigv1.UpdateConfigurationRequest) (*fleetconfigv1.UpdateConfigurationResponse, error) {
+	actor, err := requireActorContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if req == nil {
+		return nil, mapError(fmt.Errorf("%w: request is required", domain.ErrInvalidRequest))
+	}
+	updateReq := usecase.UpdateConfigurationRequest{
+		ConfigID:         req.GetConfigId(),
+		HasName:          req.Name != nil,
+		Name:             req.GetName(),
+		HasDescription:   req.Description != nil,
+		Description:      req.GetDescription(),
+		ClearDescription: req.GetClearDescription(),
+		ActorID:          actor.ActorID,
+	}
+	cfg, err := h.configs.Update(ctx, updateReq)
+	if err != nil {
+		return nil, mapError(err)
+	}
+	return &fleetconfigv1.UpdateConfigurationResponse{
+		Configuration: toProtoConfigurationSummary(cfg),
+	}, nil
+}
+
+// ListConfigurationRevisions returns version DESC paginated summaries for one Configuration.
+func (h *Handler) ListConfigurationRevisions(ctx context.Context, req *fleetconfigv1.ListConfigurationRevisionsRequest) (*fleetconfigv1.ListConfigurationRevisionsResponse, error) {
+	if req == nil {
+		return nil, mapError(fmt.Errorf("%w: request is required", domain.ErrInvalidRequest))
+	}
+	page, err := h.configs.ListRevisions(ctx, port.ConfigurationRevisionListQuery{
+		ConfigID: req.GetConfigId(),
+		Cursor:   req.GetCursor(),
+		Limit:    int(req.GetLimit()),
+	})
+	if err != nil {
+		return nil, mapError(err)
+	}
+	items := make([]*fleetconfigv1.ConfigurationRevisionSummary, 0, len(page.Items))
+	for _, rev := range page.Items {
+		items = append(items, toProtoConfigurationRevisionSummary(rev))
+	}
+	return &fleetconfigv1.ListConfigurationRevisionsResponse{
+		Items:      items,
+		NextCursor: page.NextCursor,
+	}, nil
+}
+
+// CreateConfigurationRevision appends Revision v(n+1) (or deduplicates against latest).
+func (h *Handler) CreateConfigurationRevision(ctx context.Context, req *fleetconfigv1.CreateConfigurationRevisionRequest) (*fleetconfigv1.CreateConfigurationRevisionResponse, error) {
+	actor, err := requireActorContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if req == nil {
+		return nil, mapError(fmt.Errorf("%w: request is required", domain.ErrInvalidRequest))
+	}
+	res, err := h.configs.CreateRevision(ctx, usecase.CreateConfigurationRevisionRequest{
+		ConfigID:     req.GetConfigId(),
+		RawYAML:      req.GetRawYaml(),
+		ComposerJSON: req.GetComposerJson(),
+		ChangeNote:   req.GetChangeNote(),
+		ActorID:      actor.ActorID,
+	})
+	if err != nil {
+		return nil, mapError(err)
+	}
+	return &fleetconfigv1.CreateConfigurationRevisionResponse{
+		Revision:     toProtoConfigurationRevision(res.Revision),
+		Deduplicated: res.Deduplicated,
+	}, nil
+}
+
 func isSecretBranchError(err error) bool {
 	return err != nil && errors.Is(err, domain.ErrSecretLiteralDetected(""))
 }
@@ -311,6 +461,8 @@ func isSecretBranchError(err error) bool {
 func toProtoRevision(rev domain.Revision) *fleetconfigv1.Revision {
 	return &fleetconfigv1.Revision{
 		RevisionId:         rev.RevisionID,
+		ConfigId:           rev.ConfigID,
+		Version:            rev.Version,
 		Name:               rev.Name,
 		Sha256:             rev.SHA256,
 		RawYaml:            rev.RawYAML,
@@ -318,6 +470,7 @@ func toProtoRevision(rev domain.Revision) *fleetconfigv1.Revision {
 		Source:             toProtoSource(rev.Source),
 		Status:             toProtoStatus(rev.Status),
 		Description:        rev.Description,
+		ChangeNote:         rev.ChangeNote,
 		CreatedBy:          rev.CreatedBy,
 		CreatedAt:          timestamppb.New(rev.CreatedAt),
 		ReferencedEnvVars:  append([]string(nil), rev.ReferencedEnvVars...),
@@ -327,14 +480,81 @@ func toProtoRevision(rev domain.Revision) *fleetconfigv1.Revision {
 func toProtoRevisionSummary(rev domain.Revision) *fleetconfigv1.RevisionSummary {
 	return &fleetconfigv1.RevisionSummary{
 		RevisionId:         rev.RevisionID,
+		ConfigId:           rev.ConfigID,
+		Version:            rev.Version,
 		Name:               rev.Name,
 		Sha256:             rev.SHA256,
 		RequiredComponents: toProtoComponents(rev.RequiredComponents),
 		Source:             toProtoSource(rev.Source),
 		Status:             toProtoStatus(rev.Status),
 		Description:        rev.Description,
+		ChangeNote:         rev.ChangeNote,
 		CreatedBy:          rev.CreatedBy,
 		CreatedAt:          timestamppb.New(rev.CreatedAt),
+	}
+}
+
+func toProtoConfigurationSummary(cfg domain.Configuration) *fleetconfigv1.ConfigurationSummary {
+	return &fleetconfigv1.ConfigurationSummary{
+		ConfigId:                 cfg.ConfigID,
+		Name:                     cfg.Name,
+		Description:              cfg.Description,
+		Platform:                 cfg.Platform,
+		LatestVersion:            cfg.LatestVersion,
+		LatestRevisionId:         cfg.LatestRevisionID,
+		LatestRevisionSha256:     cfg.LatestRevisionSHA256,
+		LatestSource:             toProtoSource(cfg.LatestSource),
+		LatestRequiredComponents: toProtoComponents(cfg.LatestRequiredComponents),
+		CreatedBy:                cfg.CreatedBy,
+		CreatedAt:                timestamppb.New(cfg.CreatedAt),
+		UpdatedAt:                timestamppb.New(cfg.UpdatedAt),
+	}
+}
+
+func toProtoConfigurationRevisionSummary(rev domain.Revision) *fleetconfigv1.ConfigurationRevisionSummary {
+	return &fleetconfigv1.ConfigurationRevisionSummary{
+		RevisionId:         rev.RevisionID,
+		ConfigId:           rev.ConfigID,
+		Version:            rev.Version,
+		Sha256:             rev.SHA256,
+		RequiredComponents: toProtoComponents(rev.RequiredComponents),
+		Source:             toProtoSource(rev.Source),
+		Status:             toProtoStatus(rev.Status),
+		ChangeNote:         rev.ChangeNote,
+		CreatedBy:          rev.CreatedBy,
+		CreatedAt:          timestamppb.New(rev.CreatedAt),
+	}
+}
+
+func toProtoConfigurationRevision(rev domain.Revision) *fleetconfigv1.ConfigurationRevision {
+	return &fleetconfigv1.ConfigurationRevision{
+		RevisionId:         rev.RevisionID,
+		ConfigId:           rev.ConfigID,
+		Version:            rev.Version,
+		Sha256:             rev.SHA256,
+		RawYaml:            rev.RawYAML,
+		RequiredComponents: toProtoComponents(rev.RequiredComponents),
+		ReferencedEnvVars:  append([]string(nil), rev.ReferencedEnvVars...),
+		Source:             toProtoSource(rev.Source),
+		Status:             toProtoStatus(rev.Status),
+		ChangeNote:         rev.ChangeNote,
+		CreatedBy:          rev.CreatedBy,
+		CreatedAt:          timestamppb.New(rev.CreatedAt),
+	}
+}
+
+func toProtoConfigurationDetail(detail usecase.ConfigurationDetail) *fleetconfigv1.ConfigurationDetail {
+	cfg := detail.Configuration
+	return &fleetconfigv1.ConfigurationDetail{
+		ConfigId:       cfg.ConfigID,
+		Name:           cfg.Name,
+		Description:    cfg.Description,
+		Platform:       cfg.Platform,
+		LatestVersion:  cfg.LatestVersion,
+		CreatedBy:      cfg.CreatedBy,
+		CreatedAt:      timestamppb.New(cfg.CreatedAt),
+		UpdatedAt:      timestamppb.New(cfg.UpdatedAt),
+		LatestRevision: toProtoConfigurationRevision(detail.LatestRevision),
 	}
 }
 

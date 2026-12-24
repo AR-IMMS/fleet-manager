@@ -182,9 +182,11 @@ func (h *Handler) ListDeployments(ctx context.Context, req *fleetrolloutv1.ListD
 		return nil, mapError(err)
 	}
 	page, err := h.deployments.List(ctx, port.DeploymentListQuery{
-		Cursor: req.GetCursor(),
-		Limit:  int(req.GetLimit()),
-		Status: st,
+		Cursor:     req.GetCursor(),
+		Limit:      int(req.GetLimit()),
+		Status:     st,
+		ConfigID:   req.GetConfigId(),
+		RevisionID: req.GetRevisionId(),
 	})
 	if err != nil {
 		return nil, mapError(err)
@@ -394,22 +396,24 @@ func toProtoDeployment(d domain.Deployment) *fleetrolloutv1.Deployment {
 		schedAt = timestamppb.New(*d.ScheduledAt)
 	}
 	return &fleetrolloutv1.Deployment{
-		DeploymentId:  d.DeploymentID,
-		RevisionId:    d.RevisionID,
-		RevisionHash:  d.RevisionHash,
-		ForceOverride: d.ForceOverride,
-		Status:        toProtoDeploymentStatus(d.Status),
-		Summary:       toProtoDeploymentSummary(d.Summary),
-		CreatedBy:     d.CreatedBy,
-		CreatedAt:     timestamppb.New(d.CreatedAt),
-		UpdatedAt:     timestamppb.New(d.UpdatedAt),
-		Strategy:      d.Strategy,
-		CanaryPercent: d.CanaryPercent,
-		ScheduledAt:   schedAt,
-		CurrentWave:   uint32(d.CurrentWave),
-		TotalWaves:    uint32(max(d.TotalWaves, 1)),
-		PausedReason:  d.PausedReason,
-		AutoRollback:  d.AutoRollback,
+		DeploymentId:    d.DeploymentID,
+		RevisionId:      d.RevisionID,
+		RevisionHash:    d.RevisionHash,
+		ForceOverride:   d.ForceOverride,
+		Status:          toProtoDeploymentStatus(d.Status),
+		Summary:         toProtoDeploymentSummary(d.Summary),
+		CreatedBy:       d.CreatedBy,
+		CreatedAt:       timestamppb.New(d.CreatedAt),
+		UpdatedAt:       timestamppb.New(d.UpdatedAt),
+		Strategy:        d.Strategy,
+		CanaryPercent:   d.CanaryPercent,
+		ScheduledAt:     schedAt,
+		CurrentWave:     uint32(d.CurrentWave),
+		TotalWaves:      uint32(max(d.TotalWaves, 1)),
+		PausedReason:    d.PausedReason,
+		AutoRollback:    d.AutoRollback,
+		ConfigId:        d.ConfigID,
+		RevisionVersion: d.RevisionVersion,
 	}
 }
 
@@ -419,22 +423,24 @@ func toProtoDeploymentSummaryItem(d domain.Deployment) *fleetrolloutv1.Deploymen
 		schedAt = timestamppb.New(*d.ScheduledAt)
 	}
 	return &fleetrolloutv1.DeploymentSummaryItem{
-		DeploymentId:  d.DeploymentID,
-		RevisionId:    d.RevisionID,
-		RevisionHash:  d.RevisionHash,
-		ForceOverride: d.ForceOverride,
-		Status:        toProtoDeploymentStatus(d.Status),
-		Summary:       toProtoDeploymentSummary(d.Summary),
-		CreatedBy:     d.CreatedBy,
-		CreatedAt:     timestamppb.New(d.CreatedAt),
-		UpdatedAt:     timestamppb.New(d.UpdatedAt),
-		Strategy:      d.Strategy,
-		CanaryPercent: d.CanaryPercent,
-		ScheduledAt:   schedAt,
-		CurrentWave:   uint32(d.CurrentWave),
-		TotalWaves:    uint32(max(d.TotalWaves, 1)),
-		PausedReason:  d.PausedReason,
-		AutoRollback:  d.AutoRollback,
+		DeploymentId:    d.DeploymentID,
+		RevisionId:      d.RevisionID,
+		RevisionHash:    d.RevisionHash,
+		ForceOverride:   d.ForceOverride,
+		Status:          toProtoDeploymentStatus(d.Status),
+		Summary:         toProtoDeploymentSummary(d.Summary),
+		CreatedBy:       d.CreatedBy,
+		CreatedAt:       timestamppb.New(d.CreatedAt),
+		UpdatedAt:       timestamppb.New(d.UpdatedAt),
+		Strategy:        d.Strategy,
+		CanaryPercent:   d.CanaryPercent,
+		ScheduledAt:     schedAt,
+		CurrentWave:     uint32(d.CurrentWave),
+		TotalWaves:      uint32(max(d.TotalWaves, 1)),
+		PausedReason:    d.PausedReason,
+		AutoRollback:    d.AutoRollback,
+		ConfigId:        d.ConfigID,
+		RevisionVersion: d.RevisionVersion,
 	}
 }
 

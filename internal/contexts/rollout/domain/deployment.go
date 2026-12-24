@@ -148,7 +148,9 @@ type Deployment struct {
 	DeploymentID            string
 	IdempotencyKey          string
 	RequestHash             string
+	ConfigID                string
 	RevisionID              string
+	RevisionVersion         uint32
 	RevisionHash            string
 	ForceOverride           bool
 	Status                  DeploymentStatus
@@ -554,7 +556,9 @@ func NewDeploymentWithOptions(
 		DeploymentID:            deploymentID,
 		IdempotencyKey:          idempotencyKey,
 		RequestHash:             reqHash,
+		ConfigID:                rev.ConfigID,
 		RevisionID:              rev.RevisionID,
+		RevisionVersion:         rev.Version,
 		RevisionHash:            rev.SHA256,
 		ForceOverride:           forceOverride,
 		Status:                  status,

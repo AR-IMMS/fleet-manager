@@ -996,26 +996,28 @@ func (x *DeploymentTarget) GetCanRollback() bool {
 }
 
 type Deployment struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	DeploymentId  string                 `protobuf:"bytes,1,opt,name=deployment_id,json=deploymentId,proto3" json:"deployment_id,omitempty"`
-	RevisionId    string                 `protobuf:"bytes,2,opt,name=revision_id,json=revisionId,proto3" json:"revision_id,omitempty"`
-	RevisionHash  string                 `protobuf:"bytes,3,opt,name=revision_hash,json=revisionHash,proto3" json:"revision_hash,omitempty"`
-	ForceOverride bool                   `protobuf:"varint,4,opt,name=force_override,json=forceOverride,proto3" json:"force_override,omitempty"`
-	Status        DeploymentStatus       `protobuf:"varint,5,opt,name=status,proto3,enum=arimms.fleet.rollout.v1.DeploymentStatus" json:"status,omitempty"`
-	Summary       *DeploymentSummary     `protobuf:"bytes,6,opt,name=summary,proto3" json:"summary,omitempty"`
-	Targets       []*DeploymentTarget    `protobuf:"bytes,7,rep,name=targets,proto3" json:"targets,omitempty"`
-	CreatedBy     string                 `protobuf:"bytes,8,opt,name=created_by,json=createdBy,proto3" json:"created_by,omitempty"`
-	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	UpdatedAt     *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
-	Strategy      string                 `protobuf:"bytes,11,opt,name=strategy,proto3" json:"strategy,omitempty"`
-	CanaryPercent uint32                 `protobuf:"varint,12,opt,name=canary_percent,json=canaryPercent,proto3" json:"canary_percent,omitempty"`
-	ScheduledAt   *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=scheduled_at,json=scheduledAt,proto3" json:"scheduled_at,omitempty"`
-	CurrentWave   uint32                 `protobuf:"varint,14,opt,name=current_wave,json=currentWave,proto3" json:"current_wave,omitempty"`
-	TotalWaves    uint32                 `protobuf:"varint,15,opt,name=total_waves,json=totalWaves,proto3" json:"total_waves,omitempty"`
-	PausedReason  string                 `protobuf:"bytes,16,opt,name=paused_reason,json=pausedReason,proto3" json:"paused_reason,omitempty"`
-	AutoRollback  bool                   `protobuf:"varint,17,opt,name=auto_rollback,json=autoRollback,proto3" json:"auto_rollback,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	DeploymentId    string                 `protobuf:"bytes,1,opt,name=deployment_id,json=deploymentId,proto3" json:"deployment_id,omitempty"`
+	RevisionId      string                 `protobuf:"bytes,2,opt,name=revision_id,json=revisionId,proto3" json:"revision_id,omitempty"`
+	RevisionHash    string                 `protobuf:"bytes,3,opt,name=revision_hash,json=revisionHash,proto3" json:"revision_hash,omitempty"`
+	ForceOverride   bool                   `protobuf:"varint,4,opt,name=force_override,json=forceOverride,proto3" json:"force_override,omitempty"`
+	Status          DeploymentStatus       `protobuf:"varint,5,opt,name=status,proto3,enum=arimms.fleet.rollout.v1.DeploymentStatus" json:"status,omitempty"`
+	Summary         *DeploymentSummary     `protobuf:"bytes,6,opt,name=summary,proto3" json:"summary,omitempty"`
+	Targets         []*DeploymentTarget    `protobuf:"bytes,7,rep,name=targets,proto3" json:"targets,omitempty"`
+	CreatedBy       string                 `protobuf:"bytes,8,opt,name=created_by,json=createdBy,proto3" json:"created_by,omitempty"`
+	CreatedAt       *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	UpdatedAt       *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	Strategy        string                 `protobuf:"bytes,11,opt,name=strategy,proto3" json:"strategy,omitempty"`
+	CanaryPercent   uint32                 `protobuf:"varint,12,opt,name=canary_percent,json=canaryPercent,proto3" json:"canary_percent,omitempty"`
+	ScheduledAt     *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=scheduled_at,json=scheduledAt,proto3" json:"scheduled_at,omitempty"`
+	CurrentWave     uint32                 `protobuf:"varint,14,opt,name=current_wave,json=currentWave,proto3" json:"current_wave,omitempty"`
+	TotalWaves      uint32                 `protobuf:"varint,15,opt,name=total_waves,json=totalWaves,proto3" json:"total_waves,omitempty"`
+	PausedReason    string                 `protobuf:"bytes,16,opt,name=paused_reason,json=pausedReason,proto3" json:"paused_reason,omitempty"`
+	AutoRollback    bool                   `protobuf:"varint,17,opt,name=auto_rollback,json=autoRollback,proto3" json:"auto_rollback,omitempty"`
+	ConfigId        string                 `protobuf:"bytes,18,opt,name=config_id,json=configId,proto3" json:"config_id,omitempty"`
+	RevisionVersion uint32                 `protobuf:"varint,19,opt,name=revision_version,json=revisionVersion,proto3" json:"revision_version,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *Deployment) Reset() {
@@ -1167,26 +1169,42 @@ func (x *Deployment) GetAutoRollback() bool {
 	return false
 }
 
+func (x *Deployment) GetConfigId() string {
+	if x != nil {
+		return x.ConfigId
+	}
+	return ""
+}
+
+func (x *Deployment) GetRevisionVersion() uint32 {
+	if x != nil {
+		return x.RevisionVersion
+	}
+	return 0
+}
+
 type DeploymentSummaryItem struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	DeploymentId  string                 `protobuf:"bytes,1,opt,name=deployment_id,json=deploymentId,proto3" json:"deployment_id,omitempty"`
-	RevisionId    string                 `protobuf:"bytes,2,opt,name=revision_id,json=revisionId,proto3" json:"revision_id,omitempty"`
-	RevisionHash  string                 `protobuf:"bytes,3,opt,name=revision_hash,json=revisionHash,proto3" json:"revision_hash,omitempty"`
-	ForceOverride bool                   `protobuf:"varint,4,opt,name=force_override,json=forceOverride,proto3" json:"force_override,omitempty"`
-	Status        DeploymentStatus       `protobuf:"varint,5,opt,name=status,proto3,enum=arimms.fleet.rollout.v1.DeploymentStatus" json:"status,omitempty"`
-	Summary       *DeploymentSummary     `protobuf:"bytes,6,opt,name=summary,proto3" json:"summary,omitempty"`
-	CreatedBy     string                 `protobuf:"bytes,7,opt,name=created_by,json=createdBy,proto3" json:"created_by,omitempty"`
-	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	UpdatedAt     *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
-	Strategy      string                 `protobuf:"bytes,10,opt,name=strategy,proto3" json:"strategy,omitempty"`
-	CanaryPercent uint32                 `protobuf:"varint,11,opt,name=canary_percent,json=canaryPercent,proto3" json:"canary_percent,omitempty"`
-	ScheduledAt   *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=scheduled_at,json=scheduledAt,proto3" json:"scheduled_at,omitempty"`
-	CurrentWave   uint32                 `protobuf:"varint,13,opt,name=current_wave,json=currentWave,proto3" json:"current_wave,omitempty"`
-	TotalWaves    uint32                 `protobuf:"varint,14,opt,name=total_waves,json=totalWaves,proto3" json:"total_waves,omitempty"`
-	PausedReason  string                 `protobuf:"bytes,15,opt,name=paused_reason,json=pausedReason,proto3" json:"paused_reason,omitempty"`
-	AutoRollback  bool                   `protobuf:"varint,16,opt,name=auto_rollback,json=autoRollback,proto3" json:"auto_rollback,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	DeploymentId    string                 `protobuf:"bytes,1,opt,name=deployment_id,json=deploymentId,proto3" json:"deployment_id,omitempty"`
+	RevisionId      string                 `protobuf:"bytes,2,opt,name=revision_id,json=revisionId,proto3" json:"revision_id,omitempty"`
+	RevisionHash    string                 `protobuf:"bytes,3,opt,name=revision_hash,json=revisionHash,proto3" json:"revision_hash,omitempty"`
+	ForceOverride   bool                   `protobuf:"varint,4,opt,name=force_override,json=forceOverride,proto3" json:"force_override,omitempty"`
+	Status          DeploymentStatus       `protobuf:"varint,5,opt,name=status,proto3,enum=arimms.fleet.rollout.v1.DeploymentStatus" json:"status,omitempty"`
+	Summary         *DeploymentSummary     `protobuf:"bytes,6,opt,name=summary,proto3" json:"summary,omitempty"`
+	CreatedBy       string                 `protobuf:"bytes,7,opt,name=created_by,json=createdBy,proto3" json:"created_by,omitempty"`
+	CreatedAt       *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	UpdatedAt       *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	Strategy        string                 `protobuf:"bytes,10,opt,name=strategy,proto3" json:"strategy,omitempty"`
+	CanaryPercent   uint32                 `protobuf:"varint,11,opt,name=canary_percent,json=canaryPercent,proto3" json:"canary_percent,omitempty"`
+	ScheduledAt     *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=scheduled_at,json=scheduledAt,proto3" json:"scheduled_at,omitempty"`
+	CurrentWave     uint32                 `protobuf:"varint,13,opt,name=current_wave,json=currentWave,proto3" json:"current_wave,omitempty"`
+	TotalWaves      uint32                 `protobuf:"varint,14,opt,name=total_waves,json=totalWaves,proto3" json:"total_waves,omitempty"`
+	PausedReason    string                 `protobuf:"bytes,15,opt,name=paused_reason,json=pausedReason,proto3" json:"paused_reason,omitempty"`
+	AutoRollback    bool                   `protobuf:"varint,16,opt,name=auto_rollback,json=autoRollback,proto3" json:"auto_rollback,omitempty"`
+	ConfigId        string                 `protobuf:"bytes,17,opt,name=config_id,json=configId,proto3" json:"config_id,omitempty"`
+	RevisionVersion uint32                 `protobuf:"varint,18,opt,name=revision_version,json=revisionVersion,proto3" json:"revision_version,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *DeploymentSummaryItem) Reset() {
@@ -1329,6 +1347,20 @@ func (x *DeploymentSummaryItem) GetAutoRollback() bool {
 		return x.AutoRollback
 	}
 	return false
+}
+
+func (x *DeploymentSummaryItem) GetConfigId() string {
+	if x != nil {
+		return x.ConfigId
+	}
+	return ""
+}
+
+func (x *DeploymentSummaryItem) GetRevisionVersion() uint32 {
+	if x != nil {
+		return x.RevisionVersion
+	}
+	return 0
 }
 
 type CreateDeploymentRequest struct {
@@ -1512,6 +1544,8 @@ type ListDeploymentsRequest struct {
 	Cursor        string                 `protobuf:"bytes,1,opt,name=cursor,proto3" json:"cursor,omitempty"`
 	Limit         uint32                 `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
 	Status        DeploymentStatus       `protobuf:"varint,3,opt,name=status,proto3,enum=arimms.fleet.rollout.v1.DeploymentStatus" json:"status,omitempty"`
+	ConfigId      string                 `protobuf:"bytes,4,opt,name=config_id,json=configId,proto3" json:"config_id,omitempty"`
+	RevisionId    string                 `protobuf:"bytes,5,opt,name=revision_id,json=revisionId,proto3" json:"revision_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1565,6 +1599,20 @@ func (x *ListDeploymentsRequest) GetStatus() DeploymentStatus {
 		return x.Status
 	}
 	return DeploymentStatus_DEPLOYMENT_STATUS_UNSPECIFIED
+}
+
+func (x *ListDeploymentsRequest) GetConfigId() string {
+	if x != nil {
+		return x.ConfigId
+	}
+	return ""
+}
+
+func (x *ListDeploymentsRequest) GetRevisionId() string {
+	if x != nil {
+		return x.RevisionId
+	}
+	return ""
 }
 
 type ListDeploymentsResponse struct {
@@ -3162,7 +3210,7 @@ const file_fleet_rollout_v1_rollout_proto_rawDesc = "" +
 	"wave_index\x18\t \x01(\rR\twaveIndex\x12\x1a\n" +
 	"\bhostname\x18\n" +
 	" \x01(\tR\bhostname\x12!\n" +
-	"\fcan_rollback\x18\v \x01(\bR\vcanRollback\"\x91\x06\n" +
+	"\fcan_rollback\x18\v \x01(\bR\vcanRollback\"\xd9\x06\n" +
 	"\n" +
 	"Deployment\x12#\n" +
 	"\rdeployment_id\x18\x01 \x01(\tR\fdeploymentId\x12\x1f\n" +
@@ -3187,7 +3235,9 @@ const file_fleet_rollout_v1_rollout_proto_rawDesc = "" +
 	"\vtotal_waves\x18\x0f \x01(\rR\n" +
 	"totalWaves\x12#\n" +
 	"\rpaused_reason\x18\x10 \x01(\tR\fpausedReason\x12#\n" +
-	"\rauto_rollback\x18\x11 \x01(\bR\fautoRollback\"\xd7\x05\n" +
+	"\rauto_rollback\x18\x11 \x01(\bR\fautoRollback\x12\x1b\n" +
+	"\tconfig_id\x18\x12 \x01(\tR\bconfigId\x12)\n" +
+	"\x10revision_version\x18\x13 \x01(\rR\x0frevisionVersion\"\x9f\x06\n" +
 	"\x15DeploymentSummaryItem\x12#\n" +
 	"\rdeployment_id\x18\x01 \x01(\tR\fdeploymentId\x12\x1f\n" +
 	"\vrevision_id\x18\x02 \x01(\tR\n" +
@@ -3210,7 +3260,9 @@ const file_fleet_rollout_v1_rollout_proto_rawDesc = "" +
 	"\vtotal_waves\x18\x0e \x01(\rR\n" +
 	"totalWaves\x12#\n" +
 	"\rpaused_reason\x18\x0f \x01(\tR\fpausedReason\x12#\n" +
-	"\rauto_rollback\x18\x10 \x01(\bR\fautoRollback\"\xd7\x03\n" +
+	"\rauto_rollback\x18\x10 \x01(\bR\fautoRollback\x12\x1b\n" +
+	"\tconfig_id\x18\x11 \x01(\tR\bconfigId\x12)\n" +
+	"\x10revision_version\x18\x12 \x01(\rR\x0frevisionVersion\"\xd7\x03\n" +
 	"\x17CreateDeploymentRequest\x12\x1f\n" +
 	"\vrevision_id\x18\x01 \x01(\tR\n" +
 	"revisionId\x12(\n" +
@@ -3229,11 +3281,14 @@ const file_fleet_rollout_v1_rollout_proto_rawDesc = "" +
 	"\n" +
 	"deployment\x18\x01 \x01(\v2#.arimms.fleet.rollout.v1.DeploymentR\n" +
 	"deployment\x12\"\n" +
-	"\fdeduplicated\x18\x02 \x01(\bR\fdeduplicated\"\x89\x01\n" +
+	"\fdeduplicated\x18\x02 \x01(\bR\fdeduplicated\"\xc7\x01\n" +
 	"\x16ListDeploymentsRequest\x12\x16\n" +
 	"\x06cursor\x18\x01 \x01(\tR\x06cursor\x12\x14\n" +
 	"\x05limit\x18\x02 \x01(\rR\x05limit\x12A\n" +
-	"\x06status\x18\x03 \x01(\x0e2).arimms.fleet.rollout.v1.DeploymentStatusR\x06status\"\x80\x01\n" +
+	"\x06status\x18\x03 \x01(\x0e2).arimms.fleet.rollout.v1.DeploymentStatusR\x06status\x12\x1b\n" +
+	"\tconfig_id\x18\x04 \x01(\tR\bconfigId\x12\x1f\n" +
+	"\vrevision_id\x18\x05 \x01(\tR\n" +
+	"revisionId\"\x80\x01\n" +
 	"\x17ListDeploymentsResponse\x12D\n" +
 	"\x05items\x18\x01 \x03(\v2..arimms.fleet.rollout.v1.DeploymentSummaryItemR\x05items\x12\x1f\n" +
 	"\vnext_cursor\x18\x02 \x01(\tR\n" +

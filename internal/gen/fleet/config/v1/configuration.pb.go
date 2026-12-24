@@ -184,6 +184,9 @@ type Revision struct {
 	CreatedAt          *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	ReferencedEnvVars  []string               `protobuf:"bytes,10,rep,name=referenced_env_vars,json=referencedEnvVars,proto3" json:"referenced_env_vars,omitempty"`
 	Name               string                 `protobuf:"bytes,11,opt,name=name,proto3" json:"name,omitempty"`
+	ConfigId           string                 `protobuf:"bytes,12,opt,name=config_id,json=configId,proto3" json:"config_id,omitempty"`
+	Version            uint32                 `protobuf:"varint,13,opt,name=version,proto3" json:"version,omitempty"`
+	ChangeNote         string                 `protobuf:"bytes,14,opt,name=change_note,json=changeNote,proto3" json:"change_note,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -295,6 +298,27 @@ func (x *Revision) GetName() string {
 	return ""
 }
 
+func (x *Revision) GetConfigId() string {
+	if x != nil {
+		return x.ConfigId
+	}
+	return ""
+}
+
+func (x *Revision) GetVersion() uint32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *Revision) GetChangeNote() string {
+	if x != nil {
+		return x.ChangeNote
+	}
+	return ""
+}
+
 type RevisionSummary struct {
 	state              protoimpl.MessageState `protogen:"open.v1"`
 	RevisionId         string                 `protobuf:"bytes,1,opt,name=revision_id,json=revisionId,proto3" json:"revision_id,omitempty"`
@@ -306,6 +330,9 @@ type RevisionSummary struct {
 	CreatedBy          string                 `protobuf:"bytes,7,opt,name=created_by,json=createdBy,proto3" json:"created_by,omitempty"`
 	CreatedAt          *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	Name               string                 `protobuf:"bytes,9,opt,name=name,proto3" json:"name,omitempty"`
+	ConfigId           string                 `protobuf:"bytes,10,opt,name=config_id,json=configId,proto3" json:"config_id,omitempty"`
+	Version            uint32                 `protobuf:"varint,11,opt,name=version,proto3" json:"version,omitempty"`
+	ChangeNote         string                 `protobuf:"bytes,12,opt,name=change_note,json=changeNote,proto3" json:"change_note,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -399,6 +426,27 @@ func (x *RevisionSummary) GetCreatedAt() *timestamppb.Timestamp {
 func (x *RevisionSummary) GetName() string {
 	if x != nil {
 		return x.Name
+	}
+	return ""
+}
+
+func (x *RevisionSummary) GetConfigId() string {
+	if x != nil {
+		return x.ConfigId
+	}
+	return ""
+}
+
+func (x *RevisionSummary) GetVersion() uint32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *RevisionSummary) GetChangeNote() string {
+	if x != nil {
+		return x.ChangeNote
 	}
 	return ""
 }
@@ -1687,6 +1735,1243 @@ func (x *ComposeRevisionResponse) GetReferencedEnvVars() []string {
 	return nil
 }
 
+type ConfigurationSummary struct {
+	state                    protoimpl.MessageState `protogen:"open.v1"`
+	ConfigId                 string                 `protobuf:"bytes,1,opt,name=config_id,json=configId,proto3" json:"config_id,omitempty"`
+	Name                     string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Description              string                 `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
+	Platform                 string                 `protobuf:"bytes,4,opt,name=platform,proto3" json:"platform,omitempty"`
+	LatestVersion            uint32                 `protobuf:"varint,5,opt,name=latest_version,json=latestVersion,proto3" json:"latest_version,omitempty"`
+	LatestRevisionId         string                 `protobuf:"bytes,6,opt,name=latest_revision_id,json=latestRevisionId,proto3" json:"latest_revision_id,omitempty"`
+	LatestRevisionSha256     string                 `protobuf:"bytes,7,opt,name=latest_revision_sha256,json=latestRevisionSha256,proto3" json:"latest_revision_sha256,omitempty"`
+	LatestSource             RevisionSource         `protobuf:"varint,8,opt,name=latest_source,json=latestSource,proto3,enum=arimms.fleet.config.v1.RevisionSource" json:"latest_source,omitempty"`
+	LatestRequiredComponents []*ComponentRef        `protobuf:"bytes,9,rep,name=latest_required_components,json=latestRequiredComponents,proto3" json:"latest_required_components,omitempty"`
+	CreatedBy                string                 `protobuf:"bytes,10,opt,name=created_by,json=createdBy,proto3" json:"created_by,omitempty"`
+	CreatedAt                *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	UpdatedAt                *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	unknownFields            protoimpl.UnknownFields
+	sizeCache                protoimpl.SizeCache
+}
+
+func (x *ConfigurationSummary) Reset() {
+	*x = ConfigurationSummary{}
+	mi := &file_fleet_v1_configuration_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConfigurationSummary) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConfigurationSummary) ProtoMessage() {}
+
+func (x *ConfigurationSummary) ProtoReflect() protoreflect.Message {
+	mi := &file_fleet_v1_configuration_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConfigurationSummary.ProtoReflect.Descriptor instead.
+func (*ConfigurationSummary) Descriptor() ([]byte, []int) {
+	return file_fleet_v1_configuration_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *ConfigurationSummary) GetConfigId() string {
+	if x != nil {
+		return x.ConfigId
+	}
+	return ""
+}
+
+func (x *ConfigurationSummary) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ConfigurationSummary) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *ConfigurationSummary) GetPlatform() string {
+	if x != nil {
+		return x.Platform
+	}
+	return ""
+}
+
+func (x *ConfigurationSummary) GetLatestVersion() uint32 {
+	if x != nil {
+		return x.LatestVersion
+	}
+	return 0
+}
+
+func (x *ConfigurationSummary) GetLatestRevisionId() string {
+	if x != nil {
+		return x.LatestRevisionId
+	}
+	return ""
+}
+
+func (x *ConfigurationSummary) GetLatestRevisionSha256() string {
+	if x != nil {
+		return x.LatestRevisionSha256
+	}
+	return ""
+}
+
+func (x *ConfigurationSummary) GetLatestSource() RevisionSource {
+	if x != nil {
+		return x.LatestSource
+	}
+	return RevisionSource_REVISION_SOURCE_UNSPECIFIED
+}
+
+func (x *ConfigurationSummary) GetLatestRequiredComponents() []*ComponentRef {
+	if x != nil {
+		return x.LatestRequiredComponents
+	}
+	return nil
+}
+
+func (x *ConfigurationSummary) GetCreatedBy() string {
+	if x != nil {
+		return x.CreatedBy
+	}
+	return ""
+}
+
+func (x *ConfigurationSummary) GetCreatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return nil
+}
+
+func (x *ConfigurationSummary) GetUpdatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return nil
+}
+
+type ConfigurationRevisionSummary struct {
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	RevisionId         string                 `protobuf:"bytes,1,opt,name=revision_id,json=revisionId,proto3" json:"revision_id,omitempty"`
+	ConfigId           string                 `protobuf:"bytes,2,opt,name=config_id,json=configId,proto3" json:"config_id,omitempty"`
+	Version            uint32                 `protobuf:"varint,3,opt,name=version,proto3" json:"version,omitempty"`
+	Sha256             string                 `protobuf:"bytes,4,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	RequiredComponents []*ComponentRef        `protobuf:"bytes,5,rep,name=required_components,json=requiredComponents,proto3" json:"required_components,omitempty"`
+	Source             RevisionSource         `protobuf:"varint,6,opt,name=source,proto3,enum=arimms.fleet.config.v1.RevisionSource" json:"source,omitempty"`
+	Status             RevisionStatus         `protobuf:"varint,7,opt,name=status,proto3,enum=arimms.fleet.config.v1.RevisionStatus" json:"status,omitempty"`
+	ChangeNote         string                 `protobuf:"bytes,8,opt,name=change_note,json=changeNote,proto3" json:"change_note,omitempty"`
+	CreatedBy          string                 `protobuf:"bytes,9,opt,name=created_by,json=createdBy,proto3" json:"created_by,omitempty"`
+	CreatedAt          *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
+func (x *ConfigurationRevisionSummary) Reset() {
+	*x = ConfigurationRevisionSummary{}
+	mi := &file_fleet_v1_configuration_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConfigurationRevisionSummary) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConfigurationRevisionSummary) ProtoMessage() {}
+
+func (x *ConfigurationRevisionSummary) ProtoReflect() protoreflect.Message {
+	mi := &file_fleet_v1_configuration_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConfigurationRevisionSummary.ProtoReflect.Descriptor instead.
+func (*ConfigurationRevisionSummary) Descriptor() ([]byte, []int) {
+	return file_fleet_v1_configuration_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *ConfigurationRevisionSummary) GetRevisionId() string {
+	if x != nil {
+		return x.RevisionId
+	}
+	return ""
+}
+
+func (x *ConfigurationRevisionSummary) GetConfigId() string {
+	if x != nil {
+		return x.ConfigId
+	}
+	return ""
+}
+
+func (x *ConfigurationRevisionSummary) GetVersion() uint32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *ConfigurationRevisionSummary) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
+func (x *ConfigurationRevisionSummary) GetRequiredComponents() []*ComponentRef {
+	if x != nil {
+		return x.RequiredComponents
+	}
+	return nil
+}
+
+func (x *ConfigurationRevisionSummary) GetSource() RevisionSource {
+	if x != nil {
+		return x.Source
+	}
+	return RevisionSource_REVISION_SOURCE_UNSPECIFIED
+}
+
+func (x *ConfigurationRevisionSummary) GetStatus() RevisionStatus {
+	if x != nil {
+		return x.Status
+	}
+	return RevisionStatus_REVISION_STATUS_UNSPECIFIED
+}
+
+func (x *ConfigurationRevisionSummary) GetChangeNote() string {
+	if x != nil {
+		return x.ChangeNote
+	}
+	return ""
+}
+
+func (x *ConfigurationRevisionSummary) GetCreatedBy() string {
+	if x != nil {
+		return x.CreatedBy
+	}
+	return ""
+}
+
+func (x *ConfigurationRevisionSummary) GetCreatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return nil
+}
+
+type ConfigurationRevision struct {
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	RevisionId         string                 `protobuf:"bytes,1,opt,name=revision_id,json=revisionId,proto3" json:"revision_id,omitempty"`
+	ConfigId           string                 `protobuf:"bytes,2,opt,name=config_id,json=configId,proto3" json:"config_id,omitempty"`
+	Version            uint32                 `protobuf:"varint,3,opt,name=version,proto3" json:"version,omitempty"`
+	Sha256             string                 `protobuf:"bytes,4,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	RawYaml            string                 `protobuf:"bytes,5,opt,name=raw_yaml,json=rawYaml,proto3" json:"raw_yaml,omitempty"`
+	RequiredComponents []*ComponentRef        `protobuf:"bytes,6,rep,name=required_components,json=requiredComponents,proto3" json:"required_components,omitempty"`
+	ReferencedEnvVars  []string               `protobuf:"bytes,7,rep,name=referenced_env_vars,json=referencedEnvVars,proto3" json:"referenced_env_vars,omitempty"`
+	Source             RevisionSource         `protobuf:"varint,8,opt,name=source,proto3,enum=arimms.fleet.config.v1.RevisionSource" json:"source,omitempty"`
+	Status             RevisionStatus         `protobuf:"varint,9,opt,name=status,proto3,enum=arimms.fleet.config.v1.RevisionStatus" json:"status,omitempty"`
+	ChangeNote         string                 `protobuf:"bytes,10,opt,name=change_note,json=changeNote,proto3" json:"change_note,omitempty"`
+	CreatedBy          string                 `protobuf:"bytes,11,opt,name=created_by,json=createdBy,proto3" json:"created_by,omitempty"`
+	CreatedAt          *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
+func (x *ConfigurationRevision) Reset() {
+	*x = ConfigurationRevision{}
+	mi := &file_fleet_v1_configuration_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConfigurationRevision) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConfigurationRevision) ProtoMessage() {}
+
+func (x *ConfigurationRevision) ProtoReflect() protoreflect.Message {
+	mi := &file_fleet_v1_configuration_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConfigurationRevision.ProtoReflect.Descriptor instead.
+func (*ConfigurationRevision) Descriptor() ([]byte, []int) {
+	return file_fleet_v1_configuration_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *ConfigurationRevision) GetRevisionId() string {
+	if x != nil {
+		return x.RevisionId
+	}
+	return ""
+}
+
+func (x *ConfigurationRevision) GetConfigId() string {
+	if x != nil {
+		return x.ConfigId
+	}
+	return ""
+}
+
+func (x *ConfigurationRevision) GetVersion() uint32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *ConfigurationRevision) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
+func (x *ConfigurationRevision) GetRawYaml() string {
+	if x != nil {
+		return x.RawYaml
+	}
+	return ""
+}
+
+func (x *ConfigurationRevision) GetRequiredComponents() []*ComponentRef {
+	if x != nil {
+		return x.RequiredComponents
+	}
+	return nil
+}
+
+func (x *ConfigurationRevision) GetReferencedEnvVars() []string {
+	if x != nil {
+		return x.ReferencedEnvVars
+	}
+	return nil
+}
+
+func (x *ConfigurationRevision) GetSource() RevisionSource {
+	if x != nil {
+		return x.Source
+	}
+	return RevisionSource_REVISION_SOURCE_UNSPECIFIED
+}
+
+func (x *ConfigurationRevision) GetStatus() RevisionStatus {
+	if x != nil {
+		return x.Status
+	}
+	return RevisionStatus_REVISION_STATUS_UNSPECIFIED
+}
+
+func (x *ConfigurationRevision) GetChangeNote() string {
+	if x != nil {
+		return x.ChangeNote
+	}
+	return ""
+}
+
+func (x *ConfigurationRevision) GetCreatedBy() string {
+	if x != nil {
+		return x.CreatedBy
+	}
+	return ""
+}
+
+func (x *ConfigurationRevision) GetCreatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return nil
+}
+
+type ConfigurationDetail struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	ConfigId       string                 `protobuf:"bytes,1,opt,name=config_id,json=configId,proto3" json:"config_id,omitempty"`
+	Name           string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Description    string                 `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
+	Platform       string                 `protobuf:"bytes,4,opt,name=platform,proto3" json:"platform,omitempty"`
+	LatestVersion  uint32                 `protobuf:"varint,5,opt,name=latest_version,json=latestVersion,proto3" json:"latest_version,omitempty"`
+	CreatedBy      string                 `protobuf:"bytes,6,opt,name=created_by,json=createdBy,proto3" json:"created_by,omitempty"`
+	CreatedAt      *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	UpdatedAt      *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	LatestRevision *ConfigurationRevision `protobuf:"bytes,9,opt,name=latest_revision,json=latestRevision,proto3" json:"latest_revision,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *ConfigurationDetail) Reset() {
+	*x = ConfigurationDetail{}
+	mi := &file_fleet_v1_configuration_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConfigurationDetail) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConfigurationDetail) ProtoMessage() {}
+
+func (x *ConfigurationDetail) ProtoReflect() protoreflect.Message {
+	mi := &file_fleet_v1_configuration_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConfigurationDetail.ProtoReflect.Descriptor instead.
+func (*ConfigurationDetail) Descriptor() ([]byte, []int) {
+	return file_fleet_v1_configuration_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *ConfigurationDetail) GetConfigId() string {
+	if x != nil {
+		return x.ConfigId
+	}
+	return ""
+}
+
+func (x *ConfigurationDetail) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ConfigurationDetail) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *ConfigurationDetail) GetPlatform() string {
+	if x != nil {
+		return x.Platform
+	}
+	return ""
+}
+
+func (x *ConfigurationDetail) GetLatestVersion() uint32 {
+	if x != nil {
+		return x.LatestVersion
+	}
+	return 0
+}
+
+func (x *ConfigurationDetail) GetCreatedBy() string {
+	if x != nil {
+		return x.CreatedBy
+	}
+	return ""
+}
+
+func (x *ConfigurationDetail) GetCreatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return nil
+}
+
+func (x *ConfigurationDetail) GetUpdatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return nil
+}
+
+func (x *ConfigurationDetail) GetLatestRevision() *ConfigurationRevision {
+	if x != nil {
+		return x.LatestRevision
+	}
+	return nil
+}
+
+type CreateConfigurationRequest struct {
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Name        string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Description string                 `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
+	Platform    string                 `protobuf:"bytes,3,opt,name=platform,proto3" json:"platform,omitempty"`
+	ChangeNote  string                 `protobuf:"bytes,4,opt,name=change_note,json=changeNote,proto3" json:"change_note,omitempty"`
+	// Types that are valid to be assigned to Content:
+	//
+	//	*CreateConfigurationRequest_RawYaml
+	//	*CreateConfigurationRequest_ComposerJson
+	Content       isCreateConfigurationRequest_Content `protobuf_oneof:"content"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateConfigurationRequest) Reset() {
+	*x = CreateConfigurationRequest{}
+	mi := &file_fleet_v1_configuration_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateConfigurationRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateConfigurationRequest) ProtoMessage() {}
+
+func (x *CreateConfigurationRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_fleet_v1_configuration_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateConfigurationRequest.ProtoReflect.Descriptor instead.
+func (*CreateConfigurationRequest) Descriptor() ([]byte, []int) {
+	return file_fleet_v1_configuration_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *CreateConfigurationRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *CreateConfigurationRequest) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *CreateConfigurationRequest) GetPlatform() string {
+	if x != nil {
+		return x.Platform
+	}
+	return ""
+}
+
+func (x *CreateConfigurationRequest) GetChangeNote() string {
+	if x != nil {
+		return x.ChangeNote
+	}
+	return ""
+}
+
+func (x *CreateConfigurationRequest) GetContent() isCreateConfigurationRequest_Content {
+	if x != nil {
+		return x.Content
+	}
+	return nil
+}
+
+func (x *CreateConfigurationRequest) GetRawYaml() string {
+	if x != nil {
+		if x, ok := x.Content.(*CreateConfigurationRequest_RawYaml); ok {
+			return x.RawYaml
+		}
+	}
+	return ""
+}
+
+func (x *CreateConfigurationRequest) GetComposerJson() string {
+	if x != nil {
+		if x, ok := x.Content.(*CreateConfigurationRequest_ComposerJson); ok {
+			return x.ComposerJson
+		}
+	}
+	return ""
+}
+
+type isCreateConfigurationRequest_Content interface {
+	isCreateConfigurationRequest_Content()
+}
+
+type CreateConfigurationRequest_RawYaml struct {
+	RawYaml string `protobuf:"bytes,5,opt,name=raw_yaml,json=rawYaml,proto3,oneof"`
+}
+
+type CreateConfigurationRequest_ComposerJson struct {
+	ComposerJson string `protobuf:"bytes,6,opt,name=composer_json,json=composerJson,proto3,oneof"`
+}
+
+func (*CreateConfigurationRequest_RawYaml) isCreateConfigurationRequest_Content() {}
+
+func (*CreateConfigurationRequest_ComposerJson) isCreateConfigurationRequest_Content() {}
+
+type CreateConfigurationResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Configuration *ConfigurationDetail   `protobuf:"bytes,1,opt,name=configuration,proto3" json:"configuration,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateConfigurationResponse) Reset() {
+	*x = CreateConfigurationResponse{}
+	mi := &file_fleet_v1_configuration_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateConfigurationResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateConfigurationResponse) ProtoMessage() {}
+
+func (x *CreateConfigurationResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_fleet_v1_configuration_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateConfigurationResponse.ProtoReflect.Descriptor instead.
+func (*CreateConfigurationResponse) Descriptor() ([]byte, []int) {
+	return file_fleet_v1_configuration_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *CreateConfigurationResponse) GetConfiguration() *ConfigurationDetail {
+	if x != nil {
+		return x.Configuration
+	}
+	return nil
+}
+
+type ListConfigurationsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Cursor        string                 `protobuf:"bytes,1,opt,name=cursor,proto3" json:"cursor,omitempty"`
+	Limit         uint32                 `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
+	Platform      string                 `protobuf:"bytes,3,opt,name=platform,proto3" json:"platform,omitempty"`
+	Source        RevisionSource         `protobuf:"varint,4,opt,name=source,proto3,enum=arimms.fleet.config.v1.RevisionSource" json:"source,omitempty"`
+	Search        string                 `protobuf:"bytes,5,opt,name=search,proto3" json:"search,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListConfigurationsRequest) Reset() {
+	*x = ListConfigurationsRequest{}
+	mi := &file_fleet_v1_configuration_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListConfigurationsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListConfigurationsRequest) ProtoMessage() {}
+
+func (x *ListConfigurationsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_fleet_v1_configuration_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListConfigurationsRequest.ProtoReflect.Descriptor instead.
+func (*ListConfigurationsRequest) Descriptor() ([]byte, []int) {
+	return file_fleet_v1_configuration_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *ListConfigurationsRequest) GetCursor() string {
+	if x != nil {
+		return x.Cursor
+	}
+	return ""
+}
+
+func (x *ListConfigurationsRequest) GetLimit() uint32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+func (x *ListConfigurationsRequest) GetPlatform() string {
+	if x != nil {
+		return x.Platform
+	}
+	return ""
+}
+
+func (x *ListConfigurationsRequest) GetSource() RevisionSource {
+	if x != nil {
+		return x.Source
+	}
+	return RevisionSource_REVISION_SOURCE_UNSPECIFIED
+}
+
+func (x *ListConfigurationsRequest) GetSearch() string {
+	if x != nil {
+		return x.Search
+	}
+	return ""
+}
+
+type ListConfigurationsResponse struct {
+	state         protoimpl.MessageState  `protogen:"open.v1"`
+	Items         []*ConfigurationSummary `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	NextCursor    string                  `protobuf:"bytes,2,opt,name=next_cursor,json=nextCursor,proto3" json:"next_cursor,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListConfigurationsResponse) Reset() {
+	*x = ListConfigurationsResponse{}
+	mi := &file_fleet_v1_configuration_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListConfigurationsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListConfigurationsResponse) ProtoMessage() {}
+
+func (x *ListConfigurationsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_fleet_v1_configuration_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListConfigurationsResponse.ProtoReflect.Descriptor instead.
+func (*ListConfigurationsResponse) Descriptor() ([]byte, []int) {
+	return file_fleet_v1_configuration_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *ListConfigurationsResponse) GetItems() []*ConfigurationSummary {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+func (x *ListConfigurationsResponse) GetNextCursor() string {
+	if x != nil {
+		return x.NextCursor
+	}
+	return ""
+}
+
+type GetConfigurationRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ConfigId      string                 `protobuf:"bytes,1,opt,name=config_id,json=configId,proto3" json:"config_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetConfigurationRequest) Reset() {
+	*x = GetConfigurationRequest{}
+	mi := &file_fleet_v1_configuration_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetConfigurationRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetConfigurationRequest) ProtoMessage() {}
+
+func (x *GetConfigurationRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_fleet_v1_configuration_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetConfigurationRequest.ProtoReflect.Descriptor instead.
+func (*GetConfigurationRequest) Descriptor() ([]byte, []int) {
+	return file_fleet_v1_configuration_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *GetConfigurationRequest) GetConfigId() string {
+	if x != nil {
+		return x.ConfigId
+	}
+	return ""
+}
+
+type GetConfigurationResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Configuration *ConfigurationDetail   `protobuf:"bytes,1,opt,name=configuration,proto3" json:"configuration,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetConfigurationResponse) Reset() {
+	*x = GetConfigurationResponse{}
+	mi := &file_fleet_v1_configuration_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetConfigurationResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetConfigurationResponse) ProtoMessage() {}
+
+func (x *GetConfigurationResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_fleet_v1_configuration_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetConfigurationResponse.ProtoReflect.Descriptor instead.
+func (*GetConfigurationResponse) Descriptor() ([]byte, []int) {
+	return file_fleet_v1_configuration_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *GetConfigurationResponse) GetConfiguration() *ConfigurationDetail {
+	if x != nil {
+		return x.Configuration
+	}
+	return nil
+}
+
+type UpdateConfigurationRequest struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	ConfigId         string                 `protobuf:"bytes,1,opt,name=config_id,json=configId,proto3" json:"config_id,omitempty"`
+	Name             *string                `protobuf:"bytes,2,opt,name=name,proto3,oneof" json:"name,omitempty"`
+	Description      *string                `protobuf:"bytes,3,opt,name=description,proto3,oneof" json:"description,omitempty"`
+	ClearDescription bool                   `protobuf:"varint,4,opt,name=clear_description,json=clearDescription,proto3" json:"clear_description,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *UpdateConfigurationRequest) Reset() {
+	*x = UpdateConfigurationRequest{}
+	mi := &file_fleet_v1_configuration_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateConfigurationRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateConfigurationRequest) ProtoMessage() {}
+
+func (x *UpdateConfigurationRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_fleet_v1_configuration_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateConfigurationRequest.ProtoReflect.Descriptor instead.
+func (*UpdateConfigurationRequest) Descriptor() ([]byte, []int) {
+	return file_fleet_v1_configuration_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *UpdateConfigurationRequest) GetConfigId() string {
+	if x != nil {
+		return x.ConfigId
+	}
+	return ""
+}
+
+func (x *UpdateConfigurationRequest) GetName() string {
+	if x != nil && x.Name != nil {
+		return *x.Name
+	}
+	return ""
+}
+
+func (x *UpdateConfigurationRequest) GetDescription() string {
+	if x != nil && x.Description != nil {
+		return *x.Description
+	}
+	return ""
+}
+
+func (x *UpdateConfigurationRequest) GetClearDescription() bool {
+	if x != nil {
+		return x.ClearDescription
+	}
+	return false
+}
+
+type UpdateConfigurationResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Configuration *ConfigurationSummary  `protobuf:"bytes,1,opt,name=configuration,proto3" json:"configuration,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateConfigurationResponse) Reset() {
+	*x = UpdateConfigurationResponse{}
+	mi := &file_fleet_v1_configuration_proto_msgTypes[35]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateConfigurationResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateConfigurationResponse) ProtoMessage() {}
+
+func (x *UpdateConfigurationResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_fleet_v1_configuration_proto_msgTypes[35]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateConfigurationResponse.ProtoReflect.Descriptor instead.
+func (*UpdateConfigurationResponse) Descriptor() ([]byte, []int) {
+	return file_fleet_v1_configuration_proto_rawDescGZIP(), []int{35}
+}
+
+func (x *UpdateConfigurationResponse) GetConfiguration() *ConfigurationSummary {
+	if x != nil {
+		return x.Configuration
+	}
+	return nil
+}
+
+type ListConfigurationRevisionsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ConfigId      string                 `protobuf:"bytes,1,opt,name=config_id,json=configId,proto3" json:"config_id,omitempty"`
+	Cursor        string                 `protobuf:"bytes,2,opt,name=cursor,proto3" json:"cursor,omitempty"`
+	Limit         uint32                 `protobuf:"varint,3,opt,name=limit,proto3" json:"limit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListConfigurationRevisionsRequest) Reset() {
+	*x = ListConfigurationRevisionsRequest{}
+	mi := &file_fleet_v1_configuration_proto_msgTypes[36]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListConfigurationRevisionsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListConfigurationRevisionsRequest) ProtoMessage() {}
+
+func (x *ListConfigurationRevisionsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_fleet_v1_configuration_proto_msgTypes[36]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListConfigurationRevisionsRequest.ProtoReflect.Descriptor instead.
+func (*ListConfigurationRevisionsRequest) Descriptor() ([]byte, []int) {
+	return file_fleet_v1_configuration_proto_rawDescGZIP(), []int{36}
+}
+
+func (x *ListConfigurationRevisionsRequest) GetConfigId() string {
+	if x != nil {
+		return x.ConfigId
+	}
+	return ""
+}
+
+func (x *ListConfigurationRevisionsRequest) GetCursor() string {
+	if x != nil {
+		return x.Cursor
+	}
+	return ""
+}
+
+func (x *ListConfigurationRevisionsRequest) GetLimit() uint32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+type ListConfigurationRevisionsResponse struct {
+	state         protoimpl.MessageState          `protogen:"open.v1"`
+	Items         []*ConfigurationRevisionSummary `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	NextCursor    string                          `protobuf:"bytes,2,opt,name=next_cursor,json=nextCursor,proto3" json:"next_cursor,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListConfigurationRevisionsResponse) Reset() {
+	*x = ListConfigurationRevisionsResponse{}
+	mi := &file_fleet_v1_configuration_proto_msgTypes[37]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListConfigurationRevisionsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListConfigurationRevisionsResponse) ProtoMessage() {}
+
+func (x *ListConfigurationRevisionsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_fleet_v1_configuration_proto_msgTypes[37]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListConfigurationRevisionsResponse.ProtoReflect.Descriptor instead.
+func (*ListConfigurationRevisionsResponse) Descriptor() ([]byte, []int) {
+	return file_fleet_v1_configuration_proto_rawDescGZIP(), []int{37}
+}
+
+func (x *ListConfigurationRevisionsResponse) GetItems() []*ConfigurationRevisionSummary {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+func (x *ListConfigurationRevisionsResponse) GetNextCursor() string {
+	if x != nil {
+		return x.NextCursor
+	}
+	return ""
+}
+
+type CreateConfigurationRevisionRequest struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	ConfigId   string                 `protobuf:"bytes,1,opt,name=config_id,json=configId,proto3" json:"config_id,omitempty"`
+	ChangeNote string                 `protobuf:"bytes,2,opt,name=change_note,json=changeNote,proto3" json:"change_note,omitempty"`
+	// Types that are valid to be assigned to Content:
+	//
+	//	*CreateConfigurationRevisionRequest_RawYaml
+	//	*CreateConfigurationRevisionRequest_ComposerJson
+	Content       isCreateConfigurationRevisionRequest_Content `protobuf_oneof:"content"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateConfigurationRevisionRequest) Reset() {
+	*x = CreateConfigurationRevisionRequest{}
+	mi := &file_fleet_v1_configuration_proto_msgTypes[38]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateConfigurationRevisionRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateConfigurationRevisionRequest) ProtoMessage() {}
+
+func (x *CreateConfigurationRevisionRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_fleet_v1_configuration_proto_msgTypes[38]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateConfigurationRevisionRequest.ProtoReflect.Descriptor instead.
+func (*CreateConfigurationRevisionRequest) Descriptor() ([]byte, []int) {
+	return file_fleet_v1_configuration_proto_rawDescGZIP(), []int{38}
+}
+
+func (x *CreateConfigurationRevisionRequest) GetConfigId() string {
+	if x != nil {
+		return x.ConfigId
+	}
+	return ""
+}
+
+func (x *CreateConfigurationRevisionRequest) GetChangeNote() string {
+	if x != nil {
+		return x.ChangeNote
+	}
+	return ""
+}
+
+func (x *CreateConfigurationRevisionRequest) GetContent() isCreateConfigurationRevisionRequest_Content {
+	if x != nil {
+		return x.Content
+	}
+	return nil
+}
+
+func (x *CreateConfigurationRevisionRequest) GetRawYaml() string {
+	if x != nil {
+		if x, ok := x.Content.(*CreateConfigurationRevisionRequest_RawYaml); ok {
+			return x.RawYaml
+		}
+	}
+	return ""
+}
+
+func (x *CreateConfigurationRevisionRequest) GetComposerJson() string {
+	if x != nil {
+		if x, ok := x.Content.(*CreateConfigurationRevisionRequest_ComposerJson); ok {
+			return x.ComposerJson
+		}
+	}
+	return ""
+}
+
+type isCreateConfigurationRevisionRequest_Content interface {
+	isCreateConfigurationRevisionRequest_Content()
+}
+
+type CreateConfigurationRevisionRequest_RawYaml struct {
+	RawYaml string `protobuf:"bytes,3,opt,name=raw_yaml,json=rawYaml,proto3,oneof"`
+}
+
+type CreateConfigurationRevisionRequest_ComposerJson struct {
+	ComposerJson string `protobuf:"bytes,4,opt,name=composer_json,json=composerJson,proto3,oneof"`
+}
+
+func (*CreateConfigurationRevisionRequest_RawYaml) isCreateConfigurationRevisionRequest_Content() {}
+
+func (*CreateConfigurationRevisionRequest_ComposerJson) isCreateConfigurationRevisionRequest_Content() {
+}
+
+type CreateConfigurationRevisionResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Revision      *ConfigurationRevision `protobuf:"bytes,1,opt,name=revision,proto3" json:"revision,omitempty"`
+	Deduplicated  bool                   `protobuf:"varint,2,opt,name=deduplicated,proto3" json:"deduplicated,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateConfigurationRevisionResponse) Reset() {
+	*x = CreateConfigurationRevisionResponse{}
+	mi := &file_fleet_v1_configuration_proto_msgTypes[39]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateConfigurationRevisionResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateConfigurationRevisionResponse) ProtoMessage() {}
+
+func (x *CreateConfigurationRevisionResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_fleet_v1_configuration_proto_msgTypes[39]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateConfigurationRevisionResponse.ProtoReflect.Descriptor instead.
+func (*CreateConfigurationRevisionResponse) Descriptor() ([]byte, []int) {
+	return file_fleet_v1_configuration_proto_rawDescGZIP(), []int{39}
+}
+
+func (x *CreateConfigurationRevisionResponse) GetRevision() *ConfigurationRevision {
+	if x != nil {
+		return x.Revision
+	}
+	return nil
+}
+
+func (x *CreateConfigurationRevisionResponse) GetDeduplicated() bool {
+	if x != nil {
+		return x.Deduplicated
+	}
+	return false
+}
+
 var File_fleet_v1_configuration_proto protoreflect.FileDescriptor
 
 const file_fleet_v1_configuration_proto_rawDesc = "" +
@@ -1694,7 +2979,7 @@ const file_fleet_v1_configuration_proto_rawDesc = "" +
 	"\x1cfleet/v1/configuration.proto\x12\x16arimms.fleet.config.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"6\n" +
 	"\fComponentRef\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x12\n" +
-	"\x04type\x18\x02 \x01(\tR\x04type\"\xf5\x03\n" +
+	"\x04type\x18\x02 \x01(\tR\x04type\"\xcd\x04\n" +
 	"\bRevision\x12\x1f\n" +
 	"\vrevision_id\x18\x01 \x01(\tR\n" +
 	"revisionId\x12\x16\n" +
@@ -1710,7 +2995,11 @@ const file_fleet_v1_configuration_proto_rawDesc = "" +
 	"created_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12.\n" +
 	"\x13referenced_env_vars\x18\n" +
 	" \x03(\tR\x11referencedEnvVars\x12\x12\n" +
-	"\x04name\x18\v \x01(\tR\x04name\"\xb1\x03\n" +
+	"\x04name\x18\v \x01(\tR\x04name\x12\x1b\n" +
+	"\tconfig_id\x18\f \x01(\tR\bconfigId\x12\x18\n" +
+	"\aversion\x18\r \x01(\rR\aversion\x12\x1f\n" +
+	"\vchange_note\x18\x0e \x01(\tR\n" +
+	"changeNote\"\x89\x04\n" +
 	"\x0fRevisionSummary\x12\x1f\n" +
 	"\vrevision_id\x18\x01 \x01(\tR\n" +
 	"revisionId\x12\x16\n" +
@@ -1723,7 +3012,12 @@ const file_fleet_v1_configuration_proto_rawDesc = "" +
 	"created_by\x18\a \x01(\tR\tcreatedBy\x129\n" +
 	"\n" +
 	"created_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x12\n" +
-	"\x04name\x18\t \x01(\tR\x04name\"h\n" +
+	"\x04name\x18\t \x01(\tR\x04name\x12\x1b\n" +
+	"\tconfig_id\x18\n" +
+	" \x01(\tR\bconfigId\x12\x18\n" +
+	"\aversion\x18\v \x01(\rR\aversion\x12\x1f\n" +
+	"\vchange_note\x18\f \x01(\tR\n" +
+	"changeNote\"h\n" +
 	"\x15CreateRevisionRequest\x12\x19\n" +
 	"\braw_yaml\x18\x01 \x01(\tR\arawYaml\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\x12\x12\n" +
@@ -1821,14 +3115,130 @@ const file_fleet_v1_configuration_proto_rawDesc = "" +
 	"\vdiagnostics\x18\x04 \x03(\tR\vdiagnostics\x12<\n" +
 	"\brevision\x18\x05 \x01(\v2 .arimms.fleet.config.v1.RevisionR\brevision\x12\"\n" +
 	"\fdeduplicated\x18\x06 \x01(\bR\fdeduplicated\x12.\n" +
-	"\x13referenced_env_vars\x18\a \x03(\tR\x11referencedEnvVars*m\n" +
+	"\x13referenced_env_vars\x18\a \x03(\tR\x11referencedEnvVars\"\xd6\x04\n" +
+	"\x14ConfigurationSummary\x12\x1b\n" +
+	"\tconfig_id\x18\x01 \x01(\tR\bconfigId\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
+	"\vdescription\x18\x03 \x01(\tR\vdescription\x12\x1a\n" +
+	"\bplatform\x18\x04 \x01(\tR\bplatform\x12%\n" +
+	"\x0elatest_version\x18\x05 \x01(\rR\rlatestVersion\x12,\n" +
+	"\x12latest_revision_id\x18\x06 \x01(\tR\x10latestRevisionId\x124\n" +
+	"\x16latest_revision_sha256\x18\a \x01(\tR\x14latestRevisionSha256\x12K\n" +
+	"\rlatest_source\x18\b \x01(\x0e2&.arimms.fleet.config.v1.RevisionSourceR\flatestSource\x12b\n" +
+	"\x1alatest_required_components\x18\t \x03(\v2$.arimms.fleet.config.v1.ComponentRefR\x18latestRequiredComponents\x12\x1d\n" +
+	"\n" +
+	"created_by\x18\n" +
+	" \x01(\tR\tcreatedBy\x129\n" +
+	"\n" +
+	"created_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x129\n" +
+	"\n" +
+	"updated_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\"\xe0\x03\n" +
+	"\x1cConfigurationRevisionSummary\x12\x1f\n" +
+	"\vrevision_id\x18\x01 \x01(\tR\n" +
+	"revisionId\x12\x1b\n" +
+	"\tconfig_id\x18\x02 \x01(\tR\bconfigId\x12\x18\n" +
+	"\aversion\x18\x03 \x01(\rR\aversion\x12\x16\n" +
+	"\x06sha256\x18\x04 \x01(\tR\x06sha256\x12U\n" +
+	"\x13required_components\x18\x05 \x03(\v2$.arimms.fleet.config.v1.ComponentRefR\x12requiredComponents\x12>\n" +
+	"\x06source\x18\x06 \x01(\x0e2&.arimms.fleet.config.v1.RevisionSourceR\x06source\x12>\n" +
+	"\x06status\x18\a \x01(\x0e2&.arimms.fleet.config.v1.RevisionStatusR\x06status\x12\x1f\n" +
+	"\vchange_note\x18\b \x01(\tR\n" +
+	"changeNote\x12\x1d\n" +
+	"\n" +
+	"created_by\x18\t \x01(\tR\tcreatedBy\x129\n" +
+	"\n" +
+	"created_at\x18\n" +
+	" \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"\xa4\x04\n" +
+	"\x15ConfigurationRevision\x12\x1f\n" +
+	"\vrevision_id\x18\x01 \x01(\tR\n" +
+	"revisionId\x12\x1b\n" +
+	"\tconfig_id\x18\x02 \x01(\tR\bconfigId\x12\x18\n" +
+	"\aversion\x18\x03 \x01(\rR\aversion\x12\x16\n" +
+	"\x06sha256\x18\x04 \x01(\tR\x06sha256\x12\x19\n" +
+	"\braw_yaml\x18\x05 \x01(\tR\arawYaml\x12U\n" +
+	"\x13required_components\x18\x06 \x03(\v2$.arimms.fleet.config.v1.ComponentRefR\x12requiredComponents\x12.\n" +
+	"\x13referenced_env_vars\x18\a \x03(\tR\x11referencedEnvVars\x12>\n" +
+	"\x06source\x18\b \x01(\x0e2&.arimms.fleet.config.v1.RevisionSourceR\x06source\x12>\n" +
+	"\x06status\x18\t \x01(\x0e2&.arimms.fleet.config.v1.RevisionStatusR\x06status\x12\x1f\n" +
+	"\vchange_note\x18\n" +
+	" \x01(\tR\n" +
+	"changeNote\x12\x1d\n" +
+	"\n" +
+	"created_by\x18\v \x01(\tR\tcreatedBy\x129\n" +
+	"\n" +
+	"created_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"\x98\x03\n" +
+	"\x13ConfigurationDetail\x12\x1b\n" +
+	"\tconfig_id\x18\x01 \x01(\tR\bconfigId\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
+	"\vdescription\x18\x03 \x01(\tR\vdescription\x12\x1a\n" +
+	"\bplatform\x18\x04 \x01(\tR\bplatform\x12%\n" +
+	"\x0elatest_version\x18\x05 \x01(\rR\rlatestVersion\x12\x1d\n" +
+	"\n" +
+	"created_by\x18\x06 \x01(\tR\tcreatedBy\x129\n" +
+	"\n" +
+	"created_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x129\n" +
+	"\n" +
+	"updated_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12V\n" +
+	"\x0flatest_revision\x18\t \x01(\v2-.arimms.fleet.config.v1.ConfigurationRevisionR\x0elatestRevision\"\xde\x01\n" +
+	"\x1aCreateConfigurationRequest\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
+	"\vdescription\x18\x02 \x01(\tR\vdescription\x12\x1a\n" +
+	"\bplatform\x18\x03 \x01(\tR\bplatform\x12\x1f\n" +
+	"\vchange_note\x18\x04 \x01(\tR\n" +
+	"changeNote\x12\x1b\n" +
+	"\braw_yaml\x18\x05 \x01(\tH\x00R\arawYaml\x12%\n" +
+	"\rcomposer_json\x18\x06 \x01(\tH\x00R\fcomposerJsonB\t\n" +
+	"\acontent\"p\n" +
+	"\x1bCreateConfigurationResponse\x12Q\n" +
+	"\rconfiguration\x18\x01 \x01(\v2+.arimms.fleet.config.v1.ConfigurationDetailR\rconfiguration\"\xbd\x01\n" +
+	"\x19ListConfigurationsRequest\x12\x16\n" +
+	"\x06cursor\x18\x01 \x01(\tR\x06cursor\x12\x14\n" +
+	"\x05limit\x18\x02 \x01(\rR\x05limit\x12\x1a\n" +
+	"\bplatform\x18\x03 \x01(\tR\bplatform\x12>\n" +
+	"\x06source\x18\x04 \x01(\x0e2&.arimms.fleet.config.v1.RevisionSourceR\x06source\x12\x16\n" +
+	"\x06search\x18\x05 \x01(\tR\x06search\"\x81\x01\n" +
+	"\x1aListConfigurationsResponse\x12B\n" +
+	"\x05items\x18\x01 \x03(\v2,.arimms.fleet.config.v1.ConfigurationSummaryR\x05items\x12\x1f\n" +
+	"\vnext_cursor\x18\x02 \x01(\tR\n" +
+	"nextCursor\"6\n" +
+	"\x17GetConfigurationRequest\x12\x1b\n" +
+	"\tconfig_id\x18\x01 \x01(\tR\bconfigId\"m\n" +
+	"\x18GetConfigurationResponse\x12Q\n" +
+	"\rconfiguration\x18\x01 \x01(\v2+.arimms.fleet.config.v1.ConfigurationDetailR\rconfiguration\"\xbf\x01\n" +
+	"\x1aUpdateConfigurationRequest\x12\x1b\n" +
+	"\tconfig_id\x18\x01 \x01(\tR\bconfigId\x12\x17\n" +
+	"\x04name\x18\x02 \x01(\tH\x00R\x04name\x88\x01\x01\x12%\n" +
+	"\vdescription\x18\x03 \x01(\tH\x01R\vdescription\x88\x01\x01\x12+\n" +
+	"\x11clear_description\x18\x04 \x01(\bR\x10clearDescriptionB\a\n" +
+	"\x05_nameB\x0e\n" +
+	"\f_description\"q\n" +
+	"\x1bUpdateConfigurationResponse\x12R\n" +
+	"\rconfiguration\x18\x01 \x01(\v2,.arimms.fleet.config.v1.ConfigurationSummaryR\rconfiguration\"n\n" +
+	"!ListConfigurationRevisionsRequest\x12\x1b\n" +
+	"\tconfig_id\x18\x01 \x01(\tR\bconfigId\x12\x16\n" +
+	"\x06cursor\x18\x02 \x01(\tR\x06cursor\x12\x14\n" +
+	"\x05limit\x18\x03 \x01(\rR\x05limit\"\x91\x01\n" +
+	"\"ListConfigurationRevisionsResponse\x12J\n" +
+	"\x05items\x18\x01 \x03(\v24.arimms.fleet.config.v1.ConfigurationRevisionSummaryR\x05items\x12\x1f\n" +
+	"\vnext_cursor\x18\x02 \x01(\tR\n" +
+	"nextCursor\"\xb1\x01\n" +
+	"\"CreateConfigurationRevisionRequest\x12\x1b\n" +
+	"\tconfig_id\x18\x01 \x01(\tR\bconfigId\x12\x1f\n" +
+	"\vchange_note\x18\x02 \x01(\tR\n" +
+	"changeNote\x12\x1b\n" +
+	"\braw_yaml\x18\x03 \x01(\tH\x00R\arawYaml\x12%\n" +
+	"\rcomposer_json\x18\x04 \x01(\tH\x00R\fcomposerJsonB\t\n" +
+	"\acontent\"\x94\x01\n" +
+	"#CreateConfigurationRevisionResponse\x12I\n" +
+	"\brevision\x18\x01 \x01(\v2-.arimms.fleet.config.v1.ConfigurationRevisionR\brevision\x12\"\n" +
+	"\fdeduplicated\x18\x02 \x01(\bR\fdeduplicated*m\n" +
 	"\x0eRevisionSource\x12\x1f\n" +
 	"\x1bREVISION_SOURCE_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18REVISION_SOURCE_RAW_YAML\x10\x01\x12\x1c\n" +
 	"\x18REVISION_SOURCE_COMPOSER\x10\x02*P\n" +
 	"\x0eRevisionStatus\x12\x1f\n" +
 	"\x1bREVISION_STATUS_UNSPECIFIED\x10\x00\x12\x1d\n" +
-	"\x19REVISION_STATUS_VALIDATED\x10\x012\xca\b\n" +
+	"\x19REVISION_STATUS_VALIDATED\x10\x012\xed\x0e\n" +
 	"\x14ConfigurationService\x12o\n" +
 	"\x0eCreateRevision\x12-.arimms.fleet.config.v1.CreateRevisionRequest\x1a..arimms.fleet.config.v1.CreateRevisionResponse\x12f\n" +
 	"\vGetRevision\x12*.arimms.fleet.config.v1.GetRevisionRequest\x1a+.arimms.fleet.config.v1.GetRevisionResponse\x12l\n" +
@@ -1838,7 +3248,13 @@ const file_fleet_v1_configuration_proto_rawDesc = "" +
 	"\rListTemplates\x12,.arimms.fleet.config.v1.ListTemplatesRequest\x1a-.arimms.fleet.config.v1.ListTemplatesResponse\x12~\n" +
 	"\x13InstantiateTemplate\x122.arimms.fleet.config.v1.InstantiateTemplateRequest\x1a3.arimms.fleet.config.v1.InstantiateTemplateResponse\x12\x90\x01\n" +
 	"\x19InstantiateTemplateBundle\x128.arimms.fleet.config.v1.InstantiateTemplateBundleRequest\x1a9.arimms.fleet.config.v1.InstantiateTemplateBundleResponse\x12r\n" +
-	"\x0fComposeRevision\x12..arimms.fleet.config.v1.ComposeRevisionRequest\x1a/.arimms.fleet.config.v1.ComposeRevisionResponseBMZKgithub.com/AR-IMMS/fleet-manager/internal/gen/fleet/config/v1;fleetconfigv1b\x06proto3"
+	"\x0fComposeRevision\x12..arimms.fleet.config.v1.ComposeRevisionRequest\x1a/.arimms.fleet.config.v1.ComposeRevisionResponse\x12~\n" +
+	"\x13CreateConfiguration\x122.arimms.fleet.config.v1.CreateConfigurationRequest\x1a3.arimms.fleet.config.v1.CreateConfigurationResponse\x12{\n" +
+	"\x12ListConfigurations\x121.arimms.fleet.config.v1.ListConfigurationsRequest\x1a2.arimms.fleet.config.v1.ListConfigurationsResponse\x12u\n" +
+	"\x10GetConfiguration\x12/.arimms.fleet.config.v1.GetConfigurationRequest\x1a0.arimms.fleet.config.v1.GetConfigurationResponse\x12~\n" +
+	"\x13UpdateConfiguration\x122.arimms.fleet.config.v1.UpdateConfigurationRequest\x1a3.arimms.fleet.config.v1.UpdateConfigurationResponse\x12\x93\x01\n" +
+	"\x1aListConfigurationRevisions\x129.arimms.fleet.config.v1.ListConfigurationRevisionsRequest\x1a:.arimms.fleet.config.v1.ListConfigurationRevisionsResponse\x12\x96\x01\n" +
+	"\x1bCreateConfigurationRevision\x12:.arimms.fleet.config.v1.CreateConfigurationRevisionRequest\x1a;.arimms.fleet.config.v1.CreateConfigurationRevisionResponseBMZKgithub.com/AR-IMMS/fleet-manager/internal/gen/fleet/config/v1;fleetconfigv1b\x06proto3"
 
 var (
 	file_fleet_v1_configuration_proto_rawDescOnce sync.Once
@@ -1853,45 +3269,61 @@ func file_fleet_v1_configuration_proto_rawDescGZIP() []byte {
 }
 
 var file_fleet_v1_configuration_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_fleet_v1_configuration_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
+var file_fleet_v1_configuration_proto_msgTypes = make([]protoimpl.MessageInfo, 40)
 var file_fleet_v1_configuration_proto_goTypes = []any{
-	(RevisionSource)(0),                       // 0: arimms.fleet.config.v1.RevisionSource
-	(RevisionStatus)(0),                       // 1: arimms.fleet.config.v1.RevisionStatus
-	(*ComponentRef)(nil),                      // 2: arimms.fleet.config.v1.ComponentRef
-	(*Revision)(nil),                          // 3: arimms.fleet.config.v1.Revision
-	(*RevisionSummary)(nil),                   // 4: arimms.fleet.config.v1.RevisionSummary
-	(*CreateRevisionRequest)(nil),             // 5: arimms.fleet.config.v1.CreateRevisionRequest
-	(*CreateRevisionResponse)(nil),            // 6: arimms.fleet.config.v1.CreateRevisionResponse
-	(*GetRevisionRequest)(nil),                // 7: arimms.fleet.config.v1.GetRevisionRequest
-	(*GetRevisionResponse)(nil),               // 8: arimms.fleet.config.v1.GetRevisionResponse
-	(*ListRevisionsRequest)(nil),              // 9: arimms.fleet.config.v1.ListRevisionsRequest
-	(*ListRevisionsResponse)(nil),             // 10: arimms.fleet.config.v1.ListRevisionsResponse
-	(*ValidateConfigRequest)(nil),             // 11: arimms.fleet.config.v1.ValidateConfigRequest
-	(*ValidateConfigResponse)(nil),            // 12: arimms.fleet.config.v1.ValidateConfigResponse
-	(*ListCatalogComponentsRequest)(nil),      // 13: arimms.fleet.config.v1.ListCatalogComponentsRequest
-	(*CatalogComponent)(nil),                  // 14: arimms.fleet.config.v1.CatalogComponent
-	(*ListCatalogComponentsResponse)(nil),     // 15: arimms.fleet.config.v1.ListCatalogComponentsResponse
-	(*ListTemplatesRequest)(nil),              // 16: arimms.fleet.config.v1.ListTemplatesRequest
-	(*IntegrationTemplateSummary)(nil),        // 17: arimms.fleet.config.v1.IntegrationTemplateSummary
-	(*ListTemplatesResponse)(nil),             // 18: arimms.fleet.config.v1.ListTemplatesResponse
-	(*InstantiateTemplateRequest)(nil),        // 19: arimms.fleet.config.v1.InstantiateTemplateRequest
-	(*InstantiateTemplateResponse)(nil),       // 20: arimms.fleet.config.v1.InstantiateTemplateResponse
-	(*TemplateBundleItem)(nil),                // 21: arimms.fleet.config.v1.TemplateBundleItem
-	(*InstantiateTemplateBundleRequest)(nil),  // 22: arimms.fleet.config.v1.InstantiateTemplateBundleRequest
-	(*InstantiateTemplateBundleResponse)(nil), // 23: arimms.fleet.config.v1.InstantiateTemplateBundleResponse
-	(*ComposeRevisionRequest)(nil),            // 24: arimms.fleet.config.v1.ComposeRevisionRequest
-	(*ComposeRevisionResponse)(nil),           // 25: arimms.fleet.config.v1.ComposeRevisionResponse
-	(*timestamppb.Timestamp)(nil),             // 26: google.protobuf.Timestamp
+	(RevisionSource)(0),                         // 0: arimms.fleet.config.v1.RevisionSource
+	(RevisionStatus)(0),                         // 1: arimms.fleet.config.v1.RevisionStatus
+	(*ComponentRef)(nil),                        // 2: arimms.fleet.config.v1.ComponentRef
+	(*Revision)(nil),                            // 3: arimms.fleet.config.v1.Revision
+	(*RevisionSummary)(nil),                     // 4: arimms.fleet.config.v1.RevisionSummary
+	(*CreateRevisionRequest)(nil),               // 5: arimms.fleet.config.v1.CreateRevisionRequest
+	(*CreateRevisionResponse)(nil),              // 6: arimms.fleet.config.v1.CreateRevisionResponse
+	(*GetRevisionRequest)(nil),                  // 7: arimms.fleet.config.v1.GetRevisionRequest
+	(*GetRevisionResponse)(nil),                 // 8: arimms.fleet.config.v1.GetRevisionResponse
+	(*ListRevisionsRequest)(nil),                // 9: arimms.fleet.config.v1.ListRevisionsRequest
+	(*ListRevisionsResponse)(nil),               // 10: arimms.fleet.config.v1.ListRevisionsResponse
+	(*ValidateConfigRequest)(nil),               // 11: arimms.fleet.config.v1.ValidateConfigRequest
+	(*ValidateConfigResponse)(nil),              // 12: arimms.fleet.config.v1.ValidateConfigResponse
+	(*ListCatalogComponentsRequest)(nil),        // 13: arimms.fleet.config.v1.ListCatalogComponentsRequest
+	(*CatalogComponent)(nil),                    // 14: arimms.fleet.config.v1.CatalogComponent
+	(*ListCatalogComponentsResponse)(nil),       // 15: arimms.fleet.config.v1.ListCatalogComponentsResponse
+	(*ListTemplatesRequest)(nil),                // 16: arimms.fleet.config.v1.ListTemplatesRequest
+	(*IntegrationTemplateSummary)(nil),          // 17: arimms.fleet.config.v1.IntegrationTemplateSummary
+	(*ListTemplatesResponse)(nil),               // 18: arimms.fleet.config.v1.ListTemplatesResponse
+	(*InstantiateTemplateRequest)(nil),          // 19: arimms.fleet.config.v1.InstantiateTemplateRequest
+	(*InstantiateTemplateResponse)(nil),         // 20: arimms.fleet.config.v1.InstantiateTemplateResponse
+	(*TemplateBundleItem)(nil),                  // 21: arimms.fleet.config.v1.TemplateBundleItem
+	(*InstantiateTemplateBundleRequest)(nil),    // 22: arimms.fleet.config.v1.InstantiateTemplateBundleRequest
+	(*InstantiateTemplateBundleResponse)(nil),   // 23: arimms.fleet.config.v1.InstantiateTemplateBundleResponse
+	(*ComposeRevisionRequest)(nil),              // 24: arimms.fleet.config.v1.ComposeRevisionRequest
+	(*ComposeRevisionResponse)(nil),             // 25: arimms.fleet.config.v1.ComposeRevisionResponse
+	(*ConfigurationSummary)(nil),                // 26: arimms.fleet.config.v1.ConfigurationSummary
+	(*ConfigurationRevisionSummary)(nil),        // 27: arimms.fleet.config.v1.ConfigurationRevisionSummary
+	(*ConfigurationRevision)(nil),               // 28: arimms.fleet.config.v1.ConfigurationRevision
+	(*ConfigurationDetail)(nil),                 // 29: arimms.fleet.config.v1.ConfigurationDetail
+	(*CreateConfigurationRequest)(nil),          // 30: arimms.fleet.config.v1.CreateConfigurationRequest
+	(*CreateConfigurationResponse)(nil),         // 31: arimms.fleet.config.v1.CreateConfigurationResponse
+	(*ListConfigurationsRequest)(nil),           // 32: arimms.fleet.config.v1.ListConfigurationsRequest
+	(*ListConfigurationsResponse)(nil),          // 33: arimms.fleet.config.v1.ListConfigurationsResponse
+	(*GetConfigurationRequest)(nil),             // 34: arimms.fleet.config.v1.GetConfigurationRequest
+	(*GetConfigurationResponse)(nil),            // 35: arimms.fleet.config.v1.GetConfigurationResponse
+	(*UpdateConfigurationRequest)(nil),          // 36: arimms.fleet.config.v1.UpdateConfigurationRequest
+	(*UpdateConfigurationResponse)(nil),         // 37: arimms.fleet.config.v1.UpdateConfigurationResponse
+	(*ListConfigurationRevisionsRequest)(nil),   // 38: arimms.fleet.config.v1.ListConfigurationRevisionsRequest
+	(*ListConfigurationRevisionsResponse)(nil),  // 39: arimms.fleet.config.v1.ListConfigurationRevisionsResponse
+	(*CreateConfigurationRevisionRequest)(nil),  // 40: arimms.fleet.config.v1.CreateConfigurationRevisionRequest
+	(*CreateConfigurationRevisionResponse)(nil), // 41: arimms.fleet.config.v1.CreateConfigurationRevisionResponse
+	(*timestamppb.Timestamp)(nil),               // 42: google.protobuf.Timestamp
 }
 var file_fleet_v1_configuration_proto_depIdxs = []int32{
 	2,  // 0: arimms.fleet.config.v1.Revision.required_components:type_name -> arimms.fleet.config.v1.ComponentRef
 	0,  // 1: arimms.fleet.config.v1.Revision.source:type_name -> arimms.fleet.config.v1.RevisionSource
 	1,  // 2: arimms.fleet.config.v1.Revision.status:type_name -> arimms.fleet.config.v1.RevisionStatus
-	26, // 3: arimms.fleet.config.v1.Revision.created_at:type_name -> google.protobuf.Timestamp
+	42, // 3: arimms.fleet.config.v1.Revision.created_at:type_name -> google.protobuf.Timestamp
 	2,  // 4: arimms.fleet.config.v1.RevisionSummary.required_components:type_name -> arimms.fleet.config.v1.ComponentRef
 	0,  // 5: arimms.fleet.config.v1.RevisionSummary.source:type_name -> arimms.fleet.config.v1.RevisionSource
 	1,  // 6: arimms.fleet.config.v1.RevisionSummary.status:type_name -> arimms.fleet.config.v1.RevisionStatus
-	26, // 7: arimms.fleet.config.v1.RevisionSummary.created_at:type_name -> google.protobuf.Timestamp
+	42, // 7: arimms.fleet.config.v1.RevisionSummary.created_at:type_name -> google.protobuf.Timestamp
 	3,  // 8: arimms.fleet.config.v1.CreateRevisionResponse.revision:type_name -> arimms.fleet.config.v1.Revision
 	3,  // 9: arimms.fleet.config.v1.GetRevisionResponse.revision:type_name -> arimms.fleet.config.v1.Revision
 	0,  // 10: arimms.fleet.config.v1.ListRevisionsRequest.source:type_name -> arimms.fleet.config.v1.RevisionSource
@@ -1905,29 +3337,63 @@ var file_fleet_v1_configuration_proto_depIdxs = []int32{
 	2,  // 18: arimms.fleet.config.v1.InstantiateTemplateBundleResponse.required_components:type_name -> arimms.fleet.config.v1.ComponentRef
 	2,  // 19: arimms.fleet.config.v1.ComposeRevisionResponse.required_components:type_name -> arimms.fleet.config.v1.ComponentRef
 	3,  // 20: arimms.fleet.config.v1.ComposeRevisionResponse.revision:type_name -> arimms.fleet.config.v1.Revision
-	5,  // 21: arimms.fleet.config.v1.ConfigurationService.CreateRevision:input_type -> arimms.fleet.config.v1.CreateRevisionRequest
-	7,  // 22: arimms.fleet.config.v1.ConfigurationService.GetRevision:input_type -> arimms.fleet.config.v1.GetRevisionRequest
-	9,  // 23: arimms.fleet.config.v1.ConfigurationService.ListRevisions:input_type -> arimms.fleet.config.v1.ListRevisionsRequest
-	11, // 24: arimms.fleet.config.v1.ConfigurationService.ValidateConfig:input_type -> arimms.fleet.config.v1.ValidateConfigRequest
-	13, // 25: arimms.fleet.config.v1.ConfigurationService.ListCatalogComponents:input_type -> arimms.fleet.config.v1.ListCatalogComponentsRequest
-	16, // 26: arimms.fleet.config.v1.ConfigurationService.ListTemplates:input_type -> arimms.fleet.config.v1.ListTemplatesRequest
-	19, // 27: arimms.fleet.config.v1.ConfigurationService.InstantiateTemplate:input_type -> arimms.fleet.config.v1.InstantiateTemplateRequest
-	22, // 28: arimms.fleet.config.v1.ConfigurationService.InstantiateTemplateBundle:input_type -> arimms.fleet.config.v1.InstantiateTemplateBundleRequest
-	24, // 29: arimms.fleet.config.v1.ConfigurationService.ComposeRevision:input_type -> arimms.fleet.config.v1.ComposeRevisionRequest
-	6,  // 30: arimms.fleet.config.v1.ConfigurationService.CreateRevision:output_type -> arimms.fleet.config.v1.CreateRevisionResponse
-	8,  // 31: arimms.fleet.config.v1.ConfigurationService.GetRevision:output_type -> arimms.fleet.config.v1.GetRevisionResponse
-	10, // 32: arimms.fleet.config.v1.ConfigurationService.ListRevisions:output_type -> arimms.fleet.config.v1.ListRevisionsResponse
-	12, // 33: arimms.fleet.config.v1.ConfigurationService.ValidateConfig:output_type -> arimms.fleet.config.v1.ValidateConfigResponse
-	15, // 34: arimms.fleet.config.v1.ConfigurationService.ListCatalogComponents:output_type -> arimms.fleet.config.v1.ListCatalogComponentsResponse
-	18, // 35: arimms.fleet.config.v1.ConfigurationService.ListTemplates:output_type -> arimms.fleet.config.v1.ListTemplatesResponse
-	20, // 36: arimms.fleet.config.v1.ConfigurationService.InstantiateTemplate:output_type -> arimms.fleet.config.v1.InstantiateTemplateResponse
-	23, // 37: arimms.fleet.config.v1.ConfigurationService.InstantiateTemplateBundle:output_type -> arimms.fleet.config.v1.InstantiateTemplateBundleResponse
-	25, // 38: arimms.fleet.config.v1.ConfigurationService.ComposeRevision:output_type -> arimms.fleet.config.v1.ComposeRevisionResponse
-	30, // [30:39] is the sub-list for method output_type
-	21, // [21:30] is the sub-list for method input_type
-	21, // [21:21] is the sub-list for extension type_name
-	21, // [21:21] is the sub-list for extension extendee
-	0,  // [0:21] is the sub-list for field type_name
+	0,  // 21: arimms.fleet.config.v1.ConfigurationSummary.latest_source:type_name -> arimms.fleet.config.v1.RevisionSource
+	2,  // 22: arimms.fleet.config.v1.ConfigurationSummary.latest_required_components:type_name -> arimms.fleet.config.v1.ComponentRef
+	42, // 23: arimms.fleet.config.v1.ConfigurationSummary.created_at:type_name -> google.protobuf.Timestamp
+	42, // 24: arimms.fleet.config.v1.ConfigurationSummary.updated_at:type_name -> google.protobuf.Timestamp
+	2,  // 25: arimms.fleet.config.v1.ConfigurationRevisionSummary.required_components:type_name -> arimms.fleet.config.v1.ComponentRef
+	0,  // 26: arimms.fleet.config.v1.ConfigurationRevisionSummary.source:type_name -> arimms.fleet.config.v1.RevisionSource
+	1,  // 27: arimms.fleet.config.v1.ConfigurationRevisionSummary.status:type_name -> arimms.fleet.config.v1.RevisionStatus
+	42, // 28: arimms.fleet.config.v1.ConfigurationRevisionSummary.created_at:type_name -> google.protobuf.Timestamp
+	2,  // 29: arimms.fleet.config.v1.ConfigurationRevision.required_components:type_name -> arimms.fleet.config.v1.ComponentRef
+	0,  // 30: arimms.fleet.config.v1.ConfigurationRevision.source:type_name -> arimms.fleet.config.v1.RevisionSource
+	1,  // 31: arimms.fleet.config.v1.ConfigurationRevision.status:type_name -> arimms.fleet.config.v1.RevisionStatus
+	42, // 32: arimms.fleet.config.v1.ConfigurationRevision.created_at:type_name -> google.protobuf.Timestamp
+	42, // 33: arimms.fleet.config.v1.ConfigurationDetail.created_at:type_name -> google.protobuf.Timestamp
+	42, // 34: arimms.fleet.config.v1.ConfigurationDetail.updated_at:type_name -> google.protobuf.Timestamp
+	28, // 35: arimms.fleet.config.v1.ConfigurationDetail.latest_revision:type_name -> arimms.fleet.config.v1.ConfigurationRevision
+	29, // 36: arimms.fleet.config.v1.CreateConfigurationResponse.configuration:type_name -> arimms.fleet.config.v1.ConfigurationDetail
+	0,  // 37: arimms.fleet.config.v1.ListConfigurationsRequest.source:type_name -> arimms.fleet.config.v1.RevisionSource
+	26, // 38: arimms.fleet.config.v1.ListConfigurationsResponse.items:type_name -> arimms.fleet.config.v1.ConfigurationSummary
+	29, // 39: arimms.fleet.config.v1.GetConfigurationResponse.configuration:type_name -> arimms.fleet.config.v1.ConfigurationDetail
+	26, // 40: arimms.fleet.config.v1.UpdateConfigurationResponse.configuration:type_name -> arimms.fleet.config.v1.ConfigurationSummary
+	27, // 41: arimms.fleet.config.v1.ListConfigurationRevisionsResponse.items:type_name -> arimms.fleet.config.v1.ConfigurationRevisionSummary
+	28, // 42: arimms.fleet.config.v1.CreateConfigurationRevisionResponse.revision:type_name -> arimms.fleet.config.v1.ConfigurationRevision
+	5,  // 43: arimms.fleet.config.v1.ConfigurationService.CreateRevision:input_type -> arimms.fleet.config.v1.CreateRevisionRequest
+	7,  // 44: arimms.fleet.config.v1.ConfigurationService.GetRevision:input_type -> arimms.fleet.config.v1.GetRevisionRequest
+	9,  // 45: arimms.fleet.config.v1.ConfigurationService.ListRevisions:input_type -> arimms.fleet.config.v1.ListRevisionsRequest
+	11, // 46: arimms.fleet.config.v1.ConfigurationService.ValidateConfig:input_type -> arimms.fleet.config.v1.ValidateConfigRequest
+	13, // 47: arimms.fleet.config.v1.ConfigurationService.ListCatalogComponents:input_type -> arimms.fleet.config.v1.ListCatalogComponentsRequest
+	16, // 48: arimms.fleet.config.v1.ConfigurationService.ListTemplates:input_type -> arimms.fleet.config.v1.ListTemplatesRequest
+	19, // 49: arimms.fleet.config.v1.ConfigurationService.InstantiateTemplate:input_type -> arimms.fleet.config.v1.InstantiateTemplateRequest
+	22, // 50: arimms.fleet.config.v1.ConfigurationService.InstantiateTemplateBundle:input_type -> arimms.fleet.config.v1.InstantiateTemplateBundleRequest
+	24, // 51: arimms.fleet.config.v1.ConfigurationService.ComposeRevision:input_type -> arimms.fleet.config.v1.ComposeRevisionRequest
+	30, // 52: arimms.fleet.config.v1.ConfigurationService.CreateConfiguration:input_type -> arimms.fleet.config.v1.CreateConfigurationRequest
+	32, // 53: arimms.fleet.config.v1.ConfigurationService.ListConfigurations:input_type -> arimms.fleet.config.v1.ListConfigurationsRequest
+	34, // 54: arimms.fleet.config.v1.ConfigurationService.GetConfiguration:input_type -> arimms.fleet.config.v1.GetConfigurationRequest
+	36, // 55: arimms.fleet.config.v1.ConfigurationService.UpdateConfiguration:input_type -> arimms.fleet.config.v1.UpdateConfigurationRequest
+	38, // 56: arimms.fleet.config.v1.ConfigurationService.ListConfigurationRevisions:input_type -> arimms.fleet.config.v1.ListConfigurationRevisionsRequest
+	40, // 57: arimms.fleet.config.v1.ConfigurationService.CreateConfigurationRevision:input_type -> arimms.fleet.config.v1.CreateConfigurationRevisionRequest
+	6,  // 58: arimms.fleet.config.v1.ConfigurationService.CreateRevision:output_type -> arimms.fleet.config.v1.CreateRevisionResponse
+	8,  // 59: arimms.fleet.config.v1.ConfigurationService.GetRevision:output_type -> arimms.fleet.config.v1.GetRevisionResponse
+	10, // 60: arimms.fleet.config.v1.ConfigurationService.ListRevisions:output_type -> arimms.fleet.config.v1.ListRevisionsResponse
+	12, // 61: arimms.fleet.config.v1.ConfigurationService.ValidateConfig:output_type -> arimms.fleet.config.v1.ValidateConfigResponse
+	15, // 62: arimms.fleet.config.v1.ConfigurationService.ListCatalogComponents:output_type -> arimms.fleet.config.v1.ListCatalogComponentsResponse
+	18, // 63: arimms.fleet.config.v1.ConfigurationService.ListTemplates:output_type -> arimms.fleet.config.v1.ListTemplatesResponse
+	20, // 64: arimms.fleet.config.v1.ConfigurationService.InstantiateTemplate:output_type -> arimms.fleet.config.v1.InstantiateTemplateResponse
+	23, // 65: arimms.fleet.config.v1.ConfigurationService.InstantiateTemplateBundle:output_type -> arimms.fleet.config.v1.InstantiateTemplateBundleResponse
+	25, // 66: arimms.fleet.config.v1.ConfigurationService.ComposeRevision:output_type -> arimms.fleet.config.v1.ComposeRevisionResponse
+	31, // 67: arimms.fleet.config.v1.ConfigurationService.CreateConfiguration:output_type -> arimms.fleet.config.v1.CreateConfigurationResponse
+	33, // 68: arimms.fleet.config.v1.ConfigurationService.ListConfigurations:output_type -> arimms.fleet.config.v1.ListConfigurationsResponse
+	35, // 69: arimms.fleet.config.v1.ConfigurationService.GetConfiguration:output_type -> arimms.fleet.config.v1.GetConfigurationResponse
+	37, // 70: arimms.fleet.config.v1.ConfigurationService.UpdateConfiguration:output_type -> arimms.fleet.config.v1.UpdateConfigurationResponse
+	39, // 71: arimms.fleet.config.v1.ConfigurationService.ListConfigurationRevisions:output_type -> arimms.fleet.config.v1.ListConfigurationRevisionsResponse
+	41, // 72: arimms.fleet.config.v1.ConfigurationService.CreateConfigurationRevision:output_type -> arimms.fleet.config.v1.CreateConfigurationRevisionResponse
+	58, // [58:73] is the sub-list for method output_type
+	43, // [43:58] is the sub-list for method input_type
+	43, // [43:43] is the sub-list for extension type_name
+	43, // [43:43] is the sub-list for extension extendee
+	0,  // [0:43] is the sub-list for field type_name
 }
 
 func init() { file_fleet_v1_configuration_proto_init() }
@@ -1935,13 +3401,22 @@ func file_fleet_v1_configuration_proto_init() {
 	if File_fleet_v1_configuration_proto != nil {
 		return
 	}
+	file_fleet_v1_configuration_proto_msgTypes[28].OneofWrappers = []any{
+		(*CreateConfigurationRequest_RawYaml)(nil),
+		(*CreateConfigurationRequest_ComposerJson)(nil),
+	}
+	file_fleet_v1_configuration_proto_msgTypes[34].OneofWrappers = []any{}
+	file_fleet_v1_configuration_proto_msgTypes[38].OneofWrappers = []any{
+		(*CreateConfigurationRevisionRequest_RawYaml)(nil),
+		(*CreateConfigurationRevisionRequest_ComposerJson)(nil),
+	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_fleet_v1_configuration_proto_rawDesc), len(file_fleet_v1_configuration_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   24,
+			NumMessages:   40,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

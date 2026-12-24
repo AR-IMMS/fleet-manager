@@ -22,7 +22,9 @@ type deploymentDoc struct {
 	DeploymentID            string                `bson:"_id"`
 	IdempotencyKey          string                `bson:"idempotency_key"`
 	RequestHash             string                `bson:"request_hash"`
+	ConfigID                string                `bson:"config_id,omitempty"`
 	RevisionID              string                `bson:"revision_id"`
+	RevisionVersion         int32                 `bson:"revision_version,omitempty"`
 	RevisionHash            string                `bson:"revision_hash"`
 	ForceOverride           bool                  `bson:"force_override"`
 	Status                  string                `bson:"status"`
@@ -152,6 +154,12 @@ func (s *MongoDeploymentStore) List(ctx context.Context, query port.DeploymentLi
 	filter := bson.M{}
 	if query.Status != "" {
 		filter["status"] = string(query.Status)
+	}
+	if query.ConfigID != "" {
+		filter["config_id"] = query.ConfigID
+	}
+	if query.RevisionID != "" {
+		filter["revision_id"] = query.RevisionID
 	}
 	if query.Cursor != "" {
 		cursorAt, cursorID, err := decodeDeploymentCursor(query.Cursor)
@@ -717,7 +725,9 @@ func toDeploymentHeaderDoc(d domain.Deployment) deploymentDoc {
 		DeploymentID:            d.DeploymentID,
 		IdempotencyKey:          d.IdempotencyKey,
 		RequestHash:             d.RequestHash,
+		ConfigID:                d.ConfigID,
 		RevisionID:              d.RevisionID,
+		RevisionVersion:         int32(d.RevisionVersion),
 		RevisionHash:            d.RevisionHash,
 		ForceOverride:           d.ForceOverride,
 		Status:                  string(d.Status),
@@ -777,11 +787,17 @@ func fromDeploymentDocWithTargets(doc deploymentDoc, targets []domain.Deployment
 	if strategy == "" {
 		strategy = domain.StrategyImmediate
 	}
+	var revVersion uint32
+	if doc.RevisionVersion > 0 {
+		revVersion = uint32(doc.RevisionVersion)
+	}
 	return domain.Deployment{
 		DeploymentID:            doc.DeploymentID,
 		IdempotencyKey:          doc.IdempotencyKey,
 		RequestHash:             doc.RequestHash,
+		ConfigID:                doc.ConfigID,
 		RevisionID:              doc.RevisionID,
+		RevisionVersion:         revVersion,
 		RevisionHash:            doc.RevisionHash,
 		ForceOverride:           doc.ForceOverride,
 		Status:                  domain.DeploymentStatus(doc.Status),

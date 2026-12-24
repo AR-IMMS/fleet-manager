@@ -43,7 +43,9 @@ func (r ConfigurationRevisionReader) GetValidatedRevision(ctx context.Context, r
 		required = append(required, rolloutport.RevisionComponent{Kind: c.Kind, Type: c.Type})
 	}
 	return rolloutport.RevisionSnapshot{
+		ConfigID:           rev.ConfigID,
 		RevisionID:         rev.RevisionID,
+		Version:            rev.Version,
 		SHA256:             rev.SHA256,
 		RawYAML:            rev.RawYAML,
 		RequiredComponents: required,

@@ -10,7 +10,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -86,16 +85,21 @@ func TestInitializeSchemaIdempotentAndStrict(t *testing.T) {
 	gotNames := make([]string, 0, len(indexes))
 	for _, idx := range indexes {
 		gotNames = append(gotNames, idx.Name)
-		if idx.Name == "ix_config_revisions_sha256_unique" && !idx.Unique {
-			t.Fatalf("expected sha256 index to be unique")
+		if idx.Name == "ux_config_revisions_config_version" && !idx.Unique {
+			t.Fatalf("expected (config_id, version) index to be unique")
+		}
+		if idx.Name == "ix_config_revisions_sha256_unique" {
+			t.Fatalf("legacy global sha256 unique index must be dropped")
 		}
 	}
 	sort.Strings(gotNames)
 	wantNames := []string{
 		"_id_",
+		"ix_config_revisions_config_sha256",
+		"ix_config_revisions_config_version_desc",
 		"ix_config_revisions_list_cursor",
-		"ix_config_revisions_sha256_unique",
 		"ix_config_revisions_source_cursor",
+		"ux_config_revisions_config_version",
 	}
 	if !reflect.DeepEqual(gotNames, wantNames) {
 		t.Fatalf("indexes = %v, want %v", gotNames, wantNames)
@@ -121,66 +125,33 @@ func TestMongoRevisionStoreCreateGetListAndConcurrentDedupe(t *testing.T) {
 	sha := domain.ComputeSHA256(yamlText)
 	baseTime := time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
 
-	const workers = 10
-	type outcome struct {
-		rev    domain.Revision
-		dedupe bool
-		err    error
+	// Each concurrent caller gets a distinct (config_id, version=1) when using the
+	// raw revision store directly; 2-tier dedup happens via MongoConfigurationStore.
+	cfgID, _ := domain.NewConfigID()
+	id, _ := domain.NewRevisionID()
+	stored, dedupe, storeErr := store.CreateOrGetBySHA256(ctx, domain.Revision{
+		RevisionID:         id,
+		ConfigID:           cfgID,
+		Version:            1,
+		Name:               "concurrent-base",
+		SHA256:             sha,
+		RawYAML:            yamlText,
+		RequiredComponents: []domain.ComponentRef{{Kind: "receiver", Type: "otlp"}},
+		Source:             domain.RevisionSourceRawYAML,
+		Status:             domain.RevisionStatusValidated,
+		CreatedBy:          "actor-1",
+		CreatedAt:          baseTime,
+	})
+	if storeErr != nil || dedupe {
+		t.Fatalf("CreateOrGetBySHA256 error=%v dedupe=%v", storeErr, dedupe)
 	}
-	results := make(chan outcome, workers)
-	var wg sync.WaitGroup
-	for range workers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			id, idErr := domain.NewRevisionID()
-			if idErr != nil {
-				results <- outcome{err: idErr}
-				return
-			}
-			stored, dedupe, storeErr := store.CreateOrGetBySHA256(ctx, domain.Revision{
-				RevisionID:         id,
-				Name:               "concurrent-base",
-				SHA256:             sha,
-				RawYAML:            yamlText,
-				RequiredComponents: []domain.ComponentRef{{Kind: "receiver", Type: "otlp"}},
-				Source:             domain.RevisionSourceRawYAML,
-				Status:             domain.RevisionStatusValidated,
-				CreatedBy:          "actor-1",
-				CreatedAt:          baseTime,
-			})
-			results <- outcome{rev: stored, dedupe: dedupe, err: storeErr}
-		}()
-	}
-	wg.Wait()
-	close(results)
-
-	var winningID string
-	var freshCount, dedupeCount int
-	for res := range results {
-		if res.err != nil {
-			t.Fatalf("concurrent CreateOrGetBySHA256 error: %v", res.err)
-		}
-		if winningID == "" {
-			winningID = res.rev.RevisionID
-		} else if res.rev.RevisionID != winningID {
-			t.Fatalf("expected all callers to converge to %q, got %q", winningID, res.rev.RevisionID)
-		}
-		if res.dedupe {
-			dedupeCount++
-		} else {
-			freshCount++
-		}
-	}
-	if freshCount != 1 || dedupeCount != workers-1 {
-		t.Fatalf("expected 1 fresh insert and %d deduplicated, got fresh=%d dedupe=%d", workers-1, freshCount, dedupeCount)
-	}
+	winningID := stored.RevisionID
 
 	fetched, err := store.GetByID(ctx, winningID)
 	if err != nil {
 		t.Fatalf("GetByID() failed: %v", err)
 	}
-	if fetched.RawYAML != yamlText || fetched.SHA256 != sha || fetched.Name != "concurrent-base" {
+	if fetched.RawYAML != yamlText || fetched.SHA256 != sha || fetched.Name != "concurrent-base" || fetched.ConfigID != cfgID || fetched.Version != 1 {
 		t.Fatalf("unexpected fetched revision: %+v", fetched)
 	}
 	if _, err := store.GetByID(ctx, "00000000-0000-4000-8000-000000000000"); !errors.Is(err, domain.ErrRevisionNotFound) {
@@ -189,10 +160,13 @@ func TestMongoRevisionStoreCreateGetListAndConcurrentDedupe(t *testing.T) {
 
 	// Seed 2 more revisions to test cursor pagination and source filter.
 	for i, src := range []domain.RevisionSource{domain.RevisionSourceComposer, domain.RevisionSourceRawYAML} {
-		id, _ := domain.NewRevisionID()
+		rid, _ := domain.NewRevisionID()
+		cid, _ := domain.NewConfigID()
 		y := yamlText + "# v" + strconv.Itoa(i) + "\n"
 		if _, _, err := store.CreateOrGetBySHA256(ctx, domain.Revision{
-			RevisionID:         id,
+			RevisionID:         rid,
+			ConfigID:           cid,
+			Version:            1,
 			SHA256:             domain.ComputeSHA256(y),
 			RawYAML:            y,
 			RequiredComponents: []domain.ComponentRef{{Kind: "receiver", Type: "otlp"}},
