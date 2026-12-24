@@ -47,6 +47,8 @@ func mapError(err error) error {
 		return status.Error(codes.NotFound, "configuration integration template not found")
 	case errors.Is(err, domain.ErrTemplateBundleConflict):
 		return statusWithReason(codes.InvalidArgument, err.Error(), "TEMPLATE_BUNDLE_CONFLICT")
+	case errors.Is(err, domain.ErrPlatformComponentIncompatible):
+		return statusWithReason(codes.InvalidArgument, err.Error(), "PLATFORM_COMPONENT_INCOMPATIBLE")
 	case errors.Is(err, domain.ErrUnsupportedConfmapScheme):
 		return status.Error(codes.InvalidArgument, err.Error())
 	case errors.Is(err, domain.ErrInvalidRequest), errors.Is(err, domain.ErrInvalidConfig):

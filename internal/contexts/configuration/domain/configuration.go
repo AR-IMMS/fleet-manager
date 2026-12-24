@@ -8,8 +8,6 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
-
-	"github.com/AR-IMMS/fleet-manager/internal/shared/brancherr"
 )
 
 const (
@@ -104,14 +102,8 @@ func NormalizeAndValidatePlatform(raw string) (string, error) {
 // ErrPlatformMismatch builds a structured invalid-config error detailing which
 // component is incompatible with the target configuration platform.
 func ErrPlatformMismatch(platform string, ref ComponentRef, supported []string) error {
-	return brancherr.NewSafeFallback(
-		"PLATFORM_COMPONENT_INCOMPATIBLE",
-		"BRANCH[G03-P03-PlatformComponentValidation]",
-		"USE_COMPATIBLE_COMPONENT",
-		fmt.Sprintf("component %s/%s supports platforms [%s], incompatible with configuration platform %q",
-			ref.Kind, ref.Type, strings.Join(supported, ", "), platform),
-		ErrPlatformComponentIncompatible,
-	)
+	return fmt.Errorf("%w: component %s/%s supports platforms [%s], incompatible with configuration platform %q",
+		ErrPlatformComponentIncompatible, ref.Kind, ref.Type, strings.Join(supported, ", "), platform)
 }
 
 // ValidateComponentPlatforms cross-checks every component referenced in a revision
