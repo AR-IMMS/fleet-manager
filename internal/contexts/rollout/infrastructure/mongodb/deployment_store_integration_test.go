@@ -12,6 +12,8 @@ import (
 
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/application/port"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/rollout/domain"
+	platformmongo "github.com/AR-IMMS/fleet-manager/internal/platform/mongodb"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 func TestMongoDeploymentStoreSchemaConcurrentUpdateAndPendingOffline(t *testing.T) {
@@ -164,5 +166,119 @@ func TestMongoDeploymentStoreHighConcurrency200TargetsZeroContention(t *testing.
 	}
 	if got.Status != domain.DeploymentStatusCompletedWithFailures {
 		t.Fatalf("expected COMPLETED_WITH_FAILURES, got %s", got.Status)
+	}
+}
+
+func TestMongoDeploymentStoreCollModMigrationAndCancel(t *testing.T) {
+	ctx, db := newRolloutTestDatabase(t)
+
+	// Start from the legacy fleet_deployments validator without CANCELLED.
+	legacyValidator := deploymentCollectionValidator()
+	legacySchema := legacyValidator["$jsonSchema"].(bson.M)
+	legacyProps := legacySchema["properties"].(bson.M)
+	legacyProps["status"] = bson.M{
+		"bsonType": "string",
+		"enum":     bson.A{"IN_PROGRESS", "COMPLETED", "COMPLETED_WITH_FAILURES", "SCHEDULED", "PAUSED", "ROLLED_BACK"},
+	}
+	if err := platformmongo.EnsureValidatedCollection(ctx, db, deploymentsCollectionName, legacyValidator, false); err != nil {
+		t.Fatalf("seed legacy deployments validator: %v", err)
+	}
+
+	// Verify the pre-migration validator rejects CANCELLED documents.
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	revID := "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+	revHash := strings.Repeat("c", 64)
+	if _, err := db.Collection(deploymentsCollectionName).InsertOne(ctx, bson.M{
+		"_id":             "ffffffff-ffff-4fff-8fff-fffffffffff0",
+		"idempotency_key": "legacy-rejected-cancel",
+		"request_hash":    revHash,
+		"revision_id":     revID,
+		"revision_hash":   revHash,
+		"force_override":  false,
+		"status":          string(domain.DeploymentStatusCancelled),
+		"summary": bson.M{
+			"total":      int32(1),
+			"queued":     int32(0),
+			"dispatched": int32(0),
+			"skipped":    int32(1),
+		},
+		"created_by": "ops-1",
+		"created_at": now,
+		"updated_at": now,
+	}); err == nil {
+		t.Fatal("expected pre-migration validator to reject CANCELLED status")
+	}
+
+	// InitializeSchema must reconcile fleet_deployments via collMod and record migration metadata.
+	if err := InitializeSchema(ctx, db); err != nil {
+		t.Fatalf("InitializeSchema collMod migration failed: %v", err)
+	}
+	migCount, err := db.Collection("fleet_schema_migrations").CountDocuments(ctx, bson.M{"_id": deploymentsCollectionName})
+	if err != nil || migCount != 1 {
+		t.Fatalf("expected fleet_schema_migrations record for %s, got count=%d err=%v", deploymentsCollectionName, migCount, err)
+	}
+
+	store, err := NewMongoDeploymentStore(db)
+	if err != nil {
+		t.Fatalf("NewMongoDeploymentStore failed: %v", err)
+	}
+
+	agentIDs := []string{
+		"33333333-3333-4333-8333-000000000001",
+		"33333333-3333-4333-8333-000000000002",
+		"33333333-3333-4333-8333-000000000003",
+	}
+	depID := "ffffffff-ffff-4fff-8fff-fffffffffff1"
+	dep, err := domain.NewDeployment(depID, "mongo-cancel-idem-1", domain.RevisionTarget{RevisionID: revID, SHA256: revHash}, agentIDs, false, "ops-1", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := store.CreateOrGetByIdempotencyKey(ctx, dep); err != nil {
+		t.Fatalf("create deployment failed: %v", err)
+	}
+
+	if _, updated, err := store.UpdateTarget(ctx, depID, agentIDs[0], port.DeploymentTargetUpdate{
+		State:     domain.TargetStateDispatched,
+		ManagedBy: domain.ManagedByManual,
+		UpdatedAt: now.Add(10 * time.Second),
+	}); err != nil || !updated {
+		t.Fatalf("dispatch target 0 failed: updated=%v err=%v", updated, err)
+	}
+
+	cancelled, err := store.CancelDeployment(ctx, depID, now.Add(time.Minute))
+	if err != nil {
+		t.Fatalf("CancelDeployment failed after migration: %v", err)
+	}
+	if cancelled.Status != domain.DeploymentStatusCancelled {
+		t.Fatalf("expected CANCELLED from CancelDeployment, got %s", cancelled.Status)
+	}
+
+	got, err := store.GetByID(ctx, depID)
+	if err != nil {
+		t.Fatalf("GetByID failed: %v", err)
+	}
+	if got.Status != domain.DeploymentStatusCancelled {
+		t.Fatalf("expected persisted CANCELLED status, got %s", got.Status)
+	}
+	if got.Summary.Total != 3 || got.Summary.Dispatched != 1 || got.Summary.Queued != 0 || got.Summary.Skipped != 2 {
+		t.Fatalf("unexpected cancelled summary: %+v", got.Summary)
+	}
+
+	targetsByAgent := make(map[string]domain.DeploymentTarget, len(got.Targets))
+	for _, target := range got.Targets {
+		targetsByAgent[target.AgentID] = target
+	}
+	if targetsByAgent[agentIDs[0]].State != domain.TargetStateDispatched {
+		t.Fatalf("expected target 0 to remain DISPATCHED, got %+v", targetsByAgent[agentIDs[0]])
+	}
+	for _, id := range agentIDs[1:] {
+		target := targetsByAgent[id]
+		if target.State != domain.TargetStateSkipped || target.SkipReason != domain.SkipReasonDeploymentCancelled {
+			t.Fatalf("expected target %s SKIPPED (%s), got %+v", id, domain.SkipReasonDeploymentCancelled, target)
+		}
+	}
+
+	if _, err := store.CancelDeployment(ctx, depID, now.Add(2*time.Minute)); !errors.Is(err, domain.ErrDeploymentAlreadyTerminal) {
+		t.Fatalf("expected ErrDeploymentAlreadyTerminal on second cancel, got %v", err)
 	}
 }

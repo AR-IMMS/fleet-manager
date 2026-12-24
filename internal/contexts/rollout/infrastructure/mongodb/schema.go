@@ -137,7 +137,7 @@ func deploymentCollectionValidator() bson.M {
 				"revision_id":               bson.M{"bsonType": "string", "pattern": uuidPattern},
 				"revision_hash":             bson.M{"bsonType": "string", "pattern": sha256Pattern},
 				"force_override":            bson.M{"bsonType": "bool"},
-				"status":                    bson.M{"bsonType": "string", "enum": bson.A{"IN_PROGRESS", "COMPLETED", "COMPLETED_WITH_FAILURES", "SCHEDULED", "PAUSED", "ROLLED_BACK"}},
+				"status":                    bson.M{"bsonType": "string", "enum": bson.A{"IN_PROGRESS", "COMPLETED", "COMPLETED_WITH_FAILURES", "SCHEDULED", "PAUSED", "ROLLED_BACK", "CANCELLED"}},
 				"strategy":                  bson.M{"bsonType": "string", "maxLength": int32(32)},
 				"canary_percent":            bson.M{"bsonType": bson.A{"int", "long"}, "minimum": int32(0), "maximum": int32(100)},
 				"wave_size":                 bson.M{"bsonType": bson.A{"int", "long"}, "minimum": int32(0)},
