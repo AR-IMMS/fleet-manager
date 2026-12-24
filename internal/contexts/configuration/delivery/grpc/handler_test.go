@@ -44,6 +44,11 @@ func (m *memRevisionStore) CreateOrGetBySHA256(_ context.Context, rev domain.Rev
 	return rev, false, nil
 }
 
+func (m *memRevisionStore) FindBySHA256(_ context.Context, sha256 string) (domain.Revision, bool, error) {
+	rev, ok := m.bySHA[sha256]
+	return rev, ok, nil
+}
+
 func (m *memRevisionStore) GetByID(_ context.Context, id string) (domain.Revision, error) {
 	rev, ok := m.byID[id]
 	if !ok {

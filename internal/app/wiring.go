@@ -266,6 +266,10 @@ func wireRuntime(
 		if configStoreErr != nil {
 			return runtime, fmt.Errorf("initialize configuration store: %w", configStoreErr)
 		}
+		configurationStore, configurationStoreErr := configmongo.NewMongoConfigurationStore(db.Handle())
+		if configurationStoreErr != nil {
+			return runtime, fmt.Errorf("initialize 2-tier configuration store: %w", configurationStoreErr)
+		}
 		configGuard := configyaml.NewSecretGuard()
 		configPathGuard := configyaml.NewPathGuard()
 		configExtractor := configyaml.NewExtractor()
@@ -289,6 +293,7 @@ func wireRuntime(
 				Extractor:    configExtractor,
 				Validator:    configValidator,
 				Store:        configStore,
+				ConfigStore:  configurationStore,
 				MaxYAMLBytes: cfg.Validator.MaxYAMLBytes,
 			},
 			Validate: configusecase.ValidateConfigUseCase{
@@ -317,6 +322,18 @@ func wireRuntime(
 				Extractor:    configExtractor,
 				Validator:    configValidator,
 				Store:        configStore,
+				ConfigStore:  configurationStore,
+				MaxYAMLBytes: cfg.Validator.MaxYAMLBytes,
+			},
+			Configs: configusecase.ConfigurationUseCase{
+				ConfigStore:  configurationStore,
+				RevStore:     configStore,
+				Catalog:      configCatalog,
+				Compiler:     configCompiler,
+				Guard:        configGuard,
+				PathGuard:    configPathGuard,
+				Extractor:    configExtractor,
+				Validator:    configValidator,
 				MaxYAMLBytes: cfg.Validator.MaxYAMLBytes,
 			},
 		})

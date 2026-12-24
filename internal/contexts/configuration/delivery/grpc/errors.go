@@ -37,6 +37,10 @@ func mapError(err error) error {
 	}
 
 	switch {
+	case errors.Is(err, domain.ErrConfigurationNotFound):
+		return status.Error(codes.NotFound, "configuration not found")
+	case errors.Is(err, domain.ErrConfigurationNameConflict):
+		return statusWithReason(codes.AlreadyExists, "configuration name already exists", "CONFIGURATION_NAME_ALREADY_EXISTS")
 	case errors.Is(err, domain.ErrRevisionNotFound):
 		return status.Error(codes.NotFound, "configuration revision not found")
 	case errors.Is(err, domain.ErrTemplateNotFound):
