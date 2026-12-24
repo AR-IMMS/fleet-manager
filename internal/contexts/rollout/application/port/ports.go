@@ -16,7 +16,9 @@ type RevisionComponent struct {
 
 // RevisionSnapshot contains the immutable revision fields required for delivery.
 type RevisionSnapshot struct {
+	ConfigID           string
 	RevisionID         string
+	Version            uint32
 	SHA256             string
 	RawYAML            string
 	RequiredComponents []RevisionComponent
@@ -126,9 +128,11 @@ type DeploymentTargetUpdate struct {
 
 // DeploymentListQuery controls descending cursor-paginated listing of bulk deployments.
 type DeploymentListQuery struct {
-	Cursor string
-	Limit  int
-	Status domain.DeploymentStatus
+	Cursor     string
+	Limit      int
+	Status     domain.DeploymentStatus
+	ConfigID   string
+	RevisionID string
 }
 
 // DeploymentPage holds one page of Deployment items and an opaque next cursor.

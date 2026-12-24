@@ -115,7 +115,9 @@ func (a Assignment) DeriveState() AssignmentState {
 
 // RevisionTarget captures the immutable revision metadata needed for an assignment.
 type RevisionTarget struct {
+	ConfigID   string
 	RevisionID string
+	Version    uint32
 	SHA256     string
 }
 

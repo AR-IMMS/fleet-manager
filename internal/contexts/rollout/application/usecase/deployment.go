@@ -120,7 +120,7 @@ func (uc DeploymentUseCase) Create(ctx context.Context, req CreateDeploymentRequ
 	dep, err := domain.NewDeploymentWithOptions(
 		depID,
 		req.IdempotencyKey,
-		domain.RevisionTarget{RevisionID: rev.RevisionID, SHA256: rev.SHA256},
+		domain.RevisionTarget{ConfigID: rev.ConfigID, RevisionID: rev.RevisionID, Version: rev.Version, SHA256: rev.SHA256},
 		targetIDs,
 		req.ForceOverride,
 		domain.DeploymentOptions{
@@ -221,6 +221,12 @@ func (uc DeploymentUseCase) List(ctx context.Context, query port.DeploymentListQ
 		query.Status != domain.DeploymentStatusCancelled {
 		return port.DeploymentPage{}, fmt.Errorf("%w: unsupported deployment status %q", domain.ErrInvalidRequest, query.Status)
 	}
+	if query.ConfigID != "" && !domain.IsValidUUID(query.ConfigID) {
+		return port.DeploymentPage{}, fmt.Errorf("%w: config_id must be a canonical lowercase UUID", domain.ErrInvalidRequest)
+	}
+	if query.RevisionID != "" && !domain.IsValidUUID(query.RevisionID) {
+		return port.DeploymentPage{}, fmt.Errorf("%w: revision_id must be a canonical lowercase UUID", domain.ErrInvalidRequest)
+	}
 	if query.Limit <= 0 {
 		query.Limit = domain.DefaultDeploymentListLimit
 	} else if query.Limit > domain.MaxDeploymentListLimit {
@@ -229,8 +235,10 @@ func (uc DeploymentUseCase) List(ctx context.Context, query port.DeploymentListQ
 	query.Cursor = strings.TrimSpace(query.Cursor)
 
 	storeQuery := port.DeploymentListQuery{
-		Cursor: query.Cursor,
-		Limit:  query.Limit,
+		Cursor:     query.Cursor,
+		Limit:      query.Limit,
+		ConfigID:   query.ConfigID,
+		RevisionID: query.RevisionID,
 	}
 	if uc.Assignments == nil {
 		storeQuery.Status = query.Status
