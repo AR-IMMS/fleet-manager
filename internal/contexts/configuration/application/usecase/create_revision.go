@@ -52,6 +52,7 @@ type CreateRevisionUseCase struct {
 	Extractor    port.ComponentExtractor
 	Validator    port.ConfigValidator
 	Store        port.RevisionStore
+	ConfigStore  port.ConfigurationStore
 	MaxYAMLBytes int
 	Now          func() time.Time
 }
@@ -114,7 +115,15 @@ func (uc CreateRevisionUseCase) Execute(ctx context.Context, req CreateRevisionR
 		CreatedBy:          req.ActorID,
 		CreatedAt:          nowFn().UTC(),
 	}
-	stored, deduplicated, err := uc.Store.CreateOrGetBySHA256(ctx, rev)
+	var (
+		stored       domain.Revision
+		deduplicated bool
+	)
+	if uc.ConfigStore != nil {
+		stored, deduplicated, err = persistLegacyViaConfigStore(ctx, uc.ConfigStore, uc.Store, rev)
+	} else {
+		stored, deduplicated, err = uc.Store.CreateOrGetBySHA256(ctx, rev)
+	}
 	if err != nil {
 		return CreateRevisionResult{}, err
 	}
