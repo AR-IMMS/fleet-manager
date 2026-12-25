@@ -294,6 +294,51 @@ func TestCompilerDeterminismAndBranchGuards(t *testing.T) {
 	}
 }
 
+func TestMongoDBReceiverSchemaAndSecretGuards(t *testing.T) {
+	repo, err := NewEmbeddedRepository()
+	if err != nil {
+		t.Fatalf("NewEmbeddedRepository failed: %v", err)
+	}
+	compiler, err := NewCompiler(repo)
+	if err != nil {
+		t.Fatalf("NewCompiler failed: %v", err)
+	}
+	guard := yamlparse.NewSecretGuard()
+
+	// Missing required hosts field must fail with ErrInvalidConfig.
+	_, err = compiler.Compile(context.Background(), `{"schema_version":"v1","receivers":[{"type":"mongodb","config":{"collection_interval":"30s"}}],"exporters":[{"type":"nop"}],"pipelines":[{"signal":"metrics","receivers":["mongodb"],"exporters":["nop"]}]}`)
+	if !errors.Is(err, domain.ErrInvalidConfig) {
+		t.Fatalf("expected ErrInvalidConfig for mongodb missing hosts, got %v", err)
+	}
+
+	// Unsupported property must trigger safe fallback to Raw YAML editor.
+	_, err = compiler.Compile(context.Background(), `{"schema_version":"v1","receivers":[{"type":"mongodb","config":{"hosts":[{"endpoint":"127.0.0.1:27017"}],"unsupported_opt":true}}],"exporters":[{"type":"nop"}],"pipelines":[{"signal":"metrics","receivers":["mongodb"],"exporters":["nop"]}]}`)
+	var be *brancherr.BranchError
+	if !errors.As(err, &be) || be.Tag != "BRANCH[G03-P02-FallbackToRawYAML]" || be.Fallback != "USE_RAW_YAML_EDITOR" {
+		t.Fatalf("expected fallback to raw YAML for unsupported mongodb property, got %v", err)
+	}
+
+	// Signal mismatch (traces pipeline referencing metrics-only mongodb receiver).
+	_, err = compiler.Compile(context.Background(), `{"schema_version":"v1","receivers":[{"type":"mongodb","config":{"hosts":[{"endpoint":"127.0.0.1:27017"}]}}],"exporters":[{"type":"nop"}],"pipelines":[{"signal":"traces","receivers":["mongodb"],"exporters":["nop"]}]}`)
+	if !errors.Is(err, domain.ErrInvalidConfig) {
+		t.Fatalf("expected ErrInvalidConfig on mongodb signal mismatch, got %v", err)
+	}
+
+	// Plaintext password literal must be rejected by SecretGuard without leaking the secret value.
+	const secretValue = "plain-secret-must-not-leak"
+	compiled, err := compiler.Compile(context.Background(), `{"schema_version":"v1","receivers":[{"type":"mongodb","config":{"hosts":[{"endpoint":"127.0.0.1:27017"}],"username":"otel_monitor","password":"`+secretValue+`"}}],"exporters":[{"type":"nop"}],"pipelines":[{"signal":"metrics","receivers":["mongodb"],"exporters":["nop"]}]}`)
+	if err != nil {
+		t.Fatalf("expected compiler to produce YAML for SecretGuard inspection, got %v", err)
+	}
+	_, err = guard.Check(compiled)
+	if err == nil {
+		t.Fatalf("expected SecretGuard to reject plaintext mongodb password")
+	}
+	if strings.Contains(err.Error(), secretValue) {
+		t.Fatalf("SecretGuard error leaked plaintext secret: %v", err)
+	}
+}
+
 func TestAllStarterTemplatesValidateWithRealOtelcol(t *testing.T) {
 	binPath := os.Getenv("FLEET_TEST_OTELCOL_BIN")
 	if binPath == "" {
