@@ -22,19 +22,19 @@ func TestEmbeddedRepositoryParityAndCopyOnCreate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewEmbeddedRepository failed: %v", err)
 	}
-	if repo.Version() != "v0.2.0" {
-		t.Fatalf("expected catalog version v0.2.0, got %q", repo.Version())
+	if repo.Version() != "v0.3.0" {
+		t.Fatalf("expected catalog version v0.3.0, got %q", repo.Version())
 	}
 
 	components, err := repo.ListComponents(context.Background(), "")
 	if err != nil {
 		t.Fatalf("ListComponents failed: %v", err)
 	}
-	if len(components) != 25 {
-		t.Fatalf("expected 25 curated components, got %d", len(components))
+	if len(components) != 26 {
+		t.Fatalf("expected 26 curated components, got %d", len(components))
 	}
 
-	// Verify v0.1.0 backward compatibility remains intact alongside v0.2.0.
+	// Verify v0.1.0 and v0.2.0 backward compatibility remain intact alongside v0.3.0.
 	repoV1, err := NewEmbeddedRepositoryForVersion("v0.1.0")
 	if err != nil || repoV1.Version() != "v0.1.0" {
 		t.Fatalf("NewEmbeddedRepositoryForVersion(v0.1.0) failed: repo=%+v err=%v", repoV1, err)
@@ -42,6 +42,14 @@ func TestEmbeddedRepositoryParityAndCopyOnCreate(t *testing.T) {
 	v1Components, err := repoV1.ListComponents(context.Background(), "")
 	if err != nil || len(v1Components) != 17 {
 		t.Fatalf("expected 17 v0.1.0 components, got %d err=%v", len(v1Components), err)
+	}
+	repoV2, err := NewEmbeddedRepositoryForVersion("v0.2.0")
+	if err != nil || repoV2.Version() != "v0.2.0" {
+		t.Fatalf("NewEmbeddedRepositoryForVersion(v0.2.0) failed: repo=%+v err=%v", repoV2, err)
+	}
+	v2Components, err := repoV2.ListComponents(context.Background(), "")
+	if err != nil || len(v2Components) != 25 {
+		t.Fatalf("expected 25 v0.2.0 components, got %d err=%v", len(v2Components), err)
 	}
 
 	// Verify Copy-on-Create isolation on ListComponents slices.
@@ -59,13 +67,13 @@ func TestEmbeddedRepositoryParityAndCopyOnCreate(t *testing.T) {
 		t.Logf("skipping sibling builder-config.yaml parity check (%v)", readErr)
 	}
 
-	// Verify all 13 templates paginate cleanly and instantiate independent drafts.
+	// Verify all 16 templates paginate cleanly and instantiate independent drafts.
 	page1, err := repo.ListTemplates(context.Background(), port.TemplateListQuery{Limit: 10})
 	if err != nil || len(page1.Items) != 10 || page1.NextCursor == "" {
 		t.Fatalf("unexpected page1: %+v err=%v", page1, err)
 	}
 	page2, err := repo.ListTemplates(context.Background(), port.TemplateListQuery{Cursor: page1.NextCursor, Limit: 10})
-	if err != nil || len(page2.Items) != 4 || page2.NextCursor != "" {
+	if err != nil || len(page2.Items) != 6 || page2.NextCursor != "" {
 		t.Fatalf("unexpected page2: %+v err=%v", page2, err)
 	}
 
@@ -81,6 +89,18 @@ func TestEmbeddedRepositoryParityAndCopyOnCreate(t *testing.T) {
 	redisLogs, err := repo.GetTemplate(context.Background(), "redis-logs-otlp")
 	if err != nil || redisLogs.Stack != domain.StackRedis || redisLogs.Signal != domain.SignalLogs || !slices.Equal(redisLogs.Platforms, []string{"linux"}) {
 		t.Fatalf("unexpected redis-logs-otlp template metadata: %+v err=%v", redisLogs, err)
+	}
+	mongoReceiver, ok := repo.LookupComponent(context.Background(), domain.KindReceiver, "mongodb")
+	if !ok || !slices.Equal(mongoReceiver.SupportedSignals, []string{domain.SignalMetrics}) {
+		t.Fatalf("expected mongodb receiver supporting [metrics], got %+v ok=%v", mongoReceiver, ok)
+	}
+	mongoMetrics, err := repo.GetTemplate(context.Background(), "mongodb-metrics-otlp")
+	if err != nil || mongoMetrics.Stack != domain.StackMongoDB || mongoMetrics.Signal != domain.SignalMetrics || !slices.Equal(mongoMetrics.Platforms, []string{"linux", "windows"}) {
+		t.Fatalf("unexpected mongodb-metrics-otlp template metadata: %+v err=%v", mongoMetrics, err)
+	}
+	mongoLogs, err := repo.GetTemplate(context.Background(), "mongodb-logs-otlp")
+	if err != nil || mongoLogs.Stack != domain.StackMongoDB || mongoLogs.Signal != domain.SignalLogs || !slices.Equal(mongoLogs.Platforms, []string{"linux"}) {
+		t.Fatalf("unexpected mongodb-logs-otlp template metadata: %+v err=%v", mongoLogs, err)
 	}
 
 	draftA, err := repo.Instantiate(context.Background(), "host-metrics-otlp", `{"collection_interval":"15s"}`)
@@ -123,6 +143,7 @@ func assertBuilderParity(t *testing.T, rawBuilder []byte, repo *EmbeddedReposito
 		"redisreceiver":              "redis",
 		"prometheusreceiver":         "prometheus",
 		"postgresqlreceiver":         "postgresql",
+		"mongodbreceiver":            "mongodb",
 		"filelogreceiver":            "file_log",
 		"journaldreceiver":           "journald",
 		"windowseventlogreceiver":    "windows_event_log",
@@ -296,8 +317,8 @@ func TestAllStarterTemplatesValidateWithRealOtelcol(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListTemplates failed: %v", err)
 	}
-	if len(page.Items) != 14 {
-		t.Fatalf("expected 14 starter templates, got %d", len(page.Items))
+	if len(page.Items) != 16 {
+		t.Fatalf("expected 16 starter templates, got %d", len(page.Items))
 	}
 
 	for _, tmpl := range page.Items {

@@ -147,6 +147,51 @@ func TestInstantiateBundleHappyPathsAndDeterminism(t *testing.T) {
 			t.Fatalf("PathGuard failed: %v", err)
 		}
 	})
+
+	t.Run("mongodb metrics plus logs merges shared egress and pipelines", func(t *testing.T) {
+		items := []port.TemplateBundleItem{
+			{TemplateID: "mongodb-metrics-otlp", ParamsJSON: `{"mongodb_endpoint":"127.0.0.1:27017"}`},
+			{TemplateID: "mongodb-logs-otlp", ParamsJSON: `{}`},
+		}
+		bundle, err := repo.InstantiateBundle(context.Background(), items)
+		if err != nil {
+			t.Fatalf("InstantiateBundle failed: %v", err)
+		}
+		compiled, err := compiler.Compile(context.Background(), bundle.DraftJSON)
+		if err != nil {
+			t.Fatalf("Compile bundled draft failed: %v", err)
+		}
+		envVars, err := guard.Check(compiled)
+		if err != nil {
+			t.Fatalf("SecretGuard failed: %v", err)
+		}
+		if err := pathGuard.Check(compiled); err != nil {
+			t.Fatalf("PathGuard failed: %v", err)
+		}
+		userVars := domain.FilterUserEnvVars(envVars)
+		if !slices.Equal(userVars, []string{"MONGODB_PASSWORD"}) {
+			t.Fatalf("expected user env vars [MONGODB_PASSWORD], got %v (raw=%v)", userVars, envVars)
+		}
+		if !strings.Contains(compiled, "metrics/mongodb-metrics-otlp:") || !strings.Contains(compiled, "logs/mongodb-logs-otlp:") {
+			t.Fatalf("expected per-template pipeline names in compiled YAML:\n%s", compiled)
+		}
+
+		// Order independence across input items
+		reversed, err := repo.InstantiateBundle(context.Background(), []port.TemplateBundleItem{items[1], items[0]})
+		if err != nil {
+			t.Fatalf("InstantiateBundle reversed failed: %v", err)
+		}
+		compiledRev, err := compiler.Compile(context.Background(), reversed.DraftJSON)
+		if err != nil {
+			t.Fatalf("Compile reversed failed: %v", err)
+		}
+		if compiled != compiledRev || bundle.DraftJSON != reversed.DraftJSON {
+			t.Fatalf("expected deterministic bundle output regardless of input order")
+		}
+		if _, err := extractor.Extract(compiled); err != nil {
+			t.Fatalf("Extractor failed: %v", err)
+		}
+	})
 }
 
 func TestInstantiateBundleValidationAndConflicts(t *testing.T) {
