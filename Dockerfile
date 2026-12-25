@@ -1,9 +1,11 @@
 # syntax=docker/dockerfile:1.7
 
 FROM alpine:3.22 AS otelcol
+ARG OTELCOL_VERSION=0.2.2
+ARG OTELCOL_SHA256=6225d559c09b04176f2cb69805e4d43a2b6369602a51ebc0f34660843a69eeee
 RUN apk add --no-cache ca-certificates wget \
-    && wget -O /tmp/collector.tar.gz https://github.com/AR-IMMS/telemetry-agent/releases/download/collector-v0.2.1/ar-imms-otelcol_0.2.1_linux_amd64.tar.gz \
-    && echo "be3b7c0806b1fde2189d0a32ecc87c3a9f54b736caabf3bb0e2154567e69b60f  /tmp/collector.tar.gz" | sha256sum -c - \
+    && wget -O /tmp/collector.tar.gz "https://github.com/AR-IMMS/telemetry-agent/releases/download/collector-v${OTELCOL_VERSION}/ar-imms-otelcol_${OTELCOL_VERSION}_linux_amd64.tar.gz" \
+    && echo "${OTELCOL_SHA256}  /tmp/collector.tar.gz" | sha256sum -c - \
     && tar -xzf /tmp/collector.tar.gz -C /tmp ar-imms-otelcol
 
 FROM golang:1.26.12-alpine3.24 AS build
