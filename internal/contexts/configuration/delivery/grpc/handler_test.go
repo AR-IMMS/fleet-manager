@@ -358,43 +358,48 @@ func TestConfigurationServiceCatalogTemplatesAndComposerE2E(t *testing.T) {
 
 	// 1. ListCatalogComponents (read-only, no actor required)
 	catAll, err := client.ListCatalogComponents(context.Background(), &fleetconfigv1.ListCatalogComponentsRequest{})
-	if err != nil || catAll.GetCatalogVersion() != "v0.2.0" || len(catAll.GetItems()) != 25 {
+	if err != nil || catAll.GetCatalogVersion() != "v0.3.0" || len(catAll.GetItems()) != 26 {
 		t.Fatalf("unexpected ListCatalogComponents response: %+v err=%v", catAll, err)
 	}
-	var sawDockerStats, sawHostMetrics, sawOpAMPManaged, sawJournaldLinux bool
+	var sawDockerStats, sawHostMetrics, sawMongoDB, sawOpAMPManaged, sawJournaldLinux bool
 	for _, item := range catAll.GetItems() {
 		switch {
 		case item.GetKind() == "receiver" && item.GetType() == "docker_stats":
 			sawDockerStats = true
 		case item.GetKind() == "receiver" && item.GetType() == "host_metrics":
 			sawHostMetrics = true
+		case item.GetKind() == "receiver" && item.GetType() == "mongodb":
+			sawMongoDB = true
 		case item.GetKind() == "receiver" && item.GetType() == "journald" && slices.Equal(item.GetPlatforms(), []string{"linux"}):
 			sawJournaldLinux = true
 		case item.GetKind() == "extension" && item.GetType() == "opamp" && item.GetSupervisorManaged():
 			sawOpAMPManaged = true
 		}
 	}
-	if !sawDockerStats || !sawHostMetrics || !sawOpAMPManaged || !sawJournaldLinux {
-		t.Fatalf("missing expected catalog flags docker_stats=%v host_metrics=%v opamp=%v journald=%v", sawDockerStats, sawHostMetrics, sawOpAMPManaged, sawJournaldLinux)
+	if !sawDockerStats || !sawHostMetrics || !sawMongoDB || !sawOpAMPManaged || !sawJournaldLinux {
+		t.Fatalf("missing expected catalog flags docker_stats=%v host_metrics=%v mongodb=%v opamp=%v journald=%v", sawDockerStats, sawHostMetrics, sawMongoDB, sawOpAMPManaged, sawJournaldLinux)
 	}
 
-	// 2. ListTemplates pagination (14 starter templates)
+	// 2. ListTemplates pagination (16 starter templates)
 	p1, err := client.ListTemplates(context.Background(), &fleetconfigv1.ListTemplatesRequest{Limit: 10})
 	if err != nil || len(p1.GetItems()) != 10 || p1.GetNextCursor() == "" {
 		t.Fatalf("unexpected templates page1: %+v err=%v", p1, err)
 	}
 	p2, err := client.ListTemplates(context.Background(), &fleetconfigv1.ListTemplatesRequest{Cursor: p1.GetNextCursor(), Limit: 10})
-	if err != nil || len(p2.GetItems()) != 4 || p2.GetNextCursor() != "" {
+	if err != nil || len(p2.GetItems()) != 6 || p2.GetNextCursor() != "" {
 		t.Fatalf("unexpected templates page2: %+v err=%v", p2, err)
 	}
-	var sawRedisMetrics bool
+	var sawRedisMetrics, sawMongoDBMetrics bool
 	for _, tpl := range append(p1.GetItems(), p2.GetItems()...) {
 		if tpl.GetTemplateId() == "redis-metrics-otlp" && tpl.GetStack() == "redis" && tpl.GetSignal() == "metrics" {
 			sawRedisMetrics = true
 		}
+		if tpl.GetTemplateId() == "mongodb-metrics-otlp" && tpl.GetStack() == "mongodb" && tpl.GetSignal() == "metrics" {
+			sawMongoDBMetrics = true
+		}
 	}
-	if !sawRedisMetrics {
-		t.Fatalf("expected redis-metrics-otlp stack/signal metadata in ListTemplates")
+	if !sawRedisMetrics || !sawMongoDBMetrics {
+		t.Fatalf("expected redis-metrics-otlp and mongodb-metrics-otlp stack/signal metadata in ListTemplates (redis=%v mongodb=%v)", sawRedisMetrics, sawMongoDBMetrics)
 	}
 
 	// 3. InstantiateTemplate Copy-on-Create + inherit_live branch guard

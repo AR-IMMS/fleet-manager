@@ -17,6 +17,7 @@ const (
 
 	StackRedis       = "redis"
 	StackPostgreSQL  = "postgresql"
+	StackMongoDB     = "mongodb"
 	StackDocker      = "docker"
 	StackHost        = "host"
 	StackApplication = "application"
@@ -46,7 +47,7 @@ func ValidateSignal(signal string) bool {
 // ValidateStack reports whether stack is a supported Tech Stack identifier.
 func ValidateStack(stack string) bool {
 	switch stack {
-	case StackRedis, StackPostgreSQL, StackDocker, StackHost, StackApplication:
+	case StackRedis, StackPostgreSQL, StackMongoDB, StackDocker, StackHost, StackApplication:
 		return true
 	default:
 		return false

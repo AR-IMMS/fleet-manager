@@ -75,6 +75,19 @@ func TestValidateSignal(t *testing.T) {
 	}
 }
 
+func TestValidateStack(t *testing.T) {
+	for _, valid := range []string{StackRedis, StackPostgreSQL, StackMongoDB, StackDocker, StackHost, StackApplication} {
+		if !ValidateStack(valid) {
+			t.Fatalf("expected stack %q to be valid", valid)
+		}
+	}
+	for _, invalid := range []string{"", "mysql", "MONGODB", "postgres"} {
+		if ValidateStack(invalid) {
+			t.Fatalf("expected stack %q to be invalid", invalid)
+		}
+	}
+}
+
 func TestCatalogBranchErrors(t *testing.T) {
 	tests := []struct {
 		name     string
