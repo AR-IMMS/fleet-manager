@@ -43,6 +43,10 @@
         },
         {
           "kind": "processor",
+          "type": "resource_detection"
+        },
+        {
+          "kind": "processor",
           "type": "batch"
         },
         {
@@ -80,6 +84,16 @@
             }
           },
           {
+            "type": "resource_detection",
+            "config": {
+              "detectors": [
+                "system",
+                "env"
+              ],
+              "override": false
+            }
+          },
+          {
             "type": "batch",
             "config": {
               "send_batch_size": 512,
@@ -112,6 +126,7 @@
             ],
             "processors": [
               "memory_limiter",
+              "resource_detection",
               "batch"
             ],
             "exporters": [
@@ -988,6 +1003,10 @@
         },
         {
           "kind": "processor",
+          "type": "resource_detection"
+        },
+        {
+          "kind": "processor",
           "type": "batch"
         },
         {
@@ -1030,6 +1049,16 @@
             }
           },
           {
+            "type": "resource_detection",
+            "config": {
+              "detectors": [
+                "system",
+                "env"
+              ],
+              "override": false
+            }
+          },
+          {
             "type": "batch",
             "config": {
               "send_batch_size": 512,
@@ -1062,6 +1091,7 @@
             ],
             "processors": [
               "memory_limiter",
+              "resource_detection",
               "batch"
             ],
             "exporters": [
@@ -1268,6 +1298,10 @@
         },
         {
           "kind": "processor",
+          "type": "resource_detection"
+        },
+        {
+          "kind": "processor",
           "type": "batch"
         },
         {
@@ -1306,6 +1340,16 @@
             }
           },
           {
+            "type": "resource_detection",
+            "config": {
+              "detectors": [
+                "system",
+                "env"
+              ],
+              "override": false
+            }
+          },
+          {
             "type": "batch",
             "config": {
               "send_batch_size": 512,
@@ -1338,6 +1382,7 @@
             ],
             "processors": [
               "memory_limiter",
+              "resource_detection",
               "batch"
             ],
             "exporters": [
@@ -2120,6 +2165,10 @@
         },
         {
           "kind": "processor",
+          "type": "resource_detection"
+        },
+        {
+          "kind": "processor",
           "type": "batch"
         },
         {
@@ -2167,6 +2216,16 @@
             }
           },
           {
+            "type": "resource_detection",
+            "config": {
+              "detectors": [
+                "system",
+                "env"
+              ],
+              "override": false
+            }
+          },
+          {
             "type": "batch",
             "config": {
               "send_batch_size": 512,
@@ -2199,6 +2258,7 @@
             ],
             "processors": [
               "memory_limiter",
+              "resource_detection",
               "batch"
             ],
             "exporters": [
