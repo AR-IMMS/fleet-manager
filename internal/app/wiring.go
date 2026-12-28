@@ -23,6 +23,7 @@ import (
 	identitynats "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/infrastructure/nats"
 	opsport "github.com/AR-IMMS/fleet-manager/internal/contexts/operations/application/port"
 	opsusecase "github.com/AR-IMMS/fleet-manager/internal/contexts/operations/application/usecase"
+	opsdomain "github.com/AR-IMMS/fleet-manager/internal/contexts/operations/domain"
 	opsgrpc "github.com/AR-IMMS/fleet-manager/internal/contexts/operations/delivery/grpc"
 	opsadapters "github.com/AR-IMMS/fleet-manager/internal/contexts/operations/infrastructure/adapters"
 	opsmongo "github.com/AR-IMMS/fleet-manager/internal/contexts/operations/infrastructure/mongodb"
@@ -34,6 +35,51 @@ import (
 	platformnats "github.com/AR-IMMS/fleet-manager/internal/platform/nats"
 	"github.com/AR-IMMS/fleet-manager/internal/platform/s3presign"
 )
+
+func operationUpdatedEmitFunc(natsClient *platformnats.Client, logger *slog.Logger) func(context.Context, opsdomain.RestartOperation) {
+	if natsClient == nil {
+		return nil
+	}
+	return func(ctx context.Context, op opsdomain.RestartOperation) {
+		occurredAt := op.VerifiedAt.UTC()
+		if occurredAt.IsZero() {
+			occurredAt = op.RequestedAt.UTC()
+		}
+		if occurredAt.IsZero() {
+			occurredAt = time.Now().UTC()
+		}
+		payload, err := json.Marshal(map[string]any{
+			"event_id":     fmt.Sprintf("op-%s-%d-%s", op.OperationID, occurredAt.UnixMilli(), op.Status),
+			"event_type":   platformnats.SubjectOperationUpdated,
+			"occurred_at":  occurredAt.Format(time.RFC3339Nano),
+			"operation_id": op.OperationID,
+			"agent_id":     op.AgentID,
+			"data": map[string]any{
+				"operation_id":   op.OperationID,
+				"operation_type": op.EffectiveType(),
+				"agent_id":       op.AgentID,
+				"status":         op.Status,
+				"package_status": op.PackageStatus,
+				"target_version": op.TargetVersion,
+				"new_version":    op.NewVersion,
+				"rolled_back":    op.RolledBack,
+				"last_error":     op.LastError,
+				"updated_at":     occurredAt.Format(time.RFC3339Nano),
+			},
+		})
+		if err != nil {
+			if logger != nil {
+				logger.Warn("marshal operation updated event failed", "operation_id", op.OperationID, "error", err)
+			}
+			return
+		}
+		if _, err := natsClient.JetStream().Publish(ctx, platformnats.SubjectOperationUpdated, payload); err != nil {
+			if logger != nil {
+				logger.Warn("publish operation updated event failed", "operation_id", op.OperationID, "error", err)
+			}
+		}
+	}
+}
 
 func otlpRotatedEmitFunc(natsClient *platformnats.Client, logger *slog.Logger) func(context.Context, string) {
 	if natsClient == nil {
@@ -381,9 +427,10 @@ func wireRuntime(
 		}
 		if callbacks != nil {
 			healthObserver := newQueuedHealthObserver(opsusecase.RestartHealthReconciler{
-				Store:   opsStore,
-				Desired: opsDesiredStore,
-				Audit:   opsAudit,
+				Store:     opsStore,
+				Desired:   opsDesiredStore,
+				Audit:     opsAudit,
+				OnUpdated: operationUpdatedEmitFunc(runtime.natsClient, logger),
 			}, logger)
 			registry.SetHealthObserver(healthObserver)
 			resources.add("health observer", healthObserver.Stop)
@@ -410,12 +457,14 @@ func wireRuntime(
 				Desired:   opsDesiredStore,
 				Presigner: opsPresigner,
 				Audit:     opsAudit,
+				OnUpdated: operationUpdatedEmitFunc(runtime.natsClient, logger),
 			},
 			RestartQuery: opsusecase.GetRestartOperationUseCase{
-				Control: opsControl,
-				Store:   opsStore,
-				Desired: opsDesiredStore,
-				Audit:   opsAudit,
+				Control:   opsControl,
+				Store:     opsStore,
+				Desired:   opsDesiredStore,
+				Audit:     opsAudit,
+				OnUpdated: operationUpdatedEmitFunc(runtime.natsClient, logger),
 			},
 		})
 		if opsGRPCErr != nil {

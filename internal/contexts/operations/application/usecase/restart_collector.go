@@ -29,6 +29,7 @@ type RestartCollectorUseCase struct {
 	Desired       port.AgentDesiredPackageStore
 	Presigner     port.ArtifactPresigner
 	Audit         port.AuditEmitter
+	OnUpdated     func(ctx context.Context, op domain.RestartOperation)
 	Cooldown      time.Duration
 	VerifyTimeout time.Duration
 	Now           func() time.Time
@@ -231,7 +232,13 @@ func (uc RestartCollectorUseCase) executeBinaryUpgrade(
 		op.PackageStatus = domain.PackageStatusInstallFailed
 		op.LastError = domain.RedactText(err.Error())
 		_ = uc.Store.UpdateVerification(ctx, op)
+		if uc.OnUpdated != nil {
+			uc.OnUpdated(ctx, op)
+		}
 		return domain.RestartOperation{}, err
+	}
+	if uc.OnUpdated != nil {
+		uc.OnUpdated(ctx, op)
 	}
 	if uc.Audit != nil {
 		uc.Audit(ctx, "fleet.binary_upgrade.requested", "agent", req.AgentID, map[string]string{
@@ -253,11 +260,12 @@ func (uc RestartCollectorUseCase) now() time.Time {
 
 // GetRestartOperationUseCase polls restart operation status and reconciles against live OpAMP Health if pending.
 type GetRestartOperationUseCase struct {
-	Control port.AgentControlClient
-	Store   port.RestartOperationStore
-	Desired port.AgentDesiredPackageStore
-	Audit   port.AuditEmitter
-	Now     func() time.Time
+	Control   port.AgentControlClient
+	Store     port.RestartOperationStore
+	Desired   port.AgentDesiredPackageStore
+	Audit     port.AuditEmitter
+	OnUpdated func(ctx context.Context, op domain.RestartOperation)
+	Now       func() time.Time
 }
 
 // Execute fetches a restart operation and verifies pending transitions against live OpAMP Health.
@@ -299,16 +307,20 @@ func (uc GetRestartOperationUseCase) Execute(ctx context.Context, operationID st
 	if op.EvaluateUpgradeHealth(healthy, reportedStart, observedVersion, now) {
 		_ = uc.Store.UpdateVerification(ctx, op)
 		reconcileTerminalUpgrade(ctx, uc.Desired, uc.Audit, op, now)
+		if uc.OnUpdated != nil {
+			uc.OnUpdated(ctx, op)
+		}
 	}
 	return op, nil
 }
 
 // RestartHealthReconciler advances pending RestartOperations from incoming OpAMP Health notifications.
 type RestartHealthReconciler struct {
-	Store   port.RestartOperationStore
-	Desired port.AgentDesiredPackageStore
-	Audit   port.AuditEmitter
-	Now     func() time.Time
+	Store     port.RestartOperationStore
+	Desired   port.AgentDesiredPackageStore
+	Audit     port.AuditEmitter
+	OnUpdated func(ctx context.Context, op domain.RestartOperation)
+	Now       func() time.Time
 }
 
 // OnHealthReported advances matching PENDING restart operations when healthy post-restart StartTimeUnixNano appears.
@@ -339,6 +351,9 @@ func (r RestartHealthReconciler) OnHealthReportedWithVersion(ctx context.Context
 				return err
 			}
 			reconcileTerminalUpgrade(ctx, r.Desired, r.Audit, op, obsAt)
+			if r.OnUpdated != nil {
+				r.OnUpdated(ctx, op)
+			}
 		}
 	}
 	return nil

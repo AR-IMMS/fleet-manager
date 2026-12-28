@@ -74,6 +74,7 @@ type DeploymentUseCase struct {
 	Runner         port.DeploymentDispatcher
 	MaxConcurrency int
 	Audit          func(ctx context.Context, action, resourceType, resourceID string, details map[string]string)
+	OnUpdated      func(ctx context.Context, dep domain.Deployment)
 	Now            func() time.Time
 }
 
@@ -150,6 +151,9 @@ func (uc DeploymentUseCase) Create(ctx context.Context, req CreateDeploymentRequ
 		if err := uc.dispatchTargets(ctx, stored, waveTargets); err != nil {
 			return CreateDeploymentResult{}, err
 		}
+	}
+	if !deduplicated && uc.OnUpdated != nil {
+		uc.OnUpdated(ctx, stored)
 	}
 	return CreateDeploymentResult{Deployment: stored, Deduplicated: deduplicated}, nil
 }
@@ -502,6 +506,9 @@ func (uc DeploymentUseCase) Resume(ctx context.Context, req ResumeDeploymentRequ
 			domain.EnrichDeploymentWithAssignments(&dep, nil)
 		}
 	}
+	if uc.OnUpdated != nil {
+		uc.OnUpdated(ctx, dep)
+	}
 	return dep, nil
 }
 
@@ -585,6 +592,9 @@ func (uc DeploymentUseCase) Cancel(ctx context.Context, req CancelDeploymentRequ
 	}
 	dep.Status = domain.DeploymentStatusCancelled
 	dep.PausedReason = ""
+	if uc.OnUpdated != nil {
+		uc.OnUpdated(ctx, dep)
+	}
 	return dep, nil
 }
 
@@ -874,6 +884,12 @@ func (uc DeploymentUseCase) AdvanceScheduledAndWaves(ctx context.Context) (int, 
 			if uc.Audit != nil {
 				uc.Audit(ctx, "fleet.deployment.scheduled_started", "fleet.deployment", dep.DeploymentID, map[string]string{"strategy": dep.Strategy})
 			}
+			if uc.OnUpdated != nil {
+				dep.Status = domain.DeploymentStatusInProgress
+				dep.CurrentWave = 0
+				dep.UpdatedAt = now
+				uc.OnUpdated(ctx, dep)
+			}
 			progressed++
 			continue
 		}
@@ -910,6 +926,12 @@ func (uc DeploymentUseCase) AdvanceScheduledAndWaves(ctx context.Context) (int, 
 				}
 				uc.Audit(ctx, action, "fleet.deployment", dep.DeploymentID, map[string]string{"reason": reason})
 			}
+			if uc.OnUpdated != nil {
+				dep.Status = nextStatus
+				dep.PausedReason = reason
+				dep.UpdatedAt = now
+				uc.OnUpdated(ctx, dep)
+			}
 			progressed++
 			continue
 		}
@@ -923,6 +945,12 @@ func (uc DeploymentUseCase) AdvanceScheduledAndWaves(ctx context.Context) (int, 
 			}
 			if uc.Audit != nil {
 				uc.Audit(ctx, "fleet.deployment.wave_advanced", "fleet.deployment", dep.DeploymentID, map[string]string{"wave": fmt.Sprintf("%d", nextWave)})
+			}
+			if uc.OnUpdated != nil {
+				dep.Status = domain.DeploymentStatusInProgress
+				dep.CurrentWave = nextWave
+				dep.UpdatedAt = now
+				uc.OnUpdated(ctx, dep)
 			}
 			progressed++
 		}

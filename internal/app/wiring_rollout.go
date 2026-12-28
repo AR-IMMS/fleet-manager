@@ -2,8 +2,10 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
+	"time"
 
 	configport "github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/application/port"
 	identityport "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port"
@@ -106,6 +108,7 @@ func wireRolloutRuntime(
 		Runner:         deploymentDispatcher,
 		MaxConcurrency: rolloutdomain.DefaultBulkFanOutConcurrency,
 		Audit:          auditEmitFunc(natsClient, logger),
+		OnUpdated:      deploymentUpdatedEmitFunc(natsClient, logger),
 	}
 	policyStore, policyStoreErr := rolloutmongo.NewMongoPolicyStore(db.Handle())
 	if policyStoreErr != nil {
@@ -151,4 +154,47 @@ func wireRolloutRuntime(
 		reconcilerUC: reconcilerUC,
 		deploymentUC: deploymentUC,
 	}, nil
+}
+
+func deploymentUpdatedEmitFunc(natsClient *platformnats.Client, logger *slog.Logger) func(context.Context, rolloutdomain.Deployment) {
+	if natsClient == nil {
+		return nil
+	}
+	return func(ctx context.Context, dep rolloutdomain.Deployment) {
+		summary := dep.Summary
+		now := dep.UpdatedAt.UTC()
+		if now.IsZero() {
+			now = time.Now().UTC()
+		}
+		payload, err := json.Marshal(map[string]any{
+			"event_id":      fmt.Sprintf("dep-%s-%d-%s", dep.DeploymentID, now.UnixMilli(), dep.Status),
+			"event_type":    platformnats.SubjectDeploymentUpdated,
+			"occurred_at":   now.Format(time.RFC3339Nano),
+			"deployment_id": dep.DeploymentID,
+			"data": map[string]any{
+				"deployment_id": dep.DeploymentID,
+				"config_id":     dep.ConfigID,
+				"revision_id":   dep.RevisionID,
+				"status":        dep.Status,
+				"strategy":      dep.Strategy,
+				"current_wave":  dep.CurrentWave,
+				"total_waves":   dep.TotalWaves,
+				"paused_reason": dep.PausedReason,
+				"auto_rollback": dep.AutoRollback,
+				"summary":       summary,
+				"updated_at":    now.Format(time.RFC3339Nano),
+			},
+		})
+		if err != nil {
+			if logger != nil {
+				logger.Warn("marshal deployment updated event failed", "deployment_id", dep.DeploymentID, "error", err)
+			}
+			return
+		}
+		if _, err := natsClient.JetStream().Publish(ctx, platformnats.SubjectDeploymentUpdated, payload); err != nil {
+			if logger != nil {
+				logger.Warn("publish deployment updated event failed", "deployment_id", dep.DeploymentID, "error", err)
+			}
+		}
+	}
 }
