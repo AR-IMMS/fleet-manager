@@ -186,6 +186,182 @@ func (x *GetAgentRuntimeRequest) GetAgentId() string {
 	return ""
 }
 
+type DetectedStackInfo struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Stack         string                 `protobuf:"bytes,1,opt,name=stack,proto3" json:"stack,omitempty"`
+	Supported     bool                   `protobuf:"varint,2,opt,name=supported,proto3" json:"supported,omitempty"`
+	Source        string                 `protobuf:"bytes,3,opt,name=source,proto3" json:"source,omitempty"`
+	Confidence    string                 `protobuf:"bytes,4,opt,name=confidence,proto3" json:"confidence,omitempty"`
+	Name          string                 `protobuf:"bytes,5,opt,name=name,proto3" json:"name,omitempty"`
+	Image         string                 `protobuf:"bytes,6,opt,name=image,proto3" json:"image,omitempty"`
+	ContainerName string                 `protobuf:"bytes,7,opt,name=container_name,json=containerName,proto3" json:"container_name,omitempty"`
+	EndpointHint  string                 `protobuf:"bytes,8,opt,name=endpoint_hint,json=endpointHint,proto3" json:"endpoint_hint,omitempty"`
+	Ports         []int32                `protobuf:"varint,9,rep,packed,name=ports,proto3" json:"ports,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DetectedStackInfo) Reset() {
+	*x = DetectedStackInfo{}
+	mi := &file_fleet_identity_v1_runtime_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DetectedStackInfo) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DetectedStackInfo) ProtoMessage() {}
+
+func (x *DetectedStackInfo) ProtoReflect() protoreflect.Message {
+	mi := &file_fleet_identity_v1_runtime_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DetectedStackInfo.ProtoReflect.Descriptor instead.
+func (*DetectedStackInfo) Descriptor() ([]byte, []int) {
+	return file_fleet_identity_v1_runtime_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *DetectedStackInfo) GetStack() string {
+	if x != nil {
+		return x.Stack
+	}
+	return ""
+}
+
+func (x *DetectedStackInfo) GetSupported() bool {
+	if x != nil {
+		return x.Supported
+	}
+	return false
+}
+
+func (x *DetectedStackInfo) GetSource() string {
+	if x != nil {
+		return x.Source
+	}
+	return ""
+}
+
+func (x *DetectedStackInfo) GetConfidence() string {
+	if x != nil {
+		return x.Confidence
+	}
+	return ""
+}
+
+func (x *DetectedStackInfo) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *DetectedStackInfo) GetImage() string {
+	if x != nil {
+		return x.Image
+	}
+	return ""
+}
+
+func (x *DetectedStackInfo) GetContainerName() string {
+	if x != nil {
+		return x.ContainerName
+	}
+	return ""
+}
+
+func (x *DetectedStackInfo) GetEndpointHint() string {
+	if x != nil {
+		return x.EndpointHint
+	}
+	return ""
+}
+
+func (x *DetectedStackInfo) GetPorts() []int32 {
+	if x != nil {
+		return x.Ports
+	}
+	return nil
+}
+
+type RecommendedTemplateRef struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TemplateId    string                 `protobuf:"bytes,1,opt,name=template_id,json=templateId,proto3" json:"template_id,omitempty"`
+	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Stack         string                 `protobuf:"bytes,3,opt,name=stack,proto3" json:"stack,omitempty"`
+	Signal        string                 `protobuf:"bytes,4,opt,name=signal,proto3" json:"signal,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RecommendedTemplateRef) Reset() {
+	*x = RecommendedTemplateRef{}
+	mi := &file_fleet_identity_v1_runtime_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RecommendedTemplateRef) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RecommendedTemplateRef) ProtoMessage() {}
+
+func (x *RecommendedTemplateRef) ProtoReflect() protoreflect.Message {
+	mi := &file_fleet_identity_v1_runtime_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RecommendedTemplateRef.ProtoReflect.Descriptor instead.
+func (*RecommendedTemplateRef) Descriptor() ([]byte, []int) {
+	return file_fleet_identity_v1_runtime_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *RecommendedTemplateRef) GetTemplateId() string {
+	if x != nil {
+		return x.TemplateId
+	}
+	return ""
+}
+
+func (x *RecommendedTemplateRef) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *RecommendedTemplateRef) GetStack() string {
+	if x != nil {
+		return x.Stack
+	}
+	return ""
+}
+
+func (x *RecommendedTemplateRef) GetSignal() string {
+	if x != nil {
+		return x.Signal
+	}
+	return ""
+}
+
 type GetAgentRuntimeResponse struct {
 	state                  protoimpl.MessageState     `protogen:"open.v1"`
 	AgentId                string                     `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
@@ -205,13 +381,17 @@ type GetAgentRuntimeResponse struct {
 	PrimaryIp              string                     `protobuf:"bytes,15,opt,name=primary_ip,json=primaryIp,proto3" json:"primary_ip,omitempty"`
 	IpAddresses            []string                   `protobuf:"bytes,16,rep,name=ip_addresses,json=ipAddresses,proto3" json:"ip_addresses,omitempty"`
 	Hostname               string                     `protobuf:"bytes,17,opt,name=hostname,proto3" json:"hostname,omitempty"`
+	DockerAccess           string                     `protobuf:"bytes,18,opt,name=docker_access,json=dockerAccess,proto3" json:"docker_access,omitempty"`
+	DetectedStacks         []*DetectedStackInfo       `protobuf:"bytes,19,rep,name=detected_stacks,json=detectedStacks,proto3" json:"detected_stacks,omitempty"`
+	DiscoveryScannedAt     *timestamppb.Timestamp     `protobuf:"bytes,20,opt,name=discovery_scanned_at,json=discoveryScannedAt,proto3" json:"discovery_scanned_at,omitempty"`
+	RecommendedTemplates   []*RecommendedTemplateRef  `protobuf:"bytes,21,rep,name=recommended_templates,json=recommendedTemplates,proto3" json:"recommended_templates,omitempty"`
 	unknownFields          protoimpl.UnknownFields
 	sizeCache              protoimpl.SizeCache
 }
 
 func (x *GetAgentRuntimeResponse) Reset() {
 	*x = GetAgentRuntimeResponse{}
-	mi := &file_fleet_identity_v1_runtime_proto_msgTypes[3]
+	mi := &file_fleet_identity_v1_runtime_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -223,7 +403,7 @@ func (x *GetAgentRuntimeResponse) String() string {
 func (*GetAgentRuntimeResponse) ProtoMessage() {}
 
 func (x *GetAgentRuntimeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fleet_identity_v1_runtime_proto_msgTypes[3]
+	mi := &file_fleet_identity_v1_runtime_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -236,7 +416,7 @@ func (x *GetAgentRuntimeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetAgentRuntimeResponse.ProtoReflect.Descriptor instead.
 func (*GetAgentRuntimeResponse) Descriptor() ([]byte, []int) {
-	return file_fleet_identity_v1_runtime_proto_rawDescGZIP(), []int{3}
+	return file_fleet_identity_v1_runtime_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *GetAgentRuntimeResponse) GetAgentId() string {
@@ -358,6 +538,34 @@ func (x *GetAgentRuntimeResponse) GetHostname() string {
 	return ""
 }
 
+func (x *GetAgentRuntimeResponse) GetDockerAccess() string {
+	if x != nil {
+		return x.DockerAccess
+	}
+	return ""
+}
+
+func (x *GetAgentRuntimeResponse) GetDetectedStacks() []*DetectedStackInfo {
+	if x != nil {
+		return x.DetectedStacks
+	}
+	return nil
+}
+
+func (x *GetAgentRuntimeResponse) GetDiscoveryScannedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.DiscoveryScannedAt
+	}
+	return nil
+}
+
+func (x *GetAgentRuntimeResponse) GetRecommendedTemplates() []*RecommendedTemplateRef {
+	if x != nil {
+		return x.RecommendedTemplates
+	}
+	return nil
+}
+
 type CheckCompatibilityRequest struct {
 	state              protoimpl.MessageState `protogen:"open.v1"`
 	AgentId            string                 `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
@@ -369,7 +577,7 @@ type CheckCompatibilityRequest struct {
 
 func (x *CheckCompatibilityRequest) Reset() {
 	*x = CheckCompatibilityRequest{}
-	mi := &file_fleet_identity_v1_runtime_proto_msgTypes[4]
+	mi := &file_fleet_identity_v1_runtime_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -381,7 +589,7 @@ func (x *CheckCompatibilityRequest) String() string {
 func (*CheckCompatibilityRequest) ProtoMessage() {}
 
 func (x *CheckCompatibilityRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fleet_identity_v1_runtime_proto_msgTypes[4]
+	mi := &file_fleet_identity_v1_runtime_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -394,7 +602,7 @@ func (x *CheckCompatibilityRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckCompatibilityRequest.ProtoReflect.Descriptor instead.
 func (*CheckCompatibilityRequest) Descriptor() ([]byte, []int) {
-	return file_fleet_identity_v1_runtime_proto_rawDescGZIP(), []int{4}
+	return file_fleet_identity_v1_runtime_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *CheckCompatibilityRequest) GetAgentId() string {
@@ -430,7 +638,7 @@ type CheckCompatibilityResponse struct {
 
 func (x *CheckCompatibilityResponse) Reset() {
 	*x = CheckCompatibilityResponse{}
-	mi := &file_fleet_identity_v1_runtime_proto_msgTypes[5]
+	mi := &file_fleet_identity_v1_runtime_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -442,7 +650,7 @@ func (x *CheckCompatibilityResponse) String() string {
 func (*CheckCompatibilityResponse) ProtoMessage() {}
 
 func (x *CheckCompatibilityResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fleet_identity_v1_runtime_proto_msgTypes[5]
+	mi := &file_fleet_identity_v1_runtime_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -455,7 +663,7 @@ func (x *CheckCompatibilityResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckCompatibilityResponse.ProtoReflect.Descriptor instead.
 func (*CheckCompatibilityResponse) Descriptor() ([]byte, []int) {
-	return file_fleet_identity_v1_runtime_proto_rawDescGZIP(), []int{5}
+	return file_fleet_identity_v1_runtime_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *CheckCompatibilityResponse) GetCompatible() bool {
@@ -501,7 +709,25 @@ const file_fleet_identity_v1_runtime_proto_rawDesc = "" +
 	"\vreported_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"reportedAt\"3\n" +
 	"\x16GetAgentRuntimeRequest\x12\x19\n" +
-	"\bagent_id\x18\x01 \x01(\tR\aagentId\"\xf7\x05\n" +
+	"\bagent_id\x18\x01 \x01(\tR\aagentId\"\x8b\x02\n" +
+	"\x11DetectedStackInfo\x12\x14\n" +
+	"\x05stack\x18\x01 \x01(\tR\x05stack\x12\x1c\n" +
+	"\tsupported\x18\x02 \x01(\bR\tsupported\x12\x16\n" +
+	"\x06source\x18\x03 \x01(\tR\x06source\x12\x1e\n" +
+	"\n" +
+	"confidence\x18\x04 \x01(\tR\n" +
+	"confidence\x12\x12\n" +
+	"\x04name\x18\x05 \x01(\tR\x04name\x12\x14\n" +
+	"\x05image\x18\x06 \x01(\tR\x05image\x12%\n" +
+	"\x0econtainer_name\x18\a \x01(\tR\rcontainerName\x12#\n" +
+	"\rendpoint_hint\x18\b \x01(\tR\fendpointHint\x12\x14\n" +
+	"\x05ports\x18\t \x03(\x05R\x05ports\"{\n" +
+	"\x16RecommendedTemplateRef\x12\x1f\n" +
+	"\vtemplate_id\x18\x01 \x01(\tR\n" +
+	"templateId\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
+	"\x05stack\x18\x03 \x01(\tR\x05stack\x12\x16\n" +
+	"\x06signal\x18\x04 \x01(\tR\x06signal\"\xa7\b\n" +
 	"\x17GetAgentRuntimeResponse\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x12\n" +
 	"\x04live\x18\x02 \x01(\bR\x04live\x12\x0e\n" +
@@ -522,7 +748,11 @@ const file_fleet_identity_v1_runtime_proto_rawDesc = "" +
 	"\n" +
 	"primary_ip\x18\x0f \x01(\tR\tprimaryIp\x12!\n" +
 	"\fip_addresses\x18\x10 \x03(\tR\vipAddresses\x12\x1a\n" +
-	"\bhostname\x18\x11 \x01(\tR\bhostname\x1a;\n" +
+	"\bhostname\x18\x11 \x01(\tR\bhostname\x12#\n" +
+	"\rdocker_access\x18\x12 \x01(\tR\fdockerAccess\x12T\n" +
+	"\x0fdetected_stacks\x18\x13 \x03(\v2+.arimms.fleet.identity.v1.DetectedStackInfoR\x0edetectedStacks\x12L\n" +
+	"\x14discovery_scanned_at\x18\x14 \x01(\v2\x1a.google.protobuf.TimestampR\x12discoveryScannedAt\x12e\n" +
+	"\x15recommended_templates\x18\x15 \x03(\v20.arimms.fleet.identity.v1.RecommendedTemplateRefR\x14recommendedTemplates\x1a;\n" +
 	"\rHostTagsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xc2\x01\n" +
@@ -553,33 +783,38 @@ func file_fleet_identity_v1_runtime_proto_rawDescGZIP() []byte {
 	return file_fleet_identity_v1_runtime_proto_rawDescData
 }
 
-var file_fleet_identity_v1_runtime_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_fleet_identity_v1_runtime_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
 var file_fleet_identity_v1_runtime_proto_goTypes = []any{
 	(*RuntimeComponentRef)(nil),        // 0: arimms.fleet.identity.v1.RuntimeComponentRef
 	(*RuntimeComponentInventory)(nil),  // 1: arimms.fleet.identity.v1.RuntimeComponentInventory
 	(*GetAgentRuntimeRequest)(nil),     // 2: arimms.fleet.identity.v1.GetAgentRuntimeRequest
-	(*GetAgentRuntimeResponse)(nil),    // 3: arimms.fleet.identity.v1.GetAgentRuntimeResponse
-	(*CheckCompatibilityRequest)(nil),  // 4: arimms.fleet.identity.v1.CheckCompatibilityRequest
-	(*CheckCompatibilityResponse)(nil), // 5: arimms.fleet.identity.v1.CheckCompatibilityResponse
-	nil,                                // 6: arimms.fleet.identity.v1.GetAgentRuntimeResponse.HostTagsEntry
-	(*timestamppb.Timestamp)(nil),      // 7: google.protobuf.Timestamp
+	(*DetectedStackInfo)(nil),          // 3: arimms.fleet.identity.v1.DetectedStackInfo
+	(*RecommendedTemplateRef)(nil),     // 4: arimms.fleet.identity.v1.RecommendedTemplateRef
+	(*GetAgentRuntimeResponse)(nil),    // 5: arimms.fleet.identity.v1.GetAgentRuntimeResponse
+	(*CheckCompatibilityRequest)(nil),  // 6: arimms.fleet.identity.v1.CheckCompatibilityRequest
+	(*CheckCompatibilityResponse)(nil), // 7: arimms.fleet.identity.v1.CheckCompatibilityResponse
+	nil,                                // 8: arimms.fleet.identity.v1.GetAgentRuntimeResponse.HostTagsEntry
+	(*timestamppb.Timestamp)(nil),      // 9: google.protobuf.Timestamp
 }
 var file_fleet_identity_v1_runtime_proto_depIdxs = []int32{
-	0, // 0: arimms.fleet.identity.v1.RuntimeComponentInventory.items:type_name -> arimms.fleet.identity.v1.RuntimeComponentRef
-	7, // 1: arimms.fleet.identity.v1.RuntimeComponentInventory.reported_at:type_name -> google.protobuf.Timestamp
-	1, // 2: arimms.fleet.identity.v1.GetAgentRuntimeResponse.available_components:type_name -> arimms.fleet.identity.v1.RuntimeComponentInventory
-	6, // 3: arimms.fleet.identity.v1.GetAgentRuntimeResponse.host_tags:type_name -> arimms.fleet.identity.v1.GetAgentRuntimeResponse.HostTagsEntry
-	0, // 4: arimms.fleet.identity.v1.CheckCompatibilityRequest.required_components:type_name -> arimms.fleet.identity.v1.RuntimeComponentRef
-	0, // 5: arimms.fleet.identity.v1.CheckCompatibilityResponse.missing:type_name -> arimms.fleet.identity.v1.RuntimeComponentRef
-	2, // 6: arimms.fleet.identity.v1.AgentRuntimeService.GetAgentRuntime:input_type -> arimms.fleet.identity.v1.GetAgentRuntimeRequest
-	4, // 7: arimms.fleet.identity.v1.AgentRuntimeService.CheckCompatibility:input_type -> arimms.fleet.identity.v1.CheckCompatibilityRequest
-	3, // 8: arimms.fleet.identity.v1.AgentRuntimeService.GetAgentRuntime:output_type -> arimms.fleet.identity.v1.GetAgentRuntimeResponse
-	5, // 9: arimms.fleet.identity.v1.AgentRuntimeService.CheckCompatibility:output_type -> arimms.fleet.identity.v1.CheckCompatibilityResponse
-	8, // [8:10] is the sub-list for method output_type
-	6, // [6:8] is the sub-list for method input_type
-	6, // [6:6] is the sub-list for extension type_name
-	6, // [6:6] is the sub-list for extension extendee
-	0, // [0:6] is the sub-list for field type_name
+	0,  // 0: arimms.fleet.identity.v1.RuntimeComponentInventory.items:type_name -> arimms.fleet.identity.v1.RuntimeComponentRef
+	9,  // 1: arimms.fleet.identity.v1.RuntimeComponentInventory.reported_at:type_name -> google.protobuf.Timestamp
+	1,  // 2: arimms.fleet.identity.v1.GetAgentRuntimeResponse.available_components:type_name -> arimms.fleet.identity.v1.RuntimeComponentInventory
+	8,  // 3: arimms.fleet.identity.v1.GetAgentRuntimeResponse.host_tags:type_name -> arimms.fleet.identity.v1.GetAgentRuntimeResponse.HostTagsEntry
+	3,  // 4: arimms.fleet.identity.v1.GetAgentRuntimeResponse.detected_stacks:type_name -> arimms.fleet.identity.v1.DetectedStackInfo
+	9,  // 5: arimms.fleet.identity.v1.GetAgentRuntimeResponse.discovery_scanned_at:type_name -> google.protobuf.Timestamp
+	4,  // 6: arimms.fleet.identity.v1.GetAgentRuntimeResponse.recommended_templates:type_name -> arimms.fleet.identity.v1.RecommendedTemplateRef
+	0,  // 7: arimms.fleet.identity.v1.CheckCompatibilityRequest.required_components:type_name -> arimms.fleet.identity.v1.RuntimeComponentRef
+	0,  // 8: arimms.fleet.identity.v1.CheckCompatibilityResponse.missing:type_name -> arimms.fleet.identity.v1.RuntimeComponentRef
+	2,  // 9: arimms.fleet.identity.v1.AgentRuntimeService.GetAgentRuntime:input_type -> arimms.fleet.identity.v1.GetAgentRuntimeRequest
+	6,  // 10: arimms.fleet.identity.v1.AgentRuntimeService.CheckCompatibility:input_type -> arimms.fleet.identity.v1.CheckCompatibilityRequest
+	5,  // 11: arimms.fleet.identity.v1.AgentRuntimeService.GetAgentRuntime:output_type -> arimms.fleet.identity.v1.GetAgentRuntimeResponse
+	7,  // 12: arimms.fleet.identity.v1.AgentRuntimeService.CheckCompatibility:output_type -> arimms.fleet.identity.v1.CheckCompatibilityResponse
+	11, // [11:13] is the sub-list for method output_type
+	9,  // [9:11] is the sub-list for method input_type
+	9,  // [9:9] is the sub-list for extension type_name
+	9,  // [9:9] is the sub-list for extension extendee
+	0,  // [0:9] is the sub-list for field type_name
 }
 
 func init() { file_fleet_identity_v1_runtime_proto_init() }
@@ -593,7 +828,7 @@ func file_fleet_identity_v1_runtime_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_fleet_identity_v1_runtime_proto_rawDesc), len(file_fleet_identity_v1_runtime_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   7,
+			NumMessages:   9,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

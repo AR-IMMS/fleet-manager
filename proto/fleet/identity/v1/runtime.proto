@@ -31,6 +31,25 @@ message GetAgentRuntimeRequest {
   string agent_id = 1;
 }
 
+message DetectedStackInfo {
+  string stack = 1;
+  bool supported = 2;
+  string source = 3;
+  string confidence = 4;
+  string name = 5;
+  string image = 6;
+  string container_name = 7;
+  string endpoint_hint = 8;
+  repeated int32 ports = 9;
+}
+
+message RecommendedTemplateRef {
+  string template_id = 1;
+  string name = 2;
+  string stack = 3;
+  string signal = 4;
+}
+
 message GetAgentRuntimeResponse {
   string agent_id = 1;
   bool live = 2;
@@ -49,6 +68,10 @@ message GetAgentRuntimeResponse {
   string primary_ip = 15;
   repeated string ip_addresses = 16;
   string hostname = 17;
+  string docker_access = 18;
+  repeated DetectedStackInfo detected_stacks = 19;
+  google.protobuf.Timestamp discovery_scanned_at = 20;
+  repeated RecommendedTemplateRef recommended_templates = 21;
 }
 
 message CheckCompatibilityRequest {
