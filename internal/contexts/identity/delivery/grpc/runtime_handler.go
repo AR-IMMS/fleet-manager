@@ -60,17 +60,18 @@ func (h *RuntimeHandler) currentNow() time.Time {
 	return time.Now().UTC()
 }
 
-func (h *RuntimeHandler) loadRuntime(ctx context.Context, id domain.AgentID) (obs domain.Observation, live bool, ok bool, err error) {
+func (h *RuntimeHandler) loadRuntime(ctx context.Context, id domain.AgentID) (obs domain.Observation, disc *domain.AgentDiscovery, live bool, ok bool, err error) {
 	now := h.currentNow()
 	if h.reader != nil {
 		snap, found, loadErr := h.reader.LoadAgentRuntime(ctx, id)
 		if loadErr != nil {
-			return domain.Observation{}, false, false, status.Error(codes.Unavailable, "runtime storage is unavailable")
+			return domain.Observation{}, nil, false, false, status.Error(codes.Unavailable, "runtime storage is unavailable")
 		}
 		if !found || !snap.Active {
-			return domain.Observation{}, false, false, nil
+			return domain.Observation{}, nil, false, false, nil
 		}
 		obs = snap.Observation
+		disc = snap.Discovery
 		live = domain.IsOnlineAt(snap.LastSeenAt, now)
 		if h.sessions != nil {
 			if eid, online := h.sessions.CurrentEnrollmentID(id); online && eid == snap.EnrollmentID {
@@ -80,21 +81,21 @@ func (h *RuntimeHandler) loadRuntime(ctx context.Context, id domain.AgentID) (ob
 				}
 			}
 		}
-		return obs, live, true, nil
+		return obs, disc, live, true, nil
 	}
 
 	if h.sessions == nil {
-		return domain.Observation{}, false, false, status.Error(codes.Unavailable, "runtime session registry is unavailable")
+		return domain.Observation{}, nil, false, false, status.Error(codes.Unavailable, "runtime session registry is unavailable")
 	}
 	enrollmentID, online := h.sessions.CurrentEnrollmentID(id)
 	if !online {
-		return domain.Observation{}, false, false, nil
+		return domain.Observation{}, nil, false, false, nil
 	}
 	ramObs, hasObs := h.sessions.GetObservation(id, enrollmentID)
 	if !hasObs {
-		return domain.Observation{}, false, false, nil
+		return domain.Observation{}, nil, false, false, nil
 	}
-	return ramObs, true, true, nil
+	return ramObs, nil, true, true, nil
 }
 
 // GetAgentRuntime returns persisted runtime metadata, capabilities, and AvailableComponents
@@ -111,7 +112,7 @@ func (h *RuntimeHandler) GetAgentRuntime(ctx context.Context, req *fleetidentity
 		return nil, invalidArgument("agent_id must be a canonical lowercase UUID")
 	}
 
-	obs, live, ok, err := h.loadRuntime(ctx, id)
+	obs, disc, live, ok, err := h.loadRuntime(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -133,7 +134,7 @@ func (h *RuntimeHandler) GetAgentRuntime(ctx context.Context, req *fleetidentity
 	if !obs.Components.ReportedAt.IsZero() {
 		reportedAt = timestamppb.New(obs.Components.ReportedAt)
 	}
-	return &fleetidentityv1.GetAgentRuntimeResponse{
+	resp := &fleetidentityv1.GetAgentRuntimeResponse{
 		AgentId:                id.String(),
 		Live:                   live,
 		Os:                     obs.Description.OS,
@@ -156,7 +157,41 @@ func (h *RuntimeHandler) GetAgentRuntime(ctx context.Context, req *fleetidentity
 		PrimaryIp:         obs.Description.PrimaryIP,
 		IpAddresses:       slices.Clone(obs.Description.IPAddresses),
 		Hostname:          obs.Description.Hostname,
-	}, nil
+	}
+	if disc != nil {
+		resp.DockerAccess = disc.DockerAccess
+		if !disc.ScannedAt.IsZero() {
+			resp.DiscoveryScannedAt = timestamppb.New(disc.ScannedAt.UTC())
+		}
+		resp.DetectedStacks = make([]*fleetidentityv1.DetectedStackInfo, 0, len(disc.DetectedStacks))
+		for _, s := range disc.DetectedStacks {
+			ports := make([]int32, 0, len(s.Ports))
+			for _, p := range s.Ports {
+				ports = append(ports, int32(p))
+			}
+			resp.DetectedStacks = append(resp.DetectedStacks, &fleetidentityv1.DetectedStackInfo{
+				Stack:         s.Stack,
+				Supported:     s.Supported,
+				Source:        s.Source,
+				Confidence:    s.Confidence,
+				Name:          s.Name,
+				Image:         s.Image,
+				ContainerName: s.ContainerName,
+				EndpointHint:  s.EndpointHint,
+				Ports:         ports,
+			})
+		}
+		resp.RecommendedTemplates = make([]*fleetidentityv1.RecommendedTemplateRef, 0, len(disc.RecommendedTemplates))
+		for _, t := range disc.RecommendedTemplates {
+			resp.RecommendedTemplates = append(resp.RecommendedTemplates, &fleetidentityv1.RecommendedTemplateRef{
+				TemplateId: t.TemplateID,
+				Name:       t.Name,
+				Stack:      t.Stack,
+				Signal:     t.Signal,
+			})
+		}
+	}
+	return resp, nil
 }
 
 // CheckCompatibility verifies Agent capabilities and AvailableComponents against required references.
@@ -183,7 +218,7 @@ func (h *RuntimeHandler) CheckCompatibility(ctx context.Context, req *fleetident
 	}
 
 	if h.reader != nil {
-		obs, live, ok, loadErr := h.loadRuntime(ctx, id)
+		obs, _, live, ok, loadErr := h.loadRuntime(ctx, id)
 		if loadErr != nil {
 			return nil, loadErr
 		}
