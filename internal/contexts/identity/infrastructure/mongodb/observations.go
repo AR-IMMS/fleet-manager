@@ -244,6 +244,9 @@ func buildAgentRuntimeSnapshot(id domain.AgentID, enrollmentID string, agent *ag
 		EnrollmentID: enrollmentID,
 		Active:       true,
 	}
+	if agent != nil && agent.Discovery != nil {
+		snap.Discovery = agent.Discovery.Clone()
+	}
 	if agent != nil && agent.EnrollmentID == enrollmentID {
 		if agent.LastSeenAt != nil {
 			snap.LastSeenAt = agent.LastSeenAt.UTC()

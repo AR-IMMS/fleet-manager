@@ -39,6 +39,7 @@ type AgentRuntimeSnapshot struct {
 	Active       bool
 	LastSeenAt   time.Time
 	Observation  Observation
+	Discovery    *AgentDiscovery
 }
 
 // LiveAgentDescriptor captures bounded live session attributes and config hashes for downstream evaluation.

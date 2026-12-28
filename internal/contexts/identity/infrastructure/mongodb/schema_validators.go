@@ -40,6 +40,7 @@ func coreCollectionSpecs() []collectionValidatorSpec {
 						"enrollment_id":          bson.M{"bsonType": "string", "minLength": int32(1)},
 						"observation_generation": bson.M{"bsonType": bson.A{"int", "long"}, "minimum": int32(0)},
 						"observation":            bson.M{"bsonType": "object"},
+						"discovery":              bson.M{"bsonType": "object"},
 					},
 				},
 			},
