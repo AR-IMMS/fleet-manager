@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"time"
@@ -33,6 +34,29 @@ import (
 	platformnats "github.com/AR-IMMS/fleet-manager/internal/platform/nats"
 	"github.com/AR-IMMS/fleet-manager/internal/platform/s3presign"
 )
+
+func otlpRotatedEmitFunc(natsClient *platformnats.Client, logger *slog.Logger) func(context.Context, string) {
+	if natsClient == nil {
+		return nil
+	}
+	return func(ctx context.Context, agentID string) {
+		payload, err := json.Marshal(map[string]string{
+			"agent_id": agentID,
+			"reason":   "otlp_credential_rotated",
+		})
+		if err != nil {
+			if logger != nil {
+				logger.Warn("marshal OTLP credential rotated event failed", "agent_id", agentID, "error", err)
+			}
+			return
+		}
+		if _, err := natsClient.JetStream().Publish(ctx, platformnats.SubjectOTLPCredentialRotated, payload); err != nil {
+			if logger != nil {
+				logger.Warn("publish OTLP credential rotated event failed", "agent_id", agentID, "error", err)
+			}
+		}
+	}
+}
 
 // runtimeState holds the components needed by application orchestration.
 //
@@ -233,9 +257,10 @@ func wireRuntime(
 			},
 			Recover: usecase.RecoverEnrollmentUseCase{Store: enrollmentStore, Lifetimes: lifetimes},
 			RotateOTLP: &usecase.RotateOTLPCredentialUseCase{
-				Verifier: runtime.credentialStore,
-				Rotator:  runtime.credentialStore,
-				Audit:    opsAudit,
+				Verifier:  runtime.credentialStore,
+				Rotator:   runtime.credentialStore,
+				Audit:     opsAudit,
+				OnRotated: otlpRotatedEmitFunc(runtime.natsClient, logger),
 			},
 			Verifier:                runtime.credentialStore,
 			DesiredPackages:         desiredPackages,

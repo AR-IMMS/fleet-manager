@@ -45,10 +45,12 @@ func TestCredentialRotationRouteAuthAndSuccess(t *testing.T) {
 	principal, _ := domain.NewPrincipal(parsedID.String(), "enroll-1", "cred-opamp-1")
 	rotator := &stubOTLPRotator{}
 
+	var rotatedAgentID string
 	routes, err := NewEnrollmentRoutes(&EnrollmentUseCases{
 		RotateOTLP: &usecase.RotateOTLPCredentialUseCase{
-			Verifier: stubOpAMPVerifier{principal: principal},
-			Rotator:  rotator,
+			Verifier:  stubOpAMPVerifier{principal: principal},
+			Rotator:   rotator,
+			OnRotated: func(_ context.Context, id string) { rotatedAgentID = id },
 		},
 	})
 	if err != nil {
@@ -91,5 +93,8 @@ func TestCredentialRotationRouteAuthAndSuccess(t *testing.T) {
 	}
 	if resp.SchemaVersion != 1 || resp.Scope != "otlp.write" || resp.Token != rotator.lastToken || resp.ExpiresAt == nil {
 		t.Fatalf("unexpected rotate response: %+v", resp)
+	}
+	if rotatedAgentID != agentID {
+		t.Fatalf("expected OnRotated(%q), got %q", agentID, rotatedAgentID)
 	}
 }
