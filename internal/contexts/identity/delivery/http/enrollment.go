@@ -25,6 +25,8 @@ type EnrollmentRoutes struct {
 	rotate         *CredentialRotationHandler
 	desiredPackage *DesiredPackageHandler
 	packageStatus  *PackageStatusHandler
+	uninstall      *SelfUninstallHandler
+	discovery      *DiscoveryHandler
 }
 
 // NewEnrollmentRoutes constructs the Agent and OTLP HTTP routes.
@@ -53,6 +55,18 @@ func NewEnrollmentRoutes(dependencies *EnrollmentUseCases) (*EnrollmentRoutes, e
 				recorder: dependencies.PackageStatusRecorder,
 			}
 		}
+		if dependencies.SelfUninstall != nil {
+			routes.uninstall = &SelfUninstallHandler{
+				verifier: dependencies.Verifier,
+				useCase:  dependencies.SelfUninstall,
+			}
+		}
+		if dependencies.RecordDiscovery != nil {
+			routes.discovery = &DiscoveryHandler{
+				verifier: dependencies.Verifier,
+				useCase:  dependencies.RecordDiscovery,
+			}
+		}
 	}
 	return routes, nil
 }
@@ -70,6 +84,12 @@ func (h *EnrollmentRoutes) Mount(router chi.Router) {
 	}
 	if h.packageStatus != nil {
 		router.Post("/v1/agents/self/package-status", h.packageStatus.reportPackageStatus)
+	}
+	if h.uninstall != nil {
+		router.Post("/v1/agents/self/uninstall", h.uninstall.uninstallSelf)
+	}
+	if h.discovery != nil {
+		router.Post("/v1/agents/self/discovery", h.discovery.recordDiscovery)
 	}
 	router.Post("/v1/enrollment/exchanges", h.agent.exchange)
 	router.Post("/v1/enrollment/recoveries", h.agent.recover)
@@ -158,4 +178,6 @@ type EnrollmentUseCases struct {
 	DesiredPackages         *DesiredPackageCatalog
 	PerAgentDesiredPackages port.PerAgentDesiredPackageReader
 	PackageStatusRecorder   port.PackageStatusRecorder
+	SelfUninstall           *usecase.SelfUninstallAgentUseCase
+	RecordDiscovery         *usecase.RecordDiscoveryUseCase
 }

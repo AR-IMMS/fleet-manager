@@ -292,6 +292,17 @@ func wireRuntime(
 			}
 		}
 		opsAudit := auditEmitFunc(runtime.natsClient, logger)
+		configCatalog, catalogErr := configcatalog.NewEmbeddedRepository()
+		if catalogErr != nil {
+			return runtime, fmt.Errorf("initialize configuration catalog: %w", catalogErr)
+		}
+		discoveryStore := identitymongo.NewMongoDiscoveryStore(db.Handle())
+		var selfUninstallAudit func(context.Context, string, string, string, string)
+		if opsAudit != nil {
+			selfUninstallAudit = func(aCtx context.Context, action, resourceType, resourceID, detail string) {
+				opsAudit(aCtx, action, resourceType, resourceID, map[string]string{"reason": detail})
+			}
+		}
 		routes, handlerErr := identityhttp.NewEnrollmentRoutes(&identityhttp.EnrollmentUseCases{
 			Exchange: usecase.ExchangeInvitationUseCase{
 				Store:            enrollmentStore,
@@ -317,6 +328,17 @@ func wireRuntime(
 					Desired: opsDesiredStore,
 					Audit:   opsAudit,
 				},
+			},
+			SelfUninstall: &usecase.SelfUninstallAgentUseCase{
+				Revoke:        revokeUseCase,
+				NodeLookup:    discoveryStore,
+				OnUninstalled: agentUninstalledEmitFunc(runtime.natsClient, logger),
+				Audit:         selfUninstallAudit,
+			},
+			RecordDiscovery: &usecase.RecordDiscoveryUseCase{
+				Store:       discoveryStore,
+				Recommender: catalogTemplateRecommender{catalog: configCatalog},
+				OnUpdated:   agentDiscoveryEmitFunc(runtime.natsClient, logger),
 			},
 		})
 		if handlerErr != nil {
@@ -349,10 +371,6 @@ func wireRuntime(
 			Timeout:        cfg.Validator.Timeout,
 			MaxConcurrency: cfg.Validator.MaxConcurrency,
 		})
-		configCatalog, catalogErr := configcatalog.NewEmbeddedRepository()
-		if catalogErr != nil {
-			return runtime, fmt.Errorf("initialize configuration catalog: %w", catalogErr)
-		}
 		configCompiler, compilerErr := configcatalog.NewCompiler(configCatalog)
 		if compilerErr != nil {
 			return runtime, fmt.Errorf("initialize configuration composer compiler: %w", compilerErr)

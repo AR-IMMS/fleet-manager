@@ -1,0 +1,127 @@
+package app
+
+import (
+	"context"
+	"log/slog"
+	"slices"
+	"strings"
+	"time"
+
+	configport "github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/application/port"
+	configcatalog "github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/infrastructure/catalog"
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/usecase"
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
+	platformnats "github.com/AR-IMMS/fleet-manager/internal/platform/nats"
+)
+
+type catalogTemplateRecommender struct {
+	catalog *configcatalog.EmbeddedRepository
+}
+
+func (r catalogTemplateRecommender) Recommend(ctx context.Context, stacks []string, osPlatform string) ([]domain.RecommendedTemplate, error) {
+	if r.catalog == nil || len(stacks) == 0 {
+		return nil, nil
+	}
+	page, err := r.catalog.ListTemplates(ctx, configport.TemplateListQuery{Limit: 100})
+	if err != nil {
+		return nil, err
+	}
+	wanted := make(map[string]bool, len(stacks))
+	for _, s := range stacks {
+		wanted[strings.ToLower(strings.TrimSpace(s))] = true
+	}
+	targetOS := strings.ToLower(strings.TrimSpace(osPlatform))
+	var out []domain.RecommendedTemplate
+	for _, tpl := range page.Items {
+		if !wanted[strings.ToLower(strings.TrimSpace(tpl.Stack))] {
+			continue
+		}
+		if len(tpl.Platforms) > 0 && targetOS != "" && !slices.ContainsFunc(tpl.Platforms, func(p string) bool {
+			return strings.EqualFold(strings.TrimSpace(p), targetOS)
+		}) {
+			continue
+		}
+		out = append(out, domain.RecommendedTemplate{
+			TemplateID: tpl.TemplateID,
+			Name:       tpl.Name,
+			Stack:      tpl.Stack,
+			Signal:     tpl.Signal,
+		})
+	}
+	return out, nil
+}
+
+func agentUninstalledEmitFunc(natsClient *platformnats.Client, logger *slog.Logger) func(context.Context, usecase.SelfUninstallEvent) {
+	return func(ctx context.Context, evt usecase.SelfUninstallEvent) {
+		if natsClient == nil {
+			return
+		}
+		msg, err := platformnats.BuildAgentUninstalledEvent(platformnats.AgentUninstalledPayload{
+			AgentID:      evt.AgentID,
+			EnrollmentID: evt.EnrollmentID,
+			NodeID:       evt.NodeID,
+			Reason:       evt.Reason,
+			AgentVersion: evt.AgentVersion,
+			Purge:        evt.Purge,
+		}, evt.OccurredAt)
+		if err != nil {
+			if logger != nil {
+				logger.Warn("failed to build agent uninstalled event", "agent_id", evt.AgentID, "error", err)
+			}
+			return
+		}
+		pubCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		if pubErr := natsClient.PublishAgentUninstalled(pubCtx, msg); pubErr != nil && logger != nil {
+			logger.Warn("failed to publish fleet.agent.uninstalled", "agent_id", evt.AgentID, "error", pubErr)
+		}
+	}
+}
+
+func agentDiscoveryEmitFunc(natsClient *platformnats.Client, logger *slog.Logger) func(context.Context, domain.AgentID, domain.AgentDiscovery) {
+	return func(ctx context.Context, agentID domain.AgentID, disc domain.AgentDiscovery) {
+		if natsClient == nil {
+			return
+		}
+		stacks := make([]platformnats.DiscoveryStackPayload, 0, len(disc.DetectedStacks))
+		for _, s := range disc.DetectedStacks {
+			stacks = append(stacks, platformnats.DiscoveryStackPayload{
+				Stack:         s.Stack,
+				Supported:     s.Supported,
+				Source:        s.Source,
+				Confidence:    s.Confidence,
+				Name:          s.Name,
+				Image:         s.Image,
+				ContainerName: s.ContainerName,
+				EndpointHint:  s.EndpointHint,
+				Ports:         slices.Clone(s.Ports),
+			})
+		}
+		recs := make([]platformnats.DiscoveryTemplateRef, 0, len(disc.RecommendedTemplates))
+		for _, t := range disc.RecommendedTemplates {
+			recs = append(recs, platformnats.DiscoveryTemplateRef{
+				TemplateID: t.TemplateID,
+				Name:       t.Name,
+				Stack:      t.Stack,
+				Signal:     t.Signal,
+			})
+		}
+		msg, err := platformnats.BuildAgentDiscoveryEvent(platformnats.AgentDiscoveryData{
+			AgentID:              agentID.String(),
+			DockerAccess:         disc.DockerAccess,
+			DetectedStacks:       stacks,
+			RecommendedTemplates: recs,
+		}, disc.ScannedAt)
+		if err != nil {
+			if logger != nil {
+				logger.Warn("failed to build discovery updated event", "agent_id", agentID.String(), "error", err)
+			}
+			return
+		}
+		pubCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		if pubErr := natsClient.PublishAgentDiscoveryUpdated(pubCtx, msg); pubErr != nil && logger != nil {
+			logger.Warn("failed to publish fleet.agent.discovery_updated", "agent_id", agentID.String(), "error", pubErr)
+		}
+	}
+}
