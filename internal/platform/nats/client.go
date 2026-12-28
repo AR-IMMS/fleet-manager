@@ -15,8 +15,10 @@ const (
 	StreamEvents                  = "FLEET_EVENTS"
 	SubjectEnrollmentCompleted    = "fleet.enrollment.completed"
 	SubjectAgentRevoked           = "fleet.agent.revoked"
+	SubjectAgentUninstalled       = "fleet.agent.uninstalled"
 	SubjectOTLPCredentialRotated  = "fleet.otlp.credential_rotated"
 	SubjectAgentHardwareUpdated   = "fleet.agent.hardware_updated"
+	SubjectAgentDiscoveryUpdated  = "fleet.agent.discovery_updated"
 	SubjectDeploymentUpdated      = "fleet.deployment.updated"
 	SubjectOperationUpdated       = "fleet.operation.updated"
 	SubjectAuditEventPrefix       = "fleet.audit."
@@ -107,7 +109,7 @@ func (c *Client) EnsureStreams(ctx context.Context) error {
 	replicas := c.StreamReplicas()
 	if _, err := c.js.CreateOrUpdateStream(ctx, jetstream.StreamConfig{
 		Name:       StreamEvents,
-		Subjects:   []string{SubjectEnrollmentCompleted, SubjectAgentRevoked, SubjectOTLPCredentialRotated, SubjectAgentHardwareUpdated, SubjectDeploymentUpdated, SubjectOperationUpdated, SubjectAuditEventWild},
+		Subjects:   []string{SubjectEnrollmentCompleted, SubjectAgentRevoked, SubjectAgentUninstalled, SubjectOTLPCredentialRotated, SubjectAgentHardwareUpdated, SubjectAgentDiscoveryUpdated, SubjectDeploymentUpdated, SubjectOperationUpdated, SubjectAuditEventWild},
 		Retention:  jetstream.LimitsPolicy,
 		Duplicates: 2 * time.Minute,
 		MaxAge:     7 * 24 * time.Hour,
