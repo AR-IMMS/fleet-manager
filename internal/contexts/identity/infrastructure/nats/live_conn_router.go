@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 	platformnats "github.com/AR-IMMS/fleet-manager/internal/platform/nats"
 	"github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/jetstream"
 )
 
 type connCommandOp string
@@ -25,6 +27,72 @@ const (
 
 	defaultRequestTimeout = 5 * time.Second
 )
+
+// RouteDirectory maps active AgentIDs to the fleet-manager replicaID holding their live socket.
+type RouteDirectory interface {
+	Bind(ctx context.Context, agentID domain.AgentID, replicaID string) error
+	Unbind(ctx context.Context, agentID domain.AgentID, replicaID string) error
+	Lookup(ctx context.Context, agentID domain.AgentID) (replicaID string, ok bool, err error)
+}
+
+// NATSKVRouteDirectory implements RouteDirectory over a NATS JetStream KeyValue bucket
+// using revision-checked deletes so stale unbinds never overwrite a newer reconnect.
+type NATSKVRouteDirectory struct {
+	kv jetstream.KeyValue
+}
+
+// NewNATSKVRouteDirectory wraps a JetStream KeyValue bucket as a RouteDirectory.
+func NewNATSKVRouteDirectory(kv jetstream.KeyValue) *NATSKVRouteDirectory {
+	return &NATSKVRouteDirectory{kv: kv}
+}
+
+func (d *NATSKVRouteDirectory) Bind(ctx context.Context, agentID domain.AgentID, replicaID string) error {
+	if d == nil || d.kv == nil || !agentID.Valid() || strings.TrimSpace(replicaID) == "" {
+		return nil
+	}
+	_, err := d.kv.Put(ctx, agentID.String(), []byte(replicaID))
+	return err
+}
+
+func (d *NATSKVRouteDirectory) Unbind(ctx context.Context, agentID domain.AgentID, replicaID string) error {
+	if d == nil || d.kv == nil || !agentID.Valid() || strings.TrimSpace(replicaID) == "" {
+		return nil
+	}
+	entry, err := d.kv.Get(ctx, agentID.String())
+	if err != nil {
+		if errors.Is(err, jetstream.ErrKeyNotFound) {
+			return nil
+		}
+		return err
+	}
+	// Only delete if this replica still owns the entry (CAS via LastRevision).
+	if string(entry.Value()) != replicaID {
+		return nil
+	}
+	err = d.kv.Delete(ctx, agentID.String(), jetstream.LastRevision(entry.Revision()))
+	if errors.Is(err, jetstream.ErrKeyNotFound) || errors.Is(err, jetstream.ErrKeyExists) {
+		return nil
+	}
+	return err
+}
+
+func (d *NATSKVRouteDirectory) Lookup(ctx context.Context, agentID domain.AgentID) (string, bool, error) {
+	if d == nil || d.kv == nil || !agentID.Valid() {
+		return "", false, nil
+	}
+	entry, err := d.kv.Get(ctx, agentID.String())
+	if err != nil {
+		if errors.Is(err, jetstream.ErrKeyNotFound) {
+			return "", false, nil
+		}
+		return "", false, err
+	}
+	owner := strings.TrimSpace(string(entry.Value()))
+	if owner == "" {
+		return "", false, nil
+	}
+	return owner, true, nil
+}
 
 type connCommandRequest struct {
 	Op            connCommandOp `json:"op"`
@@ -46,24 +114,26 @@ type connCommandResponse struct {
 	PrevStartNano uint64                      `json:"prev_start_nano,omitempty"`
 }
 
-// LiveConnRouter wraps a local LiveCommandRouter with NATS Core request-reply
-// routing so live OpAMP commands and revocations reach whichever replica holds
-// the Agent's active WebSocket connection.
+// LiveConnRouter wraps a local LiveCommandRouter with either replica-sharded
+// NATS KV routing (1 subscription per replica) or legacy per-agent NATS Core routing.
 type LiveConnRouter struct {
 	local          port.LiveCommandRouter
 	binder         port.RouteHookBinder
 	conn           *nats.Conn
+	routes         RouteDirectory
+	replicaID      string
 	requestTimeout time.Duration
 	logger         *slog.Logger
 
-	mu     sync.Mutex
-	subs   map[domain.AgentID]*nats.Subscription
-	closed bool
+	mu         sync.Mutex
+	replicaSub *nats.Subscription
+	subs       map[domain.AgentID]*nats.Subscription
+	closed     bool
 }
 
 var _ port.LiveCommandRouter = (*LiveConnRouter)(nil)
 
-// NewLiveConnRouter constructs a multi-replica command router over NATS Core.
+// NewLiveConnRouter constructs a legacy per-agent NATS Core command router.
 func NewLiveConnRouter(
 	local port.LiveCommandRouter,
 	binder port.RouteHookBinder,
@@ -88,8 +158,81 @@ func NewLiveConnRouter(
 	return r
 }
 
+// NewShardedLiveConnRouter constructs a replica-sharded command router backed by RouteDirectory.
+// Each replica maintains exactly one NATS Core subscription regardless of connected agent count.
+func NewShardedLiveConnRouter(
+	local port.LiveCommandRouter,
+	binder port.RouteHookBinder,
+	conn *nats.Conn,
+	routes RouteDirectory,
+	replicaID string,
+	requestTimeout time.Duration,
+	logger *slog.Logger,
+) (*LiveConnRouter, error) {
+	replicaID = strings.TrimSpace(replicaID)
+	if replicaID == "" {
+		return nil, errors.New("sharded live conn router requires non-empty replicaID")
+	}
+	if routes == nil {
+		return nil, errors.New("sharded live conn router requires RouteDirectory")
+	}
+	if requestTimeout <= 0 {
+		requestTimeout = defaultRequestTimeout
+	}
+	r := &LiveConnRouter{
+		local:          local,
+		binder:         binder,
+		conn:           conn,
+		routes:         routes,
+		replicaID:      replicaID,
+		requestTimeout: requestTimeout,
+		logger:         logger,
+		subs:           make(map[domain.AgentID]*nats.Subscription),
+	}
+	if conn != nil {
+		sub, err := conn.Subscribe(platformnats.ReplicaCommandSubject(replicaID), r.handleNATSMessage)
+		if err != nil {
+			return nil, fmt.Errorf("subscribe replica command subject: %w", err)
+		}
+		r.replicaSub = sub
+	}
+	if binder != nil {
+		binder.SetRouteHooks(r.onAgentBound, r.onAgentUnbound)
+	}
+	return r, nil
+}
+
+// SubscriptionCount returns the active NATS Core subscription count owned by this router.
+func (r *LiveConnRouter) SubscriptionCount() int {
+	if r == nil {
+		return 0
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	count := len(r.subs)
+	if r.replicaSub != nil {
+		count++
+	}
+	return count
+}
+
+func (r *LiveConnRouter) isSharded() bool {
+	return r.routes != nil && r.replicaID != ""
+}
+
 func (r *LiveConnRouter) onAgentBound(agentID domain.AgentID) {
-	if r.conn == nil || !agentID.Valid() {
+	if !agentID.Valid() {
+		return
+	}
+	if r.isSharded() {
+		ctx, cancel := context.WithTimeout(context.Background(), r.requestTimeout)
+		defer cancel()
+		if err := r.routes.Bind(ctx, agentID, r.replicaID); err != nil && r.logger != nil {
+			r.logger.Warn("bind sharded agent route failed", "agent_id", agentID.String(), "replica_id", r.replicaID, "error", err)
+		}
+		return
+	}
+	if r.conn == nil {
 		return
 	}
 	subject := platformnats.ConnCommandSubject(agentID.String())
@@ -118,6 +261,14 @@ func (r *LiveConnRouter) onAgentUnbound(agentID domain.AgentID) {
 	if r.binder != nil && r.binder.HasLiveSession(agentID) {
 		return
 	}
+	if r.isSharded() {
+		ctx, cancel := context.WithTimeout(context.Background(), r.requestTimeout)
+		defer cancel()
+		if err := r.routes.Unbind(ctx, agentID, r.replicaID); err != nil && r.logger != nil {
+			r.logger.Warn("unbind sharded agent route failed", "agent_id", agentID.String(), "replica_id", r.replicaID, "error", err)
+		}
+		return
+	}
 	r.mu.Lock()
 	sub := r.subs[agentID]
 	delete(r.subs, agentID)
@@ -127,7 +278,7 @@ func (r *LiveConnRouter) onAgentUnbound(agentID domain.AgentID) {
 	}
 }
 
-// Close detaches route hooks and unsubscribes all per-agent NATS Core handlers.
+// Close detaches route hooks and unsubscribes all NATS Core handlers owned by this router.
 func (r *LiveConnRouter) Close(_ context.Context) error {
 	if r == nil {
 		return nil
@@ -137,11 +288,18 @@ func (r *LiveConnRouter) Close(_ context.Context) error {
 	}
 	r.mu.Lock()
 	r.closed = true
+	replicaSub := r.replicaSub
+	r.replicaSub = nil
 	subs := r.subs
 	r.subs = make(map[domain.AgentID]*nats.Subscription)
 	r.mu.Unlock()
 
 	var errs []error
+	if replicaSub != nil {
+		if err := replicaSub.Unsubscribe(); err != nil && !errors.Is(err, nats.ErrConnectionClosed) {
+			errs = append(errs, err)
+		}
+	}
 	for _, sub := range subs {
 		if err := sub.Unsubscribe(); err != nil && !errors.Is(err, nats.ErrConnectionClosed) {
 			errs = append(errs, err)
@@ -225,7 +383,7 @@ func (r *LiveConnRouter) PushRemoteConfig(ctx context.Context, agentID domain.Ag
 	if r.conn == nil {
 		return port.ErrAgentOffline
 	}
-	resp, err := r.requestRemote(ctx, connCommandRequest{
+	resp, err := r.requestRemote(ctx, agentID, connCommandRequest{
 		Op:           opPushConfig,
 		AgentID:      agentID.String(),
 		EnrollmentID: enrollmentID,
@@ -252,7 +410,7 @@ func (r *LiveConnRouter) SendCustomMessage(ctx context.Context, req port.CustomM
 	if r.conn == nil {
 		return port.CustomMessageResponse{}, port.ErrAgentOffline
 	}
-	remoteResp, err := r.requestRemote(ctx, connCommandRequest{
+	remoteResp, err := r.requestRemote(ctx, req.AgentID, connCommandRequest{
 		Op:            opCustomMessage,
 		AgentID:       req.AgentID.String(),
 		Capability:    req.Capability,
@@ -280,7 +438,7 @@ func (r *LiveConnRouter) SendRestartCommand(ctx context.Context, agentID domain.
 	if r.conn == nil {
 		return 0, port.ErrAgentOffline
 	}
-	resp, err := r.requestRemote(ctx, connCommandRequest{
+	resp, err := r.requestRemote(ctx, agentID, connCommandRequest{
 		Op:      opRestart,
 		AgentID: agentID.String(),
 	})
@@ -293,13 +451,20 @@ func (r *LiveConnRouter) SendRestartCommand(ctx context.Context, agentID domain.
 	return resp.PrevStartNano, nil
 }
 
-// InvalidateEnrollment fences local sockets and broadcasts DISCONNECT to any remote replica.
+// InvalidateEnrollment fences local sockets and forwards DISCONNECT to the owning remote replica.
 func (r *LiveConnRouter) InvalidateEnrollment(ctx context.Context, agentID domain.AgentID, enrollmentID string) error {
 	var localErr error
 	if r.local != nil {
 		localErr = r.local.InvalidateEnrollment(ctx, agentID, enrollmentID)
 	}
 	if r.conn == nil {
+		return localErr
+	}
+	subject, ok, err := r.resolveTargetSubject(ctx, agentID)
+	if err != nil {
+		return errors.Join(localErr, err)
+	}
+	if !ok {
 		return localErr
 	}
 	payload, err := json.Marshal(connCommandRequest{
@@ -310,25 +475,47 @@ func (r *LiveConnRouter) InvalidateEnrollment(ctx context.Context, agentID domai
 	if err != nil {
 		return errors.Join(localErr, err)
 	}
-	pubErr := r.conn.Publish(platformnats.ConnCommandSubject(agentID.String()), payload)
+	pubErr := r.conn.Publish(subject, payload)
 	if pubErr == nil {
 		_ = r.conn.FlushTimeout(time.Second)
 	}
 	return errors.Join(localErr, pubErr)
 }
 
-func (r *LiveConnRouter) requestRemote(ctx context.Context, req connCommandRequest) (connCommandResponse, error) {
+func (r *LiveConnRouter) resolveTargetSubject(ctx context.Context, agentID domain.AgentID) (string, bool, error) {
+	if !r.isSharded() {
+		return platformnats.ConnCommandSubject(agentID.String()), true, nil
+	}
+	ownerReplica, ok, err := r.routes.Lookup(ctx, agentID)
+	if err != nil {
+		return "", false, err
+	}
+	if !ok || ownerReplica == "" || ownerReplica == r.replicaID {
+		return "", false, nil
+	}
+	return platformnats.ReplicaCommandSubject(ownerReplica), true, nil
+}
+
+func (r *LiveConnRouter) requestRemote(ctx context.Context, agentID domain.AgentID, req connCommandRequest) (connCommandResponse, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	reqCtx, cancel := context.WithTimeout(ctx, r.requestTimeout)
 	defer cancel()
 
+	subject, ok, err := r.resolveTargetSubject(reqCtx, agentID)
+	if err != nil {
+		return connCommandResponse{}, err
+	}
+	if !ok {
+		return connCommandResponse{}, port.ErrAgentOffline
+	}
+
 	payload, err := json.Marshal(req)
 	if err != nil {
 		return connCommandResponse{}, err
 	}
-	msg, err := r.conn.RequestWithContext(reqCtx, platformnats.ConnCommandSubject(req.AgentID), payload)
+	msg, err := r.conn.RequestWithContext(reqCtx, subject, payload)
 	if err != nil {
 		if errors.Is(err, nats.ErrNoResponders) {
 			return connCommandResponse{}, port.ErrAgentOffline

@@ -186,3 +186,89 @@ func TestLiveConnRouter_CrossReplicaRouting_LiveNATS(t *testing.T) {
 		t.Fatalf("expected ErrAgentOffline after unbound, got %v", err)
 	}
 }
+
+type memRouteDirectory struct {
+	mu     sync.Mutex
+	routes map[domain.AgentID]string
+}
+
+func newMemRouteDirectory() *memRouteDirectory {
+	return &memRouteDirectory{routes: make(map[domain.AgentID]string)}
+}
+
+func (m *memRouteDirectory) Bind(_ context.Context, agentID domain.AgentID, replicaID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.routes[agentID] = replicaID
+	return nil
+}
+
+func (m *memRouteDirectory) Unbind(_ context.Context, agentID domain.AgentID, replicaID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	// CAS guard: never remove a route overwritten by another replica.
+	if m.routes[agentID] == replicaID {
+		delete(m.routes, agentID)
+	}
+	return nil
+}
+
+func (m *memRouteDirectory) Lookup(_ context.Context, agentID domain.AgentID) (string, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	owner, ok := m.routes[agentID]
+	return owner, ok, nil
+}
+
+func TestShardedLiveConnRouter_BindUnbindCASAndOffline(t *testing.T) {
+	routes := newMemRouteDirectory()
+	binderA := &stubHookBinder{live: make(map[domain.AgentID]bool)}
+	binderB := &stubHookBinder{live: make(map[domain.AgentID]bool)}
+
+	routerA, err := NewShardedLiveConnRouter(&stubLocalRouter{offline: true}, binderA, nil, routes, "rep-a", time.Second, nil)
+	if err != nil {
+		t.Fatalf("NewShardedLiveConnRouter A: %v", err)
+	}
+	routerB, err := NewShardedLiveConnRouter(&stubLocalRouter{offline: true}, binderB, nil, routes, "rep-b", time.Second, nil)
+	if err != nil {
+		t.Fatalf("NewShardedLiveConnRouter B: %v", err)
+	}
+
+	// Bind 100 agents on replica A and verify zero per-agent subscriptions created.
+	var sampleID domain.AgentID
+	for i := 0; i < 100; i++ {
+		id, _ := domain.ParseAgentID(uuid.NewString())
+		if i == 0 {
+			sampleID = id
+		}
+		binderA.onBound(id)
+	}
+	if got := routerA.SubscriptionCount(); got != 0 {
+		t.Fatalf("expected 0 per-agent subs without NATS conn, got %d", got)
+	}
+	owner, ok, _ := routes.Lookup(context.Background(), sampleID)
+	if !ok || owner != "rep-a" {
+		t.Fatalf("expected sampleID bound to rep-a, got owner=%q ok=%v", owner, ok)
+	}
+
+	// Fast reconnect: replica B takes over before replica A executes stale unbind.
+	binderB.onBound(sampleID)
+	binderA.onUnbound(sampleID)
+	owner, ok, _ = routes.Lookup(context.Background(), sampleID)
+	if !ok || owner != "rep-b" {
+		t.Fatalf("stale unbind from rep-a clobbered rep-b route: owner=%q ok=%v", owner, ok)
+	}
+
+	// Legitimate unbind by current owner removes route.
+	binderB.onUnbound(sampleID)
+	if _, ok, _ := routes.Lookup(context.Background(), sampleID); ok {
+		t.Fatal("expected route deleted after rep-b unbind")
+	}
+
+	// Missing route returns ErrAgentOffline cleanly.
+	if err := routerA.PushRemoteConfig(context.Background(), sampleID, "enr-1", []byte{1}, []byte("y")); !errors.Is(err, port.ErrAgentOffline) {
+		t.Fatalf("expected ErrAgentOffline, got %v", err)
+	}
+	_ = routerA.Close(context.Background())
+	_ = routerB.Close(context.Background())
+}

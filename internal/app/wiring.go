@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"os"
 	"time"
+
+	"github.com/google/uuid"
 
 	configusecase "github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/application/usecase"
 	configgrpc "github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/delivery/grpc"
@@ -236,7 +239,33 @@ func wireRuntime(
 		localRouter := session.LocalCommandRouter{Hub: registry}
 		var router port.LiveCommandRouter = localRouter
 		if runtime.natsClient != nil {
-			liveRouter := identitynats.NewLiveConnRouter(localRouter, registry, runtime.natsClient.Conn(), cfg.NATS.RequestTimeout, logger)
+			var liveRouter *identitynats.LiveConnRouter
+			if kv, kvErr := runtime.natsClient.EnsureAgentRoutesBucket(ctx); kvErr == nil {
+				host, _ := os.Hostname()
+				if host == "" {
+					host = "replica"
+				}
+				replicaID := fmt.Sprintf("%s-%s", host, uuid.NewString()[:8])
+				if sharded, shardErr := identitynats.NewShardedLiveConnRouter(
+					localRouter,
+					registry,
+					runtime.natsClient.Conn(),
+					identitynats.NewNATSKVRouteDirectory(kv),
+					replicaID,
+					cfg.NATS.RequestTimeout,
+					logger,
+				); shardErr == nil {
+					liveRouter = sharded
+					logger.InfoContext(ctx, "sharded NATS KV live conn router enabled", "replica_id", replicaID)
+				} else {
+					logger.WarnContext(ctx, "sharded live conn router init failed; falling back to legacy per-agent routing", "error", shardErr)
+				}
+			} else {
+				logger.WarnContext(ctx, "NATS KV agent routes bucket unavailable; falling back to legacy per-agent routing", "error", kvErr)
+			}
+			if liveRouter == nil {
+				liveRouter = identitynats.NewLiveConnRouter(localRouter, registry, runtime.natsClient.Conn(), cfg.NATS.RequestTimeout, logger)
+			}
 			resources.add("live conn router", liveRouter.Close)
 			router = liveRouter
 		}
