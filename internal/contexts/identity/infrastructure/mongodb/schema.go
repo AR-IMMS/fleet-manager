@@ -76,8 +76,14 @@ func ensureCollection(ctx context.Context, database *mongo.Database, name string
 }
 
 func ensureAllIndexes(ctx context.Context, database *mongo.Database) error {
-	if _, err := database.Collection(agentsCollectionName).Indexes().CreateOne(ctx, mongo.IndexModel{
-		Keys: bson.D{{Key: "last_seen_at", Value: -1}}, Options: options.Index().SetName("last_seen_at_-1"),
+	if _, err := database.Collection(agentsCollectionName).Indexes().CreateMany(ctx, []mongo.IndexModel{
+		{
+			Keys: bson.D{{Key: "last_seen_at", Value: -1}}, Options: options.Index().SetName("last_seen_at_-1"),
+		},
+		{
+			Keys:    bson.D{{Key: "lifecycle_status", Value: 1}, {Key: "last_seen_at", Value: 1}},
+			Options: options.Index().SetName("lifecycle_status_1_last_seen_at_1"),
+		},
 	}); err != nil {
 		return fmt.Errorf("reconcile agent indexes: %w", err)
 	}

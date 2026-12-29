@@ -304,29 +304,41 @@ func (s *MongoObservationStore) ListActiveAgentRuntimes(ctx context.Context) ([]
 	return out, nil
 }
 
-// MarkStaleAgents finds agents whose last_seen_at is older than cutoff (excluding
-// currently live agent IDs and agents already marked STALE), marks them STALE, and
-// returns the transitioned records.
+// MarkStaleAgents finds agents with an ACTIVE enrollment whose last_seen_at is older
+// than cutoff and lifecycle_status != STALE, skipping any agent reported live across
+// replicas via isLive, and atomically transitions them to STALE.
 func (s *MongoObservationStore) MarkStaleAgents(
 	ctx context.Context,
 	cutoff, now time.Time,
-	excludeAgentIDs []string,
+	isLive func(context.Context, string) bool,
 	limit int,
 ) ([]domain.StaleAgentRecord, error) {
 	if limit <= 0 {
 		limit = 200
 	}
-	filter := bson.M{
-		"last_seen_at":     bson.M{"$lt": cutoff.UTC()},
-		"lifecycle_status": bson.M{"$ne": domain.LifecycleStale},
+	pipeline := mongo.Pipeline{
+		{{Key: "$match", Value: bson.M{
+			"last_seen_at":     bson.M{"$lt": cutoff.UTC()},
+			"lifecycle_status": bson.M{"$ne": domain.LifecycleStale},
+		}}},
+		{{Key: "$lookup", Value: bson.D{
+			{Key: "from", Value: enrollmentsCollectionName},
+			{Key: "let", Value: bson.M{"aid": "$_id"}},
+			{Key: "pipeline", Value: mongo.Pipeline{
+				{{Key: "$match", Value: bson.M{
+					"$expr":  bson.M{"$eq": bson.A{"$agent_id", "$$aid"}},
+					"status": string(domain.EnrollmentActive),
+				}}},
+				{{Key: "$limit", Value: 1}},
+				{{Key: "$project", Value: bson.M{"_id": 1}}},
+			}},
+			{Key: "as", Value: "active_enrollment"},
+		}}},
+		{{Key: "$match", Value: bson.M{"active_enrollment.0": bson.M{"$exists": true}}}},
+		{{Key: "$limit", Value: limit}},
+		{{Key: "$project", Value: bson.M{"_id": 1, "last_seen_at": 1}}},
 	}
-	if len(excludeAgentIDs) > 0 {
-		filter["_id"] = bson.M{"$nin": excludeAgentIDs}
-	}
-	opts := options.Find().
-		SetLimit(int64(limit)).
-		SetProjection(bson.M{"_id": 1, "last_seen_at": 1})
-	cursor, err := s.database.Collection(agentsCollectionName).Find(ctx, filter, opts)
+	cursor, err := s.database.Collection(agentsCollectionName).Aggregate(ctx, pipeline)
 	if err != nil {
 		return nil, domain.ErrEnrollmentUnavailable
 	}
@@ -347,6 +359,9 @@ func (s *MongoObservationStore) MarkStaleAgents(
 	stale := make([]domain.StaleAgentRecord, 0, len(rows))
 	col := s.database.Collection(agentsCollectionName)
 	for _, row := range rows {
+		if isLive != nil && isLive(ctx, row.ID) {
+			continue
+		}
 		// Atomic conditional transition prevents marking STALE if a heartbeat arrived concurrently.
 		updateFilter := bson.M{
 			"_id":              row.ID,

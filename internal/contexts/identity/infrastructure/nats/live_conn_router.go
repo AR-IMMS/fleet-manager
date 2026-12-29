@@ -70,10 +70,21 @@ func (d *NATSKVRouteDirectory) Unbind(ctx context.Context, agentID domain.AgentI
 		return nil
 	}
 	err = d.kv.Delete(ctx, agentID.String(), jetstream.LastRevision(entry.Revision()))
-	if errors.Is(err, jetstream.ErrKeyNotFound) || errors.Is(err, jetstream.ErrKeyExists) {
+	if isCASDeleteRace(err) {
 		return nil
 	}
 	return err
+}
+
+func isCASDeleteRace(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, jetstream.ErrKeyNotFound) || errors.Is(err, jetstream.ErrKeyExists) {
+		return true
+	}
+	var apiErr *jetstream.APIError
+	return errors.As(err, &apiErr) && apiErr.ErrorCode == jetstream.JSErrCodeStreamWrongLastSequence
 }
 
 func (d *NATSKVRouteDirectory) Lookup(ctx context.Context, agentID domain.AgentID) (string, bool, error) {
@@ -125,10 +136,15 @@ type LiveConnRouter struct {
 	requestTimeout time.Duration
 	logger         *slog.Logger
 
-	mu         sync.Mutex
-	replicaSub *nats.Subscription
-	subs       map[domain.AgentID]*nats.Subscription
-	closed     bool
+	mu           sync.Mutex
+	replicaSub   *nats.Subscription
+	subs         map[domain.AgentID]*nats.Subscription
+	closed       bool
+	asyncEnabled bool
+	pendingOps   map[domain.AgentID]bool // true=bind, false=unbind
+	opsSignal    chan struct{}
+	opsCancel    context.CancelFunc
+	opsDone      chan struct{}
 }
 
 var _ port.LiveCommandRouter = (*LiveConnRouter)(nil)
@@ -202,6 +218,98 @@ func NewShardedLiveConnRouter(
 	return r, nil
 }
 
+// StartAsyncRouteWriter enables coalesced background Bind/Unbind writes so WebSocket
+// connect/close paths never block on NATS KV latency.
+func (r *LiveConnRouter) StartAsyncRouteWriter(ctx context.Context) {
+	if r == nil || !r.isSharded() {
+		return
+	}
+	r.mu.Lock()
+	if r.asyncEnabled || r.closed {
+		r.mu.Unlock()
+		return
+	}
+	runCtx, cancel := context.WithCancel(ctx)
+	r.asyncEnabled = true
+	r.pendingOps = make(map[domain.AgentID]bool)
+	r.opsSignal = make(chan struct{}, 1)
+	r.opsCancel = cancel
+	r.opsDone = make(chan struct{})
+	done := r.opsDone
+	sig := r.opsSignal
+	r.mu.Unlock()
+
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-runCtx.Done():
+				return
+			case <-sig:
+				r.drainPendingOps(runCtx)
+			}
+		}
+	}()
+}
+
+func (r *LiveConnRouter) drainPendingOps(ctx context.Context) {
+	for {
+		r.mu.Lock()
+		if len(r.pendingOps) == 0 {
+			r.mu.Unlock()
+			return
+		}
+		batch := r.pendingOps
+		r.pendingOps = make(map[domain.AgentID]bool)
+		r.mu.Unlock()
+
+		for id, bind := range batch {
+			opCtx, cancel := context.WithTimeout(ctx, r.requestTimeout)
+			if bind {
+				if err := r.routes.Bind(opCtx, id, r.replicaID); err != nil && r.logger != nil {
+					r.logger.Warn("bind sharded agent route failed", "agent_id", id.String(), "replica_id", r.replicaID, "error", err)
+				}
+			} else {
+				if err := r.routes.Unbind(opCtx, id, r.replicaID); err != nil && r.logger != nil {
+					r.logger.Warn("unbind sharded agent route failed", "agent_id", id.String(), "replica_id", r.replicaID, "error", err)
+				}
+			}
+			cancel()
+		}
+	}
+}
+
+// RefreshLiveRoutes re-publishes KV ownership leases for all live local agents so
+// entries do not expire past FLEET_AGENT_ROUTES TTL and recover after NATS restarts.
+func (r *LiveConnRouter) RefreshLiveRoutes(ctx context.Context, liveIDs []domain.AgentID) int {
+	if r == nil || !r.isSharded() || len(liveIDs) == 0 {
+		return 0
+	}
+	refreshed := 0
+	for _, id := range liveIDs {
+		if ctx.Err() != nil {
+			return refreshed
+		}
+		r.mu.Lock()
+		closed := r.closed
+		r.mu.Unlock()
+		if closed {
+			return refreshed
+		}
+		opCtx, cancel := context.WithTimeout(ctx, r.requestTimeout)
+		err := r.routes.Bind(opCtx, id, r.replicaID)
+		cancel()
+		if err != nil {
+			if r.logger != nil {
+				r.logger.Warn("refresh sharded agent route failed", "agent_id", id.String(), "error", err)
+			}
+			continue
+		}
+		refreshed++
+	}
+	return refreshed
+}
+
 // SubscriptionCount returns the active NATS Core subscription count owned by this router.
 func (r *LiveConnRouter) SubscriptionCount() int {
 	if r == nil {
@@ -225,6 +333,22 @@ func (r *LiveConnRouter) onAgentBound(agentID domain.AgentID) {
 		return
 	}
 	if r.isSharded() {
+		r.mu.Lock()
+		if r.closed {
+			r.mu.Unlock()
+			return
+		}
+		if r.asyncEnabled {
+			r.pendingOps[agentID] = true
+			sig := r.opsSignal
+			r.mu.Unlock()
+			select {
+			case sig <- struct{}{}:
+			default:
+			}
+			return
+		}
+		r.mu.Unlock()
 		ctx, cancel := context.WithTimeout(context.Background(), r.requestTimeout)
 		defer cancel()
 		if err := r.routes.Bind(ctx, agentID, r.replicaID); err != nil && r.logger != nil {
@@ -262,6 +386,22 @@ func (r *LiveConnRouter) onAgentUnbound(agentID domain.AgentID) {
 		return
 	}
 	if r.isSharded() {
+		r.mu.Lock()
+		if r.closed {
+			r.mu.Unlock()
+			return
+		}
+		if r.asyncEnabled {
+			r.pendingOps[agentID] = false
+			sig := r.opsSignal
+			r.mu.Unlock()
+			select {
+			case sig <- struct{}{}:
+			default:
+			}
+			return
+		}
+		r.mu.Unlock()
 		ctx, cancel := context.WithTimeout(context.Background(), r.requestTimeout)
 		defer cancel()
 		if err := r.routes.Unbind(ctx, agentID, r.replicaID); err != nil && r.logger != nil {
@@ -278,8 +418,8 @@ func (r *LiveConnRouter) onAgentUnbound(agentID domain.AgentID) {
 	}
 }
 
-// Close detaches route hooks and unsubscribes all NATS Core handlers owned by this router.
-func (r *LiveConnRouter) Close(_ context.Context) error {
+// Close detaches route hooks, stops async route writes, and unsubscribes all NATS Core handlers.
+func (r *LiveConnRouter) Close(ctx context.Context) error {
 	if r == nil {
 		return nil
 	}
@@ -292,7 +432,19 @@ func (r *LiveConnRouter) Close(_ context.Context) error {
 	r.replicaSub = nil
 	subs := r.subs
 	r.subs = make(map[domain.AgentID]*nats.Subscription)
+	opsCancel := r.opsCancel
+	opsDone := r.opsDone
 	r.mu.Unlock()
+
+	if opsCancel != nil {
+		opsCancel()
+		if opsDone != nil {
+			select {
+			case <-opsDone:
+			case <-ctx.Done():
+			}
+		}
+	}
 
 	var errs []error
 	if replicaSub != nil {

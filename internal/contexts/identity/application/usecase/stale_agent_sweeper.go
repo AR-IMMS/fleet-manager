@@ -14,16 +14,17 @@ const (
 	defaultStaleSweepBatch     = 200
 )
 
-// StaleAgentStore marks silent agents STALE while preserving atomic heartbeat checks.
+// StaleAgentStore marks silent agents STALE while skipping live agents across replicas.
 type StaleAgentStore interface {
-	MarkStaleAgents(ctx context.Context, cutoff, now time.Time, excludeAgentIDs []string, limit int) ([]domain.StaleAgentRecord, error)
+	MarkStaleAgents(ctx context.Context, cutoff, now time.Time, isLive func(context.Context, string) bool, limit int) ([]domain.StaleAgentRecord, error)
 }
 
 // StaleAgentSweeperUseCase periodically marks agents silent beyond Threshold as STALE
-// (e.g., hosts reinstalled without running uninstall), skipping agents with live sessions.
+// (e.g., hosts reinstalled without running uninstall), skipping agents with live sessions
+// on any replica via IsAgentLive.
 type StaleAgentSweeperUseCase struct {
 	Store       StaleAgentStore
-	LiveAgentID func() []string
+	IsAgentLive func(ctx context.Context, agentID string) bool
 	Threshold   time.Duration
 	Interval    time.Duration
 	BatchSize   int
@@ -56,11 +57,7 @@ func (s StaleAgentSweeperUseCase) SweepOnce(ctx context.Context) (int, error) {
 	now := nowFn().UTC()
 	cutoff := now.Add(-threshold)
 
-	var exclude []string
-	if s.LiveAgentID != nil {
-		exclude = s.LiveAgentID()
-	}
-	marked, err := s.Store.MarkStaleAgents(ctx, cutoff, now, exclude, batch)
+	marked, err := s.Store.MarkStaleAgents(ctx, cutoff, now, s.IsAgentLive, batch)
 	if s.OnStale != nil {
 		for _, rec := range marked {
 			s.OnStale(ctx, rec)

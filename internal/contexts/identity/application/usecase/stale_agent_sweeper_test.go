@@ -2,7 +2,6 @@ package usecase
 
 import (
 	"context"
-	"slices"
 	"testing"
 	"time"
 
@@ -10,21 +9,29 @@ import (
 )
 
 type stubStaleStore struct {
-	cutoff  time.Time
-	exclude []string
-	marked  []domain.StaleAgentRecord
+	cutoff time.Time
+	isLive func(context.Context, string) bool
+	marked []domain.StaleAgentRecord
 }
 
-func (s *stubStaleStore) MarkStaleAgents(_ context.Context, cutoff, _ time.Time, exclude []string, _ int) ([]domain.StaleAgentRecord, error) {
+func (s *stubStaleStore) MarkStaleAgents(ctx context.Context, cutoff, _ time.Time, isLive func(context.Context, string) bool, _ int) ([]domain.StaleAgentRecord, error) {
 	s.cutoff = cutoff
-	s.exclude = slices.Clone(exclude)
-	return s.marked, nil
+	s.isLive = isLive
+	var out []domain.StaleAgentRecord
+	for _, m := range s.marked {
+		if isLive != nil && isLive(ctx, m.AgentID) {
+			continue
+		}
+		out = append(out, m)
+	}
+	return out, nil
 }
 
 func TestStaleAgentSweeperRespectsLeaderAndLiveSessions(t *testing.T) {
 	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
 	store := &stubStaleStore{
 		marked: []domain.StaleAgentRecord{
+			{AgentID: "agent-live-remote", StaleSince: now},
 			{AgentID: "agent-silent", StaleSince: now},
 		},
 	}
@@ -41,10 +48,10 @@ func TestStaleAgentSweeperRespectsLeaderAndLiveSessions(t *testing.T) {
 		t.Fatalf("expected non-leader skip, got n=%d err=%v emitted=%v", n, err, emitted)
 	}
 
-	// Leader sweeps with cutoff = now - 24h and excludes live agents.
+	// Leader sweeps with cutoff = now - 24h and skips live agents reported across replicas.
 	leader := StaleAgentSweeperUseCase{
 		Store:       store,
-		LiveAgentID: func() []string { return []string{"agent-live-1"} },
+		IsAgentLive: func(_ context.Context, id string) bool { return id == "agent-live-remote" },
 		Threshold:   24 * time.Hour,
 		IsLeader:    func() bool { return true },
 		OnStale:     func(_ context.Context, r domain.StaleAgentRecord) { emitted = append(emitted, r.AgentID) },
@@ -57,10 +64,7 @@ func TestStaleAgentSweeperRespectsLeaderAndLiveSessions(t *testing.T) {
 	if !store.cutoff.Equal(now.Add(-24 * time.Hour)) {
 		t.Fatalf("unexpected cutoff: %s", store.cutoff)
 	}
-	if len(store.exclude) != 1 || store.exclude[0] != "agent-live-1" {
-		t.Fatalf("expected live agent excluded, got %v", store.exclude)
-	}
 	if len(emitted) != 1 || emitted[0] != "agent-silent" {
-		t.Fatalf("expected OnStale emitted for agent-silent, got %v", emitted)
+		t.Fatalf("expected OnStale emitted only for agent-silent, got %v", emitted)
 	}
 }

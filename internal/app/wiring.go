@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"regexp"
 	"time"
 
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 	"github.com/google/uuid"
 
 	configusecase "github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/application/usecase"
@@ -238,24 +240,58 @@ func wireRuntime(
 		lifetimes := usecase.EnrollmentLifetimes{DefaultInviteTTL: cfg.Enrollment.DefaultInviteTTL, MaximumInviteTTL: cfg.Enrollment.MaximumInviteTTL, RecoveryTTL: cfg.Enrollment.RecoveryTTL}
 		localRouter := session.LocalCommandRouter{Hub: registry}
 		var router port.LiveCommandRouter = localRouter
+		var sharedRoutes identitynats.RouteDirectory
 		if runtime.natsClient != nil {
 			var liveRouter *identitynats.LiveConnRouter
 			if kv, kvErr := runtime.natsClient.EnsureAgentRoutesBucket(ctx); kvErr == nil {
 				host, _ := os.Hostname()
-				if host == "" {
-					host = "replica"
+				safeHost := regexp.MustCompile(`[^a-zA-Z0-9_-]`).ReplaceAllString(host, "-")
+				if safeHost == "" {
+					safeHost = "replica"
 				}
-				replicaID := fmt.Sprintf("%s-%s", host, uuid.NewString()[:8])
+				replicaID := fmt.Sprintf("%s-%s", safeHost, uuid.NewString()[:8])
+				kvDir := identitynats.NewNATSKVRouteDirectory(kv)
 				if sharded, shardErr := identitynats.NewShardedLiveConnRouter(
 					localRouter,
 					registry,
 					runtime.natsClient.Conn(),
-					identitynats.NewNATSKVRouteDirectory(kv),
+					kvDir,
 					replicaID,
 					cfg.NATS.RequestTimeout,
 					logger,
 				); shardErr == nil {
 					liveRouter = sharded
+					sharedRoutes = kvDir
+					sharded.StartAsyncRouteWriter(ctx)
+					refreshCtx, cancelRefresh := context.WithCancel(ctx)
+					refreshDone := make(chan struct{})
+					go func() {
+						defer close(refreshDone)
+						ticker := time.NewTicker(90 * time.Second)
+						defer ticker.Stop()
+						for {
+							select {
+							case <-refreshCtx.Done():
+								return
+							case <-ticker.C:
+								live := registry.ListLiveAgents()
+								ids := make([]domain.AgentID, 0, len(live))
+								for _, a := range live {
+									ids = append(ids, a.AgentID)
+								}
+								sharded.RefreshLiveRoutes(refreshCtx, ids)
+							}
+						}
+					}()
+					resources.add("sharded route refresh", func(stopCtx context.Context) error {
+						cancelRefresh()
+						select {
+						case <-refreshDone:
+							return nil
+						case <-stopCtx.Done():
+							return stopCtx.Err()
+						}
+					})
 					logger.InfoContext(ctx, "sharded NATS KV live conn router enabled", "replica_id", replicaID)
 				} else {
 					logger.WarnContext(ctx, "sharded live conn router init failed; falling back to legacy per-agent routing", "error", shardErr)
@@ -595,13 +631,20 @@ func wireRuntime(
 			staleDone := make(chan struct{})
 			staleSweeper := usecase.StaleAgentSweeperUseCase{
 				Store: observationStore,
-				LiveAgentID: func() []string {
-					live := registry.ListLiveAgents()
-					ids := make([]string, 0, len(live))
-					for _, a := range live {
-						ids = append(ids, a.AgentID.String())
+				IsAgentLive: func(checkCtx context.Context, rawID string) bool {
+					id, err := domain.ParseAgentID(rawID)
+					if err != nil {
+						return false
 					}
-					return ids
+					if registry.HasLiveSession(id) {
+						return true
+					}
+					if sharedRoutes != nil {
+						if _, ok, lookupErr := sharedRoutes.Lookup(checkCtx, id); lookupErr == nil && ok {
+							return true
+						}
+					}
+					return false
 				},
 				Threshold: cfg.StaleAgentThreshold,
 				Interval:  cfg.StaleSweepInterval,
