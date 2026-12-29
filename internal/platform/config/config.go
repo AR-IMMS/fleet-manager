@@ -17,7 +17,9 @@ import (
 type Config struct {
 	NATS            NATSConfig `json:"-" yaml:"-"`
 	OpAMPConfig     `yaml:",inline"`
-	ShutdownTimeout time.Duration    `json:"shutdown_timeout" yaml:"shutdown_timeout"`
+	ShutdownTimeout     time.Duration    `json:"shutdown_timeout" yaml:"shutdown_timeout"`
+	StaleAgentThreshold time.Duration    `json:"stale_agent_threshold" yaml:"stale_agent_threshold"`
+	StaleSweepInterval  time.Duration    `json:"stale_sweep_interval" yaml:"stale_sweep_interval"`
 	Mongo           MongoConfig      `json:"-" yaml:"-"`
 	Logging         LoggingConfig    `json:"-" yaml:"-"`
 	HTTP            HTTPConfig       `json:"http" yaml:"http"`
@@ -49,6 +51,18 @@ func LoadConfig(lookup env.LookupEnv) (Config, error) {
 
 	cfg.ShutdownTimeout, err = env.Duration(
 		"FLEET_SHUTDOWN_TIMEOUT", "10s",
+	)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.StaleAgentThreshold, err = env.Duration(
+		"FLEET_STALE_AGENT_THRESHOLD", "24h",
+	)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.StaleSweepInterval, err = env.Duration(
+		"FLEET_STALE_SWEEP_INTERVAL", "5m",
 	)
 	if err != nil {
 		return Config{}, err
@@ -110,6 +124,12 @@ func (c Config) Validate() error {
 
 	if c.ShutdownTimeout <= 0 {
 		return fmt.Errorf("shutdown timeout must be positive")
+	}
+	if c.StaleAgentThreshold <= 0 {
+		return fmt.Errorf("stale agent threshold must be positive")
+	}
+	if c.StaleSweepInterval <= 0 {
+		return fmt.Errorf("stale sweep interval must be positive")
 	}
 
 	if err := c.Mongo.Validate(); err != nil {

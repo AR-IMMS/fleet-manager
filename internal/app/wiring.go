@@ -590,6 +590,38 @@ func wireRuntime(
 				return runtime, fmt.Errorf("start revocation consumer: %w", err)
 			}
 			resources.add("revocation consumer", revConsumer.Stop)
+
+			staleCtx, cancelStale := context.WithCancel(ctx)
+			staleDone := make(chan struct{})
+			staleSweeper := usecase.StaleAgentSweeperUseCase{
+				Store: observationStore,
+				LiveAgentID: func() []string {
+					live := registry.ListLiveAgents()
+					ids := make([]string, 0, len(live))
+					for _, a := range live {
+						ids = append(ids, a.AgentID.String())
+					}
+					return ids
+				},
+				Threshold: cfg.StaleAgentThreshold,
+				Interval:  cfg.StaleSweepInterval,
+				IsLeader:  isLeader,
+				OnStale:   agentStaleEmitFunc(runtime.natsClient, opsAudit, logger),
+				Logger:    logger,
+			}
+			go func() {
+				defer close(staleDone)
+				staleSweeper.Run(staleCtx)
+			}()
+			resources.add("stale agent sweeper", func(stopCtx context.Context) error {
+				cancelStale()
+				select {
+				case <-staleDone:
+					return nil
+				case <-stopCtx.Done():
+					return stopCtx.Err()
+				}
+			})
 		}
 	}
 

@@ -21,6 +21,8 @@ type agentRecord struct {
 	ObservationGeneration uint64                 `bson:"observation_generation,omitempty"`
 	Observation           *domain.Observation    `bson:"observation,omitempty"`
 	Discovery             *domain.AgentDiscovery `bson:"discovery,omitempty"`
+	LifecycleStatus       string                 `bson:"lifecycle_status,omitempty"`
+	StaleSince            *time.Time             `bson:"stale_since,omitempty"`
 }
 
 type enrollmentRecord struct {

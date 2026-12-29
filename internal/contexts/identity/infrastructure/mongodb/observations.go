@@ -55,6 +55,10 @@ func buildObservationUpdateModel(id domain.AgentID, enrollment string, generatio
 			"enrollment_id":          enrollment,
 			"observation_generation": generation,
 			"observation":            normalized,
+			"lifecycle_status":       domain.LifecycleActive,
+		},
+		"$unset": bson.M{
+			"stale_since": "",
 		},
 		"$setOnInsert": bson.M{
 			"registered_at": lastSeen,
@@ -298,4 +302,74 @@ func (s *MongoObservationStore) ListActiveAgentRuntimes(ctx context.Context) ([]
 		out = append(out, buildAgentRuntimeSnapshot(id, row.EnrollmentID, row.Agent))
 	}
 	return out, nil
+}
+
+// MarkStaleAgents finds agents whose last_seen_at is older than cutoff (excluding
+// currently live agent IDs and agents already marked STALE), marks them STALE, and
+// returns the transitioned records.
+func (s *MongoObservationStore) MarkStaleAgents(
+	ctx context.Context,
+	cutoff, now time.Time,
+	excludeAgentIDs []string,
+	limit int,
+) ([]domain.StaleAgentRecord, error) {
+	if limit <= 0 {
+		limit = 200
+	}
+	filter := bson.M{
+		"last_seen_at":     bson.M{"$lt": cutoff.UTC()},
+		"lifecycle_status": bson.M{"$ne": domain.LifecycleStale},
+	}
+	if len(excludeAgentIDs) > 0 {
+		filter["_id"] = bson.M{"$nin": excludeAgentIDs}
+	}
+	opts := options.Find().
+		SetLimit(int64(limit)).
+		SetProjection(bson.M{"_id": 1, "last_seen_at": 1})
+	cursor, err := s.database.Collection(agentsCollectionName).Find(ctx, filter, opts)
+	if err != nil {
+		return nil, domain.ErrEnrollmentUnavailable
+	}
+	defer func() { _ = cursor.Close(ctx) }()
+
+	var rows []struct {
+		ID         string     `bson:"_id"`
+		LastSeenAt *time.Time `bson:"last_seen_at"`
+	}
+	if err := cursor.All(ctx, &rows); err != nil {
+		return nil, domain.ErrEnrollmentUnavailable
+	}
+	if len(rows) == 0 {
+		return nil, nil
+	}
+
+	nowUTC := now.UTC()
+	stale := make([]domain.StaleAgentRecord, 0, len(rows))
+	col := s.database.Collection(agentsCollectionName)
+	for _, row := range rows {
+		// Atomic conditional transition prevents marking STALE if a heartbeat arrived concurrently.
+		updateFilter := bson.M{
+			"_id":              row.ID,
+			"last_seen_at":     bson.M{"$lt": cutoff.UTC()},
+			"lifecycle_status": bson.M{"$ne": domain.LifecycleStale},
+		}
+		update := bson.M{
+			"$set": bson.M{
+				"lifecycle_status": domain.LifecycleStale,
+				"stale_since":      nowUTC,
+			},
+		}
+		res, err := col.UpdateOne(ctx, updateFilter, update)
+		if err != nil {
+			return stale, domain.ErrEnrollmentUnavailable
+		}
+		if res.ModifiedCount > 0 {
+			stale = append(stale, domain.StaleAgentRecord{
+				AgentID:    row.ID,
+				LastSeenAt: row.LastSeenAt,
+				StaleSince: nowUTC,
+			})
+		}
+	}
+	return stale, nil
 }
