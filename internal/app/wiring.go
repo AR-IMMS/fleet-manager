@@ -640,7 +640,15 @@ func wireRuntime(
 						return true
 					}
 					if sharedRoutes != nil {
-						if _, ok, lookupErr := sharedRoutes.Lookup(checkCtx, id); lookupErr == nil && ok {
+						_, ok, lookupErr := sharedRoutes.Lookup(checkCtx, id)
+						if lookupErr != nil {
+							// Fail safe: skip stale marking when shared route directory is unreachable.
+							if checkCtx.Err() == nil {
+								logger.WarnContext(checkCtx, "skipping stale check due to route lookup error", "agent_id", rawID, "error", lookupErr)
+							}
+							return true
+						}
+						if ok {
 							return true
 						}
 					}
