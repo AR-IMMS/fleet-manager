@@ -108,5 +108,10 @@ func ensureAllIndexes(ctx context.Context, database *mongo.Database) error {
 	}); err != nil {
 		return fmt.Errorf("reconcile invitation escrow indexes: %w", err)
 	}
+	if _, err := database.Collection(uninstallOutboxCollectionName).Indexes().CreateOne(ctx, mongo.IndexModel{
+		Keys: bson.D{{Key: "published_at", Value: 1}, {Key: "occurred_at", Value: 1}}, Options: options.Index().SetName("published_at_1_occurred_at_1"),
+	}); err != nil {
+		return fmt.Errorf("reconcile uninstall outbox indexes: %w", err)
+	}
 	return nil
 }

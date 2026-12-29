@@ -7,9 +7,10 @@ import (
 )
 
 const (
-	invitationsCollectionName = "identity_enrollment_invitations"
-	invitationEscrowName      = "identity_enrollment_invitation_escrow"
-	attemptsCollectionName    = "identity_enrollment_attempts"
+	invitationsCollectionName     = "identity_enrollment_invitations"
+	invitationEscrowName          = "identity_enrollment_invitation_escrow"
+	attemptsCollectionName        = "identity_enrollment_attempts"
+	uninstallOutboxCollectionName = "identity_uninstall_outbox"
 )
 
 type agentRecord struct {
@@ -80,4 +81,15 @@ type attemptRecord struct {
 	RecoveryProofHash   string    `bson:"recovery_proof_hash"`
 	ResultCiphertext    string    `bson:"result_ciphertext"`
 	CreatedAt           time.Time `bson:"created_at"`
+}
+
+type uninstallOutboxRecord struct {
+	ID           string     `bson:"_id"`
+	AgentID      string     `bson:"agent_id"`
+	NodeID       string     `bson:"node_id,omitempty"`
+	Reason       string     `bson:"reason"`
+	AgentVersion string     `bson:"agent_version,omitempty"`
+	Purge        bool       `bson:"purge"`
+	OccurredAt   time.Time  `bson:"occurred_at"`
+	PublishedAt  *time.Time `bson:"published_at,omitempty"`
 }
