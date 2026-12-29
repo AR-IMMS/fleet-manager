@@ -218,3 +218,50 @@ func TestQueuedObserversConcurrentSendAndStopWithoutPanic(t *testing.T) {
 		wg.Wait()
 	})
 }
+
+func TestWaveProgressionTriggerCoalescesBurstAndRespectsLeader(t *testing.T) {
+	var mu sync.Mutex
+	calls := 0
+	leader := false
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	trigger := startWaveProgressionTrigger(ctx, func(context.Context) (int, error) {
+		mu.Lock()
+		calls++
+		mu.Unlock()
+		return 1, nil
+	}, func() bool { return leader }, 30*time.Millisecond, nil)
+	defer func() {
+		stopCtx, stopCancel := context.WithTimeout(context.Background(), time.Second)
+		defer stopCancel()
+		if err := trigger.Stop(stopCtx); err != nil {
+			t.Fatalf("Stop failed: %v", err)
+		}
+	}()
+
+	// Non-leader burst should not invoke advanceWaves.
+	for i := 0; i < 10; i++ {
+		trigger.Signal()
+	}
+	time.Sleep(70 * time.Millisecond)
+	mu.Lock()
+	nonLeaderCalls := calls
+	mu.Unlock()
+	if nonLeaderCalls != 0 {
+		t.Fatalf("expected 0 calls when not leader, got %d", nonLeaderCalls)
+	}
+
+	// Leader burst of 20 rapid signals should coalesce into 1 (or at most 2) passes.
+	leader = true
+	for i := 0; i < 20; i++ {
+		trigger.Signal()
+	}
+	time.Sleep(100 * time.Millisecond)
+	mu.Lock()
+	leaderCalls := calls
+	mu.Unlock()
+	if leaderCalls < 1 || leaderCalls > 2 {
+		t.Fatalf("expected burst coalesced into 1-2 calls, got %d", leaderCalls)
+	}
+}

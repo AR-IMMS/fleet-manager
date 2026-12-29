@@ -900,7 +900,7 @@ func (uc DeploymentUseCase) AdvanceScheduledAndWaves(ctx context.Context) (int, 
 			continue
 		}
 
-		if dep.Status != domain.DeploymentStatusInProgress || dep.TotalWaves <= 1 {
+		if dep.Status != domain.DeploymentStatusInProgress || (dep.TotalWaves <= 1 && !dep.AutoRollback) {
 			continue
 		}
 		if uc.Assignments != nil {
@@ -917,20 +917,23 @@ func (uc DeploymentUseCase) AdvanceScheduledAndWaves(ctx context.Context) (int, 
 		if failed > 0 && uint32(failed*100) >= uint32(waveTotal)*threshold {
 			nextStatus := domain.DeploymentStatusPaused
 			reason := fmt.Sprintf("paused: wave %d exceeded %d%% failure threshold (%d/%d failed)", dep.CurrentWave, threshold, failed, waveTotal)
+			rolledBack := 0
 			if dep.AutoRollback {
-				uc.autoRollbackDeploymentTargets(ctx, dep)
+				rolledBack = uc.autoRollbackDeploymentTargets(ctx, dep)
 				nextStatus = domain.DeploymentStatusRolledBack
-				reason = fmt.Sprintf("auto-rollback: wave %d exceeded %d%% failure threshold (%d/%d failed)", dep.CurrentWave, threshold, failed, waveTotal)
+				reason = fmt.Sprintf("auto-rollback: wave %d exceeded %d%% failure threshold (%d/%d failed; %d rolled back)", dep.CurrentWave, threshold, failed, waveTotal, rolledBack)
 			}
 			if err := stagedStore.UpdateDeploymentProgress(ctx, dep.DeploymentID, nextStatus, dep.CurrentWave, reason, now); err != nil {
 				return progressed, err
 			}
 			if uc.Audit != nil {
 				action := "fleet.deployment.paused"
+				details := map[string]string{"reason": reason}
 				if dep.AutoRollback {
 					action = "fleet.deployment.auto_rolled_back"
+					details["rolled_back_count"] = fmt.Sprintf("%d", rolledBack)
 				}
-				uc.Audit(ctx, action, "fleet.deployment", dep.DeploymentID, map[string]string{"reason": reason})
+				uc.Audit(ctx, action, "fleet.deployment", dep.DeploymentID, details)
 			}
 			if uc.OnUpdated != nil {
 				dep.Status = nextStatus
@@ -991,21 +994,25 @@ func evaluateWaveTargets(targets []domain.DeploymentTarget, wave int) (total, se
 	return total, settled, failed, pendingQueue
 }
 
-func (uc DeploymentUseCase) autoRollbackDeploymentTargets(ctx context.Context, dep domain.Deployment) {
+func (uc DeploymentUseCase) autoRollbackDeploymentTargets(ctx context.Context, dep domain.Deployment) int {
 	if uc.Reconciler == nil {
-		return
+		return 0
 	}
+	rolledBack := 0
 	for _, t := range dep.Targets {
 		if t.State != domain.TargetStateDispatched || t.PreviousRevisionID == "" {
 			continue
 		}
-		_, _ = uc.Reconciler.Rollback(ctx, port.RollbackCommand{
+		if _, err := uc.Reconciler.Rollback(ctx, port.RollbackCommand{
 			AgentID:          t.AgentID,
 			TargetRevisionID: t.PreviousRevisionID,
 			ActorID:          "auto-rollback",
 			IdempotencyKey:   fmt.Sprintf("auto-rb-%s-%s", dep.DeploymentID, t.AgentID),
-		})
+		}); err == nil {
+			rolledBack++
+		}
 	}
+	return rolledBack
 }
 
 func truncateTargetError(msg string) string {

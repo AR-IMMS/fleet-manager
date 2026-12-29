@@ -19,7 +19,12 @@ func newQueuedRemoteConfigObserver(
 	dispatcher rolloutport.ReconcilerDispatcher,
 	drift rolloutusecase.DriftReconcilerUseCase,
 	logger *slog.Logger,
+	onStatusProcessed ...func(),
 ) *queuedRemoteConfigObserver {
+	var afterStatus func()
+	if len(onStatusProcessed) > 0 {
+		afterStatus = onStatusProcessed[0]
+	}
 	q := newBoundedEventQueue(
 		"remote_config",
 		defaultObserverQueueCapacity,
@@ -47,6 +52,9 @@ func newQueuedRemoteConfigObserver(
 			}
 			if _, dErr := drift.OnStatusObserved(ctx, notification); dErr != nil && logger != nil {
 				logger.Warn("failed event-driven Policy drift reconcile", "agent_id", report.AgentID.String(), "error", dErr)
+			}
+			if afterStatus != nil {
+				afterStatus()
 			}
 		},
 	)

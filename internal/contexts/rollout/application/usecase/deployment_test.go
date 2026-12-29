@@ -124,7 +124,7 @@ func (s *memDeploymentStore) ListActiveStaged(_ context.Context) ([]domain.Deplo
 	defer s.mu.Unlock()
 	var out []domain.Deployment
 	for _, d := range s.byID {
-		if d.Status == domain.DeploymentStatusScheduled || (d.Status == domain.DeploymentStatusInProgress && d.TotalWaves > 1) {
+		if d.Status == domain.DeploymentStatusScheduled || (d.Status == domain.DeploymentStatusInProgress && (d.TotalWaves > 1 || d.AutoRollback)) {
 			out = append(out, d.Clone())
 		}
 	}
@@ -670,5 +670,67 @@ func TestDeploymentResumeCancelAndListTargets(t *testing.T) {
 	}
 	if !slices.Contains(audits, "fleet.deployment.resumed") || !slices.Contains(audits, "fleet.deployment.cancelled") {
 		t.Fatalf("expected resumed and cancelled audit events, got %v", audits)
+	}
+}
+
+func TestDeploymentUseCase_SingleWaveAutoRollback(t *testing.T) {
+	h1 := strings.Repeat("a", 64)
+	agent1 := "11111111-1111-4111-8111-111111111111"
+	agent2 := "22222222-2222-4222-8222-222222222222"
+	store := newMemDeploymentStore()
+	assignStore := newFakeStore()
+	revs := fakeRevisions{items: map[string]port.RevisionSnapshot{
+		ucRev1ID: {RevisionID: ucRev1ID, SHA256: h1, RawYAML: "receivers:\n  nop:\n"},
+	}}
+	rollbackCalls := 0
+	var auditDetails map[string]string
+	uc := DeploymentUseCase{
+		Revisions:   revs,
+		Deployments: store,
+		Assignments: assignStore,
+		Runner:      &spyDeploymentRunner{},
+		Reconciler: stubReconcilerDispatcher{
+			rollbackFn: func(_ context.Context, _ port.RollbackCommand) (domain.Assignment, error) {
+				rollbackCalls++
+				return domain.Assignment{}, nil
+			},
+		},
+		Audit: func(_ context.Context, action, _, _ string, details map[string]string) {
+			if action == "fleet.deployment.auto_rolled_back" {
+				auditDetails = details
+			}
+		},
+	}
+
+	created, err := uc.Create(context.Background(), CreateDeploymentRequest{
+		RevisionID:              ucRev1ID,
+		TargetAgentIDs:          []string{agent1, agent2},
+		Strategy:                domain.StrategyImmediate,
+		AutoRollback:            true,
+		FailureThresholdPercent: 50,
+		ActorID:                 "ops-1",
+		IdempotencyKey:          "single-wave-rb-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	depID := created.Deployment.DeploymentID
+	_, _ = uc.RecordTargetAssignOutcome(context.Background(), depID, agent1, domain.Assignment{
+		AgentID: agent1, ManagedBy: domain.ManagedByManual, OwnerID: depID, PreviousRevisionID: ucRev2ID,
+	}, nil)
+	_, _ = uc.RecordTargetAssignOutcome(context.Background(), depID, agent2, domain.Assignment{
+		AgentID: agent2, ManagedBy: domain.ManagedByManual, OwnerID: depID, PreviousRevisionID: ucRev2ID,
+	}, nil)
+	_ = assignStore.Upsert(context.Background(), domain.Assignment{
+		AgentID: agent1, DesiredHash: h1, ReportedStatus: "FAILED", LastError: "bad config", UpdatedAt: time.Now().UTC(),
+	})
+
+	progressed, err := uc.AdvanceScheduledAndWaves(context.Background())
+	if err != nil || progressed != 1 {
+		t.Fatalf("expected single-wave auto-rollback to progress, got progressed=%d err=%v", progressed, err)
+	}
+	got, _ := store.GetByID(context.Background(), depID)
+	if got.Status != domain.DeploymentStatusRolledBack || rollbackCalls != 2 || auditDetails["rolled_back_count"] != "2" {
+		t.Fatalf("unexpected rollback state: status=%s calls=%d audit=%v", got.Status, rollbackCalls, auditDetails)
 	}
 }

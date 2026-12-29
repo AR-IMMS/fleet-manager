@@ -336,7 +336,8 @@ func (s *MongoDeploymentStore) UpdateTarget(
 	return fromDeploymentDocWithTargets(updatedHeader, fromTargetDocs([]deploymentTargetDoc{updatedTarget})), true, nil
 }
 
-// ListActiveStaged returns SCHEDULED deployments and IN_PROGRESS deployments with multiple waves.
+// ListActiveStaged returns SCHEDULED deployments, multi-wave IN_PROGRESS deployments,
+// and single-wave IN_PROGRESS deployments with auto_rollback enabled.
 func (s *MongoDeploymentStore) ListActiveStaged(ctx context.Context) ([]domain.Deployment, error) {
 	if s == nil || s.col == nil || s.targetsCol == nil {
 		return nil, domain.ErrStoreUnavailable
@@ -345,6 +346,7 @@ func (s *MongoDeploymentStore) ListActiveStaged(ctx context.Context) ([]domain.D
 		"$or": bson.A{
 			bson.M{"status": string(domain.DeploymentStatusScheduled)},
 			bson.M{"status": string(domain.DeploymentStatusInProgress), "total_waves": bson.M{"$gt": 1}},
+			bson.M{"status": string(domain.DeploymentStatusInProgress), "auto_rollback": true},
 		},
 	}
 	cursor, err := s.col.Find(ctx, filter, options.Find().SetSort(bson.D{{Key: "created_at", Value: 1}}).SetLimit(100))
