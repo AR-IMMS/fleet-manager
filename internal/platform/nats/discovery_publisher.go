@@ -15,15 +15,20 @@ import (
 
 // DiscoveryStackPayload describes one stack or container workload observed by an Agent.
 type DiscoveryStackPayload struct {
-	Stack         string `json:"stack"`
-	Supported     bool   `json:"supported"`
-	Source        string `json:"source"`
-	Confidence    string `json:"confidence"`
-	Name          string `json:"name,omitempty"`
-	Image         string `json:"image,omitempty"`
-	ContainerName string `json:"container_name,omitempty"`
-	EndpointHint  string `json:"endpoint_hint,omitempty"`
-	Ports         []int  `json:"ports,omitempty"`
+	Stack         string   `json:"stack"`
+	Supported     bool     `json:"supported"`
+	Source        string   `json:"source"`
+	Confidence    string   `json:"confidence"`
+	RuntimeEnv    string   `json:"runtime_env,omitempty"`
+	Signals       []string `json:"signals,omitempty"`
+	RuleID        string   `json:"rule_id,omitempty"`
+	Priority      int      `json:"priority,omitempty"`
+	TemplateHint  string   `json:"template_hint,omitempty"`
+	Name          string   `json:"name,omitempty"`
+	Image         string   `json:"image,omitempty"`
+	ContainerName string   `json:"container_name,omitempty"`
+	EndpointHint  string   `json:"endpoint_hint,omitempty"`
+	Ports         []int    `json:"ports,omitempty"`
 }
 
 // DiscoveryTemplateRef describes a recommended monitoring template matching detected stacks.

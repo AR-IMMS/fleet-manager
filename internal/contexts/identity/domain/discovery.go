@@ -26,6 +26,11 @@ var (
 		"postgresql": true,
 		"mongodb":    true,
 		"redis":      true,
+		"mysql":      true,
+		"nginx":      true,
+		"kafka":      true,
+		"clickhouse": true,
+		"rabbitmq":   true,
 		"docker":     true,
 		"host":       true,
 		"unknown":    true,
@@ -34,6 +39,9 @@ var (
 	allowedDiscoverySources = map[string]bool{
 		"docker_container": true,
 		"host_process":     true,
+		"systemd_unit":     true,
+		"listening_port":   true,
+		"config_hint":      true,
 		"tcp_port":         true,
 		"host_baseline":    true,
 	}
@@ -41,20 +49,33 @@ var (
 	allowedDiscoveryConfidence = map[string]bool{
 		"high":   true,
 		"medium": true,
+		"low":    true,
+	}
+
+	allowedDiscoveryRuntimeEnvs = map[string]bool{
+		"":          true,
+		"container": true,
+		"systemd":   true,
+		"host":      true,
 	}
 )
 
 // DetectedStack describes one runtime stack or workload observed on a host.
 type DetectedStack struct {
-	Stack         string `bson:"stack" json:"stack"`
-	Supported     bool   `bson:"supported" json:"supported"`
-	Source        string `bson:"source" json:"source"`
-	Confidence    string `bson:"confidence" json:"confidence"`
-	Name          string `bson:"name,omitempty" json:"name,omitempty"`
-	Image         string `bson:"image,omitempty" json:"image,omitempty"`
-	ContainerName string `bson:"container_name,omitempty" json:"container_name,omitempty"`
-	EndpointHint  string `bson:"endpoint_hint,omitempty" json:"endpoint_hint,omitempty"`
-	Ports         []int  `bson:"ports,omitempty" json:"ports,omitempty"`
+	Stack         string   `bson:"stack" json:"stack"`
+	Supported     bool     `bson:"supported" json:"supported"`
+	Source        string   `bson:"source" json:"source"`
+	Confidence    string   `bson:"confidence" json:"confidence"`
+	RuntimeEnv    string   `bson:"runtime_env,omitempty" json:"runtime_env,omitempty"`
+	Signals       []string `bson:"signals,omitempty" json:"signals,omitempty"`
+	RuleID        string   `bson:"rule_id,omitempty" json:"rule_id,omitempty"`
+	Priority      int      `bson:"priority,omitempty" json:"priority,omitempty"`
+	TemplateHint  string   `bson:"template_hint,omitempty" json:"template_hint,omitempty"`
+	Name          string   `bson:"name,omitempty" json:"name,omitempty"`
+	Image         string   `bson:"image,omitempty" json:"image,omitempty"`
+	ContainerName string   `bson:"container_name,omitempty" json:"container_name,omitempty"`
+	EndpointHint  string   `bson:"endpoint_hint,omitempty" json:"endpoint_hint,omitempty"`
+	Ports         []int    `bson:"ports,omitempty" json:"ports,omitempty"`
 }
 
 // RecommendedTemplate matches a supported detected stack + agent OS to a catalog template.
@@ -82,6 +103,7 @@ func (d *AgentDiscovery) Clone() *AgentDiscovery {
 	stacks := make([]DetectedStack, len(d.DetectedStacks))
 	for i, s := range d.DetectedStacks {
 		s.Ports = slices.Clone(s.Ports)
+		s.Signals = slices.Clone(s.Signals)
 		stacks[i] = s
 	}
 	return &AgentDiscovery{
@@ -120,6 +142,10 @@ func NormalizeAndValidateDiscovery(in AgentDiscovery, now time.Time) (AgentDisco
 		if !allowedDiscoveryConfidence[confidence] {
 			return AgentDiscovery{}, ErrInvalidDiscovery
 		}
+		runtimeEnv := strings.ToLower(strings.TrimSpace(raw.RuntimeEnv))
+		if !allowedDiscoveryRuntimeEnvs[runtimeEnv] {
+			return AgentDiscovery{}, ErrInvalidDiscovery
+		}
 		supported := raw.Supported && stack != "unknown"
 
 		var ports []int
@@ -128,12 +154,30 @@ func NormalizeAndValidateDiscovery(in AgentDiscovery, now time.Time) (AgentDisco
 				ports = append(ports, p)
 			}
 		}
+		var signals []string
+		for _, sig := range raw.Signals {
+			trimmed := boundDiscoveryStr(sig)
+			if trimmed != "" && len(signals) < 16 {
+				signals = append(signals, trimmed)
+			}
+		}
+		priority := raw.Priority
+		if priority < 0 {
+			priority = 0
+		} else if priority > 10000 {
+			priority = 10000
+		}
 
 		out = append(out, DetectedStack{
 			Stack:         stack,
 			Supported:     supported,
 			Source:        source,
 			Confidence:    confidence,
+			RuntimeEnv:    runtimeEnv,
+			Signals:       signals,
+			RuleID:        boundDiscoveryStr(raw.RuleID),
+			Priority:      priority,
+			TemplateHint:  boundDiscoveryStr(raw.TemplateHint),
 			Name:          boundDiscoveryStr(raw.Name),
 			Image:         boundDiscoveryStr(raw.Image),
 			ContainerName: boundDiscoveryStr(raw.ContainerName),
