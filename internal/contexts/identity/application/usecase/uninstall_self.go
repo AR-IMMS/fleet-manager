@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -43,12 +44,16 @@ type EnrollmentNodeLookup interface {
 }
 
 // SelfUninstallAgentUseCase revokes an enrolled Agent initiated by agentctl uninstall,
-// disconnects live OpAMP sessions, and emits fleet.agent.uninstalled + audit events.
+// disconnects live OpAMP sessions, persists a durable uninstall outbox record in the
+// same MongoDB transaction, and publishes fleet.agent.uninstalled + audit events.
 type SelfUninstallAgentUseCase struct {
 	Revoke        RevokeAgentUseCase
 	NodeLookup    EnrollmentNodeLookup
+	OutboxStore   port.UninstallEventStore
+	Publisher     port.UninstallEventPublisher
 	OnUninstalled func(ctx context.Context, evt SelfUninstallEvent)
 	Audit         func(ctx context.Context, action, resourceType, resourceID, detail string)
+	Logger        *slog.Logger
 	Now           func() time.Time
 }
 
@@ -77,28 +82,72 @@ func (u SelfUninstallAgentUseCase) Execute(ctx context.Context, req SelfUninstal
 		}
 	}
 
-	if err := u.Revoke.Execute(ctx, port.RevokeAgentCommand{
-		AgentID:      agentID,
-		EnrollmentID: enrollmentID,
-		NodeID:       nodeID,
-		Reason:       reason,
-	}); err != nil {
-		return SelfUninstallResult{}, err
-	}
-
 	nowFn := u.Now
 	if nowFn == nil {
 		nowFn = time.Now
 	}
 	occurredAt := nowFn().UTC()
+	agentVersion := strings.TrimSpace(req.AgentVersion)
 
-	if u.OnUninstalled != nil {
+	var outboxInput *port.UninstallOutboxInput
+	if u.OutboxStore != nil || u.Publisher != nil {
+		outboxInput = &port.UninstallOutboxInput{
+			Reason:       reason,
+			AgentVersion: agentVersion,
+			Purge:        req.Purge,
+			OccurredAt:   occurredAt,
+		}
+	}
+
+	if err := u.Revoke.Execute(ctx, port.RevokeAgentCommand{
+		AgentID:         agentID,
+		EnrollmentID:    enrollmentID,
+		NodeID:          nodeID,
+		Reason:          reason,
+		UninstallOutbox: outboxInput,
+	}); err != nil {
+		return SelfUninstallResult{}, err
+	}
+
+	if u.Logger != nil {
+		u.Logger.InfoContext(ctx, "agent self-uninstall revoked",
+			"agent_id", agentID,
+			"enrollment_id", enrollmentID,
+			"node_id", nodeID,
+			"purge", req.Purge,
+			"reason", reason,
+			"agent_version", agentVersion,
+		)
+	}
+
+	if u.Publisher != nil {
+		rec := port.UninstallEventRecord{
+			EnrollmentID: enrollmentID,
+			AgentID:      agentID,
+			NodeID:       nodeID,
+			Reason:       reason,
+			AgentVersion: agentVersion,
+			Purge:        req.Purge,
+			OccurredAt:   occurredAt,
+		}
+		if err := u.Publisher.PublishAgentUninstalled(ctx, rec); err != nil {
+			if u.Logger != nil {
+				u.Logger.WarnContext(ctx, "immediate fleet.agent.uninstalled publish failed; outbox sweeper will retry",
+					"agent_id", agentID, "enrollment_id", enrollmentID, "error", err)
+			}
+		} else if u.OutboxStore != nil {
+			if markErr := u.OutboxStore.MarkUninstallEventPublished(ctx, enrollmentID, nowFn().UTC()); markErr != nil && u.Logger != nil {
+				u.Logger.WarnContext(ctx, "failed to mark uninstall outbox published",
+					"agent_id", agentID, "enrollment_id", enrollmentID, "error", markErr)
+			}
+		}
+	} else if u.OnUninstalled != nil {
 		u.OnUninstalled(ctx, SelfUninstallEvent{
 			AgentID:      agentID,
 			EnrollmentID: enrollmentID,
 			NodeID:       nodeID,
 			Reason:       reason,
-			AgentVersion: strings.TrimSpace(req.AgentVersion),
+			AgentVersion: agentVersion,
 			Purge:        req.Purge,
 			OccurredAt:   occurredAt,
 		})

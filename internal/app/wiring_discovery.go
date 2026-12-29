@@ -9,7 +9,7 @@ import (
 
 	configport "github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/application/port"
 	configcatalog "github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/infrastructure/catalog"
-	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/usecase"
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 	platformnats "github.com/AR-IMMS/fleet-manager/internal/platform/nats"
 )
@@ -36,9 +36,7 @@ func (r catalogTemplateRecommender) Recommend(ctx context.Context, stacks []stri
 		if !wanted[strings.ToLower(strings.TrimSpace(tpl.Stack))] {
 			continue
 		}
-		if len(tpl.Platforms) > 0 && targetOS != "" && !slices.ContainsFunc(tpl.Platforms, func(p string) bool {
-			return strings.EqualFold(strings.TrimSpace(p), targetOS)
-		}) {
+		if !templateMatchesPlatform(tpl.Platforms, targetOS) {
 			continue
 		}
 		out = append(out, domain.RecommendedTemplate{
@@ -51,31 +49,46 @@ func (r catalogTemplateRecommender) Recommend(ctx context.Context, stacks []stri
 	return out, nil
 }
 
-func agentUninstalledEmitFunc(natsClient *platformnats.Client, logger *slog.Logger) func(context.Context, usecase.SelfUninstallEvent) {
-	return func(ctx context.Context, evt usecase.SelfUninstallEvent) {
-		if natsClient == nil {
-			return
-		}
-		msg, err := platformnats.BuildAgentUninstalledEvent(platformnats.AgentUninstalledPayload{
-			AgentID:      evt.AgentID,
-			EnrollmentID: evt.EnrollmentID,
-			NodeID:       evt.NodeID,
-			Reason:       evt.Reason,
-			AgentVersion: evt.AgentVersion,
-			Purge:        evt.Purge,
-		}, evt.OccurredAt)
-		if err != nil {
-			if logger != nil {
-				logger.Warn("failed to build agent uninstalled event", "agent_id", evt.AgentID, "error", err)
-			}
-			return
-		}
-		pubCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
-		if pubErr := natsClient.PublishAgentUninstalled(pubCtx, msg); pubErr != nil && logger != nil {
-			logger.Warn("failed to publish fleet.agent.uninstalled", "agent_id", evt.AgentID, "error", pubErr)
-		}
+func templateMatchesPlatform(platforms []string, targetOS string) bool {
+	if len(platforms) == 0 {
+		return true
 	}
+	if targetOS == "" {
+		hasLinux := slices.ContainsFunc(platforms, func(p string) bool {
+			return strings.EqualFold(strings.TrimSpace(p), "linux")
+		})
+		hasWindows := slices.ContainsFunc(platforms, func(p string) bool {
+			return strings.EqualFold(strings.TrimSpace(p), "windows")
+		})
+		return hasLinux && hasWindows
+	}
+	return slices.ContainsFunc(platforms, func(p string) bool {
+		return strings.EqualFold(strings.TrimSpace(p), targetOS)
+	})
+}
+
+type natsUninstallEventPublisher struct {
+	natsClient *platformnats.Client
+}
+
+func (p natsUninstallEventPublisher) PublishAgentUninstalled(ctx context.Context, evt port.UninstallEventRecord) error {
+	if p.natsClient == nil {
+		return nil
+	}
+	msg, err := platformnats.BuildAgentUninstalledEvent(platformnats.AgentUninstalledPayload{
+		AgentID:      evt.AgentID,
+		EnrollmentID: evt.EnrollmentID,
+		NodeID:       evt.NodeID,
+		Reason:       evt.Reason,
+		AgentVersion: evt.AgentVersion,
+		Purge:        evt.Purge,
+	}, evt.OccurredAt)
+	if err != nil {
+		return err
+	}
+	pubCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	return p.natsClient.PublishAgentUninstalled(pubCtx, msg)
 }
 
 func agentDiscoveryEmitFunc(natsClient *platformnats.Client, logger *slog.Logger) func(context.Context, domain.AgentID, domain.AgentDiscovery) {
