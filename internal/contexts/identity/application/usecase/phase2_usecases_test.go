@@ -123,3 +123,88 @@ func TestRecordDiscoveryUseCaseRecommendsAndEmits(t *testing.T) {
 		t.Fatalf("unexpected recommendations: %+v", res.RecommendedTemplates)
 	}
 }
+
+func TestSelfUninstallAgentUseCasePersistsOutboxAndHandlesPublishFailure(t *testing.T) {
+	store := &stubRevokeStore{}
+	outboxStore := &stubUninstallEventStore{}
+	pub := &stubUninstallPublisher{failFirst: true}
+	uc := SelfUninstallAgentUseCase{
+		Revoke:      RevokeAgentUseCase{Store: store},
+		NodeLookup:  stubNodeLookup{nodeID: "node-outbox"},
+		OutboxStore: outboxStore,
+		Publisher:   pub,
+	}
+
+	_, err := uc.Execute(context.Background(), SelfUninstallRequest{
+		AgentID:      "11111111-1111-4111-8111-111111111111",
+		EnrollmentID: "22222222-2222-4222-8222-222222222222",
+		Purge:        true,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(store.cmds) != 1 || store.cmds[0].UninstallOutbox == nil || !store.cmds[0].UninstallOutbox.Purge {
+		t.Fatalf("expected UninstallOutbox persisted in Revoke command, got %+v", store.cmds)
+	}
+	if len(outboxStore.published) != 0 {
+		t.Fatalf("must not mark published when immediate publish fails: %v", outboxStore.published)
+	}
+
+	_, err = uc.Execute(context.Background(), SelfUninstallRequest{
+		AgentID:      "11111111-1111-4111-8111-111111111111",
+		EnrollmentID: "33333333-3333-4333-8333-333333333333",
+		Purge:        false,
+	})
+	if err != nil {
+		t.Fatalf("unexpected second error: %v", err)
+	}
+	if len(outboxStore.published) != 1 || outboxStore.published[0] != "33333333-3333-4333-8333-333333333333" {
+		t.Fatalf("expected immediate publish to mark outbox published, got %v", outboxStore.published)
+	}
+}
+
+type capturingRecommender struct {
+	lastOS string
+}
+
+func (c *capturingRecommender) Recommend(_ context.Context, _ []string, osPlatform string) ([]domain.RecommendedTemplate, error) {
+	c.lastOS = osPlatform
+	return nil, nil
+}
+
+func TestRecordDiscoveryUseCasePrefersReportedOSAndDoesNotDefaultToLinux(t *testing.T) {
+	agentID, err := domain.ParseAgentID("11111111-1111-4111-8111-111111111111")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := &capturingRecommender{}
+	uc := RecordDiscoveryUseCase{
+		Store:       &stubDiscoveryStore{os: ""},
+		Recommender: rec,
+	}
+
+	if _, err := uc.Execute(context.Background(), agentID, domain.AgentDiscovery{
+		OS:           "windows",
+		DockerAccess: "unavailable",
+		DetectedStacks: []domain.DetectedStack{
+			{Stack: "host", Supported: true, Source: "host_baseline", Confidence: "high"},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if rec.lastOS != "windows" {
+		t.Fatalf("got osPlatform=%q, want windows", rec.lastOS)
+	}
+
+	if _, err := uc.Execute(context.Background(), agentID, domain.AgentDiscovery{
+		DockerAccess: "unavailable",
+		DetectedStacks: []domain.DetectedStack{
+			{Stack: "host", Supported: true, Source: "host_baseline", Confidence: "high"},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if rec.lastOS != "" {
+		t.Fatalf("expected empty osPlatform when unknown, got %q", rec.lastOS)
+	}
+}

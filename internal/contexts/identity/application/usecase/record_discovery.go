@@ -54,13 +54,10 @@ func (u RecordDiscoveryUseCase) Execute(ctx context.Context, agentID domain.Agen
 		return RecordDiscoveryResult{}, err
 	}
 
-	osPlatform := "linux"
-	if detectedOS, osErr := u.Store.LoadAgentOS(ctx, agentID); osErr == nil {
-		lower := strings.ToLower(strings.TrimSpace(detectedOS))
-		if strings.Contains(lower, "win") {
-			osPlatform = "windows"
-		} else if strings.Contains(lower, "linux") {
-			osPlatform = "linux"
+	osPlatform := normalizePlatformOS(normalized.OS)
+	if osPlatform == "" {
+		if detectedOS, osErr := u.Store.LoadAgentOS(ctx, agentID); osErr == nil {
+			osPlatform = normalizePlatformOS(detectedOS)
 		}
 	}
 
@@ -99,4 +96,18 @@ func (u RecordDiscoveryUseCase) Execute(ctx context.Context, agentID domain.Agen
 		UnknownCount:         unknownCount,
 		RecommendedTemplates: normalized.RecommendedTemplates,
 	}, nil
+}
+
+func normalizePlatformOS(raw string) string {
+	lower := strings.ToLower(strings.TrimSpace(raw))
+	switch {
+	case strings.Contains(lower, "win"):
+		return "windows"
+	case strings.Contains(lower, "linux"):
+		return "linux"
+	case strings.Contains(lower, "darwin") || strings.Contains(lower, "mac"):
+		return "darwin"
+	default:
+		return ""
+	}
 }
