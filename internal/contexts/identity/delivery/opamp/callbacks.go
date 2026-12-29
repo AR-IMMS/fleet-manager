@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"reflect"
 	"strings"
@@ -13,6 +15,7 @@ import (
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/session"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
+	"github.com/gorilla/websocket"
 	"github.com/open-telemetry/opamp-go/protobufs"
 	"github.com/open-telemetry/opamp-go/server/types"
 )
@@ -260,8 +263,12 @@ func (h *CallbackAdapter) connectionCallbacks(
 			_ types.Connection,
 			_ int,
 			_ []byte,
-			_ error,
+			err error,
 		) {
+			if isExpectedOpAMPReadClose(err) {
+				logger.Debug("OpAMP connection read closed")
+				return
+			}
 			// Raw message bytes and parser errors may contain sensitive input.
 			logger.Warn("OpAMP message could not be decoded")
 		},
@@ -296,6 +303,25 @@ func bearerCredential(header http.Header) (string, bool) {
 	}
 
 	return parts[1], true
+}
+
+func isExpectedOpAMPReadClose(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, io.EOF) ||
+		errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, net.ErrClosed) ||
+		errors.Is(err, context.Canceled) {
+		return true
+	}
+	return websocket.IsCloseError(
+		err,
+		websocket.CloseNormalClosure,
+		websocket.CloseGoingAway,
+		websocket.CloseNoStatusReceived,
+		websocket.CloseAbnormalClosure,
+	)
 }
 
 // unauthorized returns the same response for missing and rejected credentials.

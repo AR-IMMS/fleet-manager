@@ -375,6 +375,9 @@ func (uc DeploymentUseCase) ListTargets(ctx context.Context, query port.Deployme
 				if t.State == domain.TargetStateDispatched {
 					if a, ok := chunkAssignments[t.AgentID]; ok {
 						t.AssignmentState = a.DeriveState()
+						if !a.UpdatedAt.IsZero() && a.UpdatedAt.After(t.UpdatedAt) {
+							t.UpdatedAt = a.UpdatedAt
+						}
 						if a.LastError != "" {
 							t.LastError = a.LastError
 						}
@@ -404,6 +407,9 @@ func (uc DeploymentUseCase) ListTargets(ctx context.Context, query port.Deployme
 			active, hasActive := assignments[matched[i].AgentID]
 			if hasActive {
 				matched[i].AssignmentState = active.DeriveState()
+				if !active.UpdatedAt.IsZero() && active.UpdatedAt.After(matched[i].UpdatedAt) {
+					matched[i].UpdatedAt = active.UpdatedAt
+				}
 				if active.LastError != "" {
 					matched[i].LastError = active.LastError
 				}

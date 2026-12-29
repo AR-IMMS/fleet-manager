@@ -89,10 +89,42 @@ func (s *MongoEnrollmentStore) revokeAgentInTransaction(ctx context.Context, cmd
 	if nodeID == "" {
 		nodeID = enrollment.NodeID
 	}
+	if cmd.UninstallOutbox != nil {
+		if err := s.insertUninstallOutboxInTransaction(ctx, cmd.EnrollmentID, cmd.AgentID, nodeID, *cmd.UninstallOutbox); err != nil {
+			return err
+		}
+	}
 	if nodeID != "" {
 		return s.cancelPendingNodeInvitations(ctx, nodeID)
 	}
 	return nil
+}
+
+func (s *MongoEnrollmentStore) insertUninstallOutboxInTransaction(
+	ctx context.Context,
+	enrollmentID, agentID, nodeID string,
+	outbox port.UninstallOutboxInput,
+) error {
+	setOnInsert := bson.M{
+		"_id":         enrollmentID,
+		"agent_id":    agentID,
+		"reason":      outbox.Reason,
+		"purge":       outbox.Purge,
+		"occurred_at": outbox.OccurredAt.UTC(),
+	}
+	if nodeID != "" {
+		setOnInsert["node_id"] = nodeID
+	}
+	if outbox.AgentVersion != "" {
+		setOnInsert["agent_version"] = outbox.AgentVersion
+	}
+	_, err := s.database.Collection(uninstallOutboxCollectionName).UpdateOne(
+		ctx,
+		bson.M{"_id": enrollmentID},
+		bson.M{"$setOnInsert": setOnInsert},
+		options.UpdateOne().SetUpsert(true),
+	)
+	return err
 }
 
 // cancelPendingNodeInvitations invalidates pre-revoke invitations and deletes

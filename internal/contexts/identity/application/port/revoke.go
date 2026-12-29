@@ -2,18 +2,29 @@ package port
 
 import (
 	"context"
+	"time"
 
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 )
+
+// UninstallOutboxInput requests durable persistence of a fleet.agent.uninstalled
+// outbox event inside the same MongoDB transaction as revocation.
+type UninstallOutboxInput struct {
+	Reason       string
+	AgentVersion string
+	Purge        bool
+	OccurredAt   time.Time
+}
 
 // RevokeAgentCommand revokes an exact enrolled agent generation and its credentials
 // and/or cancels any pending invitations for a Node.
 // AgentID and EnrollmentID may both be empty when NodeID only has PENDING invitations.
 type RevokeAgentCommand struct {
-	AgentID      string
-	EnrollmentID string
-	NodeID       string
-	Reason       string
+	AgentID         string
+	EnrollmentID    string
+	NodeID          string
+	Reason          string
+	UninstallOutbox *UninstallOutboxInput
 }
 
 // RevokeAgentStore commits enrollment/credential revocation and pending invitation

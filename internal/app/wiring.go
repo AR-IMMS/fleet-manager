@@ -330,10 +330,12 @@ func wireRuntime(
 				},
 			},
 			SelfUninstall: &usecase.SelfUninstallAgentUseCase{
-				Revoke:        revokeUseCase,
-				NodeLookup:    discoveryStore,
-				OnUninstalled: agentUninstalledEmitFunc(runtime.natsClient, logger),
-				Audit:         selfUninstallAudit,
+				Revoke:      revokeUseCase,
+				NodeLookup:  discoveryStore,
+				OutboxStore: enrollmentStore,
+				Publisher:   natsUninstallEventPublisher{natsClient: runtime.natsClient},
+				Audit:       selfUninstallAudit,
+				Logger:      logger,
 			},
 			RecordDiscovery: &usecase.RecordDiscoveryUseCase{
 				Store:       discoveryStore,
@@ -526,6 +528,28 @@ func wireRuntime(
 				cancelSweeper()
 				select {
 				case <-sweeperDone:
+					return nil
+				case <-stopCtx.Done():
+					return stopCtx.Err()
+				}
+			})
+
+			uninstallSweeperCtx, cancelUninstallSweeper := context.WithCancel(ctx)
+			uninstallSweeperDone := make(chan struct{})
+			uninstallSweeper := usecase.UninstallEventSweeper{
+				Store:     enrollmentStore,
+				Publisher: natsUninstallEventPublisher{natsClient: runtime.natsClient},
+				IsLeader:  isLeader,
+				Logger:    logger,
+			}
+			go func() {
+				defer close(uninstallSweeperDone)
+				uninstallSweeper.Run(uninstallSweeperCtx)
+			}()
+			resources.add("uninstall event sweeper", func(stopCtx context.Context) error {
+				cancelUninstallSweeper()
+				select {
+				case <-uninstallSweeperDone:
 					return nil
 				case <-stopCtx.Done():
 					return stopCtx.Err()

@@ -464,6 +464,9 @@ func EnrichDeploymentWithAssignments(dep *Deployment, assignments map[string]Ass
 		}
 		if a, ok := assignments[dep.Targets[i].AgentID]; ok {
 			dep.Targets[i].AssignmentState = a.DeriveState()
+			if !a.UpdatedAt.IsZero() && a.UpdatedAt.After(dep.Targets[i].UpdatedAt) {
+				dep.Targets[i].UpdatedAt = a.UpdatedAt
+			}
 			if a.LastError != "" {
 				dep.Targets[i].LastError = a.LastError
 			}

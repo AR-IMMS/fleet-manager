@@ -21,6 +21,7 @@ func supportCollectionNames() []string {
 		invitationsCollectionName,
 		invitationEscrowName,
 		attemptsCollectionName,
+		uninstallOutboxCollectionName,
 	}
 }
 

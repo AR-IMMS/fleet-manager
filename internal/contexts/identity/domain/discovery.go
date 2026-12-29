@@ -67,6 +67,7 @@ type RecommendedTemplate struct {
 
 // AgentDiscovery is the persisted secret-free host stack auto-discovery snapshot.
 type AgentDiscovery struct {
+	OS                   string                `bson:"os,omitempty" json:"os,omitempty"`
 	DockerAccess         string                `bson:"docker_access" json:"docker_access"`
 	DetectedStacks       []DetectedStack       `bson:"detected_stacks" json:"detected_stacks"`
 	RecommendedTemplates []RecommendedTemplate `bson:"recommended_templates" json:"recommended_templates"`
@@ -84,6 +85,7 @@ func (d *AgentDiscovery) Clone() *AgentDiscovery {
 		stacks[i] = s
 	}
 	return &AgentDiscovery{
+		OS:                   d.OS,
 		DockerAccess:         d.DockerAccess,
 		DetectedStacks:       stacks,
 		RecommendedTemplates: slices.Clone(d.RecommendedTemplates),
@@ -146,11 +148,28 @@ func NormalizeAndValidateDiscovery(in AgentDiscovery, now time.Time) (AgentDisco
 	}
 
 	return AgentDiscovery{
+		OS:                   normalizeDiscoveryOS(in.OS),
 		DockerAccess:         access,
 		DetectedStacks:       out,
 		RecommendedTemplates: []RecommendedTemplate{},
 		ScannedAt:            scannedAt,
 	}, nil
+}
+
+func normalizeDiscoveryOS(raw string) string {
+	lower := strings.ToLower(strings.TrimSpace(raw))
+	switch {
+	case lower == "":
+		return ""
+	case strings.Contains(lower, "win"):
+		return "windows"
+	case strings.Contains(lower, "linux"):
+		return "linux"
+	case strings.Contains(lower, "darwin") || strings.Contains(lower, "mac"):
+		return "darwin"
+	default:
+		return boundDiscoveryStr(lower)
+	}
 }
 
 // SupportedStacks returns the unique sorted supported stack IDs in a discovery report.

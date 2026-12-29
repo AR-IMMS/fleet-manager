@@ -370,6 +370,7 @@ func TestDeploymentUseCaseDynamicAssignmentJoinAndSkippedOutcomes(t *testing.T) 
 	_, _ = uc.RecordTargetAssignOutcome(context.Background(), depID, agentC, domain.Assignment{}, domain.ErrAgentOffline)
 
 	// Persist CONVERGED assignment for agentA -> Get & List should join live state -> COMPLETED!
+	convergedAt := time.Date(2099, 12, 29, 10, 0, 0, 0, time.UTC)
 	_ = assignStore.Upsert(context.Background(), domain.Assignment{
 		AgentID:         agentA,
 		EnrollmentID:    "enroll-a",
@@ -379,6 +380,7 @@ func TestDeploymentUseCaseDynamicAssignmentJoinAndSkippedOutcomes(t *testing.T) 
 		ReportedHash:    h1,
 		ReportedStatus:  "APPLIED",
 		ReportedHealthy: true,
+		UpdatedAt:       convergedAt,
 	})
 
 	got, err := uc.Get(context.Background(), depID)
@@ -390,6 +392,9 @@ func TestDeploymentUseCaseDynamicAssignmentJoinAndSkippedOutcomes(t *testing.T) 
 	}
 	if got.Targets[0].State != domain.TargetStateDispatched || got.Targets[0].AssignmentState != domain.AssignmentStateConverged {
 		t.Fatalf("expected target 0 DISPATCHED+CONVERGED, got %+v", got.Targets[0])
+	}
+	if !got.Targets[0].UpdatedAt.Equal(convergedAt) {
+		t.Fatalf("expected target UpdatedAt to advance to %s, got %s", convergedAt, got.Targets[0].UpdatedAt)
 	}
 	if got.Targets[1].SkipReason != domain.SkipReasonOwnedByManual || got.Targets[2].SkipReason != domain.SkipReasonAgentNotFoundOrRevoked {
 		t.Fatalf("unexpected skip reasons: %+v", got.Targets)

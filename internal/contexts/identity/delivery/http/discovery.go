@@ -17,6 +17,7 @@ type DiscoveryHandler struct {
 }
 
 type discoveryRequest struct {
+	OS             string                 `json:"os,omitempty"`
 	DockerAccess   string                 `json:"docker_access"`
 	DetectedStacks []domain.DetectedStack `json:"detected_stacks"`
 	ScannedAt      time.Time              `json:"scanned_at,omitempty"`
@@ -43,6 +44,7 @@ func (h *DiscoveryHandler) recordDiscovery(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	result, err := h.useCase.Execute(r.Context(), principal.AgentID(), domain.AgentDiscovery{
+		OS:             req.OS,
 		DockerAccess:   req.DockerAccess,
 		DetectedStacks: req.DetectedStacks,
 		ScannedAt:      req.ScannedAt,
