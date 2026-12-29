@@ -411,6 +411,48 @@ func (s *MongoDeploymentStore) UpdateDeploymentProgress(
 	return nil
 }
 
+// CompareAndUpdateProgress updates deployment status/current_wave only when expectedStatus
+// and expectedWave match, preventing concurrent wave sweeps or operator cancels from racing.
+func (s *MongoDeploymentStore) CompareAndUpdateProgress(
+	ctx context.Context,
+	deploymentID string,
+	expectedStatus domain.DeploymentStatus,
+	expectedWave int,
+	status domain.DeploymentStatus,
+	currentWave int,
+	pausedReason string,
+	updatedAt time.Time,
+) (bool, error) {
+	if s == nil || s.col == nil {
+		return false, domain.ErrStoreUnavailable
+	}
+	ts := updatedAt.UTC().Truncate(time.Millisecond)
+	if ts.IsZero() {
+		ts = time.Now().UTC().Truncate(time.Millisecond)
+	}
+	setFields := bson.M{
+		"status":       string(status),
+		"current_wave": currentWave,
+		"updated_at":   ts,
+	}
+	update := bson.M{"$set": setFields}
+	if pausedReason != "" {
+		setFields["paused_reason"] = pausedReason
+	} else {
+		update["$unset"] = bson.M{"paused_reason": ""}
+	}
+	filter := bson.M{
+		"_id":          deploymentID,
+		"status":       string(expectedStatus),
+		"current_wave": expectedWave,
+	}
+	res, err := s.col.UpdateOne(ctx, filter, update)
+	if err != nil {
+		return false, fmt.Errorf("%w: compare-and-update deployment progress: %v", domain.ErrStoreUnavailable, err)
+	}
+	return res.MatchedCount > 0, nil
+}
+
 // CancelDeployment atomically transitions a non-terminal Deployment to CANCELLED and marks
 // all QUEUED targets as SKIPPED (DEPLOYMENT_CANCELLED), preserving DISPATCHED targets.
 func (s *MongoDeploymentStore) CancelDeployment(ctx context.Context, deploymentID string, updatedAt time.Time) (domain.Deployment, error) {

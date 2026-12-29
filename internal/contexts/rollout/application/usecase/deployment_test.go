@@ -433,6 +433,9 @@ func TestDeploymentUseCase_CanaryWaveScheduledAndAutoRollback(t *testing.T) {
 		Assignments: assignStore,
 		Runner:      runner,
 		Reconciler: stubReconcilerDispatcher{
+			getFn: func(ctx context.Context, agentID string) (domain.Assignment, error) {
+				return assignStore.GetByAgentID(ctx, agentID)
+			},
 			rollbackFn: func(_ context.Context, cmd port.RollbackCommand) (domain.Assignment, error) {
 				rbCalls++
 				return domain.Assignment{AgentID: cmd.AgentID, DesiredRevisionID: cmd.TargetRevisionID}, nil
@@ -683,6 +686,7 @@ func TestDeploymentUseCase_SingleWaveAutoRollback(t *testing.T) {
 		ucRev1ID: {RevisionID: ucRev1ID, SHA256: h1, RawYAML: "receivers:\n  nop:\n"},
 	}}
 	rollbackCalls := 0
+	var depID string
 	var auditDetails map[string]string
 	uc := DeploymentUseCase{
 		Revisions:   revs,
@@ -690,6 +694,13 @@ func TestDeploymentUseCase_SingleWaveAutoRollback(t *testing.T) {
 		Assignments: assignStore,
 		Runner:      &spyDeploymentRunner{},
 		Reconciler: stubReconcilerDispatcher{
+			getFn: func(_ context.Context, agentID string) (domain.Assignment, error) {
+				return domain.Assignment{
+					AgentID:   agentID,
+					ManagedBy: domain.ManagedByManual,
+					OwnerID:   depID,
+				}, nil
+			},
 			rollbackFn: func(_ context.Context, _ port.RollbackCommand) (domain.Assignment, error) {
 				rollbackCalls++
 				return domain.Assignment{}, nil
@@ -714,7 +725,7 @@ func TestDeploymentUseCase_SingleWaveAutoRollback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	depID := created.Deployment.DeploymentID
+	depID = created.Deployment.DeploymentID
 	_, _ = uc.RecordTargetAssignOutcome(context.Background(), depID, agent1, domain.Assignment{
 		AgentID: agent1, ManagedBy: domain.ManagedByManual, OwnerID: depID, PreviousRevisionID: ucRev2ID,
 	}, nil)
@@ -732,5 +743,33 @@ func TestDeploymentUseCase_SingleWaveAutoRollback(t *testing.T) {
 	got, _ := store.GetByID(context.Background(), depID)
 	if got.Status != domain.DeploymentStatusRolledBack || rollbackCalls != 2 || auditDetails["rolled_back_count"] != "2" {
 		t.Fatalf("unexpected rollback state: status=%s calls=%d audit=%v", got.Status, rollbackCalls, auditDetails)
+	}
+
+	// Verify settled single-wave AutoRollback deployment transitions to COMPLETED (no ListActiveStaged starvation).
+	createdOK, err := uc.Create(context.Background(), CreateDeploymentRequest{
+		RevisionID:              ucRev1ID,
+		TargetAgentIDs:          []string{agent1},
+		Strategy:                domain.StrategyImmediate,
+		AutoRollback:            true,
+		FailureThresholdPercent: 50,
+		ActorID:                 "ops-1",
+		IdempotencyKey:          "single-wave-ok-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	okDepID := createdOK.Deployment.DeploymentID
+	_, _ = uc.RecordTargetAssignOutcome(context.Background(), okDepID, agent1, domain.Assignment{
+		AgentID: agent1, ManagedBy: domain.ManagedByManual, OwnerID: okDepID, PreviousRevisionID: ucRev2ID,
+	}, nil)
+	_ = assignStore.Upsert(context.Background(), domain.Assignment{
+		AgentID: agent1, DesiredHash: h1, ReportedHash: h1, ReportedStatus: "APPLIED", ReportedHealthy: true, UpdatedAt: time.Now().UTC(),
+	})
+	if _, err := uc.AdvanceScheduledAndWaves(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	gotOK, _ := store.GetByID(context.Background(), okDepID)
+	if gotOK.Status != domain.DeploymentStatusCompleted {
+		t.Fatalf("expected settled single-wave AutoRollback deployment COMPLETED, got %s", gotOK.Status)
 	}
 }

@@ -10,10 +10,13 @@ func TestRunLocalBenchZeroErrorsAndShardedSubCount(t *testing.T) {
 	if report.Errors != 0 {
 		t.Fatalf("expected 0 errors, got %d", report.Errors)
 	}
-	if report.NATSSubsPerReplicaSharded != 1 {
-		t.Fatalf("expected 1 sharded sub per replica, got %d", report.NATSSubsPerReplicaSharded)
+	if report.MeasuredSubsWithoutNATS != 0 {
+		t.Fatalf("expected 0 subs without NATS conn, got %d", report.MeasuredSubsWithoutNATS)
 	}
-	if report.NATSSubsPerReplicaLegacy != 100 {
-		t.Fatalf("expected 100 legacy subs per replica, got %d", report.NATSSubsPerReplicaLegacy)
+	if report.ExpectedShardedSubsPerRep != 1 {
+		t.Fatalf("expected 1 sharded sub per replica, got %d", report.ExpectedShardedSubsPerRep)
+	}
+	if report.ExpectedLegacySubsPerRep != 100 {
+		t.Fatalf("expected 100 legacy subs per replica, got %d", report.ExpectedLegacySubsPerRep)
 	}
 }

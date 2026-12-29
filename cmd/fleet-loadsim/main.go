@@ -1,4 +1,4 @@
-// Command fleet-loadsim benchmarks replica-sharded NATS KV routing and concurrent
+// Command fleet-loadsim benchmarks replica-sharded route binding and concurrent
 // OpAMP connections for high-scale fleet-manager capacity testing.
 package main
 
@@ -10,12 +10,13 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"os/signal"
 	"slices"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
-	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/session"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 	identitynats "github.com/AR-IMMS/fleet-manager/internal/contexts/identity/infrastructure/nats"
@@ -24,20 +25,21 @@ import (
 )
 
 type benchReport struct {
-	Mode                       string  `json:"mode"`
-	Agents                     int     `json:"agents"`
-	Replicas                   int     `json:"replicas"`
-	Concurrency                int     `json:"concurrency"`
-	NATSSubsPerReplicaSharded  int     `json:"nats_subscriptions_per_replica_sharded"`
-	NATSSubsPerReplicaLegacy   int     `json:"nats_subscriptions_per_replica_legacy"`
-	BindTotalMS                float64 `json:"bind_total_ms"`
-	BindP95MS                  float64 `json:"bind_p95_ms"`
-	LookupTotalMS              float64 `json:"lookup_total_ms"`
-	LookupP95MS                float64 `json:"lookup_p95_ms"`
-	DialP95MS                  float64 `json:"dial_p95_ms,omitempty"`
-	Connected                  int64   `json:"connected,omitempty"`
-	Errors                     int64   `json:"errors"`
-	DurationMS                 float64 `json:"duration_ms"`
+	Mode                        string  `json:"mode"`
+	Agents                      int     `json:"agents"`
+	Replicas                    int     `json:"replicas"`
+	Concurrency                 int     `json:"concurrency"`
+	MeasuredSubsWithoutNATS     int     `json:"measured_subs_without_nats"`
+	ExpectedShardedSubsPerRep   int     `json:"expected_nats_subs_per_replica_sharded"`
+	ExpectedLegacySubsPerRep    int     `json:"expected_nats_subs_per_replica_legacy"`
+	BindTotalMS                 float64 `json:"bind_total_ms"`
+	BindP95MS                   float64 `json:"bind_p95_ms"`
+	LookupTotalMS               float64 `json:"lookup_total_ms"`
+	LookupP95MS                 float64 `json:"lookup_p95_ms"`
+	DialP95MS                   float64 `json:"dial_p95_ms,omitempty"`
+	Connected                   int64   `json:"connected,omitempty"`
+	Errors                      int64   `json:"errors"`
+	DurationMS                  float64 `json:"duration_ms"`
 }
 
 type memRouteDir struct {
@@ -127,7 +129,6 @@ func runLocalBench(agents, replicas, concurrency int) (benchReport, error) {
 		ids[i] = id
 	}
 
-	// Benchmark concurrent route binding across R replicas.
 	bindDurations := make([]time.Duration, agents)
 	var errCount atomic.Int64
 	bindStart := time.Now()
@@ -138,7 +139,6 @@ func runLocalBench(agents, replicas, concurrency int) (benchReport, error) {
 	})
 	bindTotal := time.Since(bindStart)
 
-	// Benchmark concurrent cross-replica route lookups & unbinds.
 	lookupDurations := make([]time.Duration, agents)
 	lookupStart := time.Now()
 	runParallel(agents, concurrency, func(i int) {
@@ -152,6 +152,10 @@ func runLocalBench(agents, replicas, concurrency int) (benchReport, error) {
 	})
 	lookupTotal := time.Since(lookupStart)
 
+	measuredSubs := 0
+	for _, r := range routers {
+		measuredSubs += r.SubscriptionCount()
+	}
 	for i := 0; i < agents; i++ {
 		binders[i%replicas].onUnbound(ids[i])
 	}
@@ -159,16 +163,15 @@ func runLocalBench(agents, replicas, concurrency int) (benchReport, error) {
 		_ = r.Close(context.Background())
 	}
 
-	// With a real NATS connection, each sharded replica owns exactly 1 subscription
-	// (ReplicaCommandSubject(replicaID)) instead of ceil(agents / replicas).
 	legacyPerReplica := (agents + replicas - 1) / replicas
 	return benchReport{
 		Mode:                      "local-bench",
 		Agents:                    agents,
 		Replicas:                  replicas,
 		Concurrency:               concurrency,
-		NATSSubsPerReplicaSharded: 1,
-		NATSSubsPerReplicaLegacy:  legacyPerReplica,
+		MeasuredSubsWithoutNATS:   measuredSubs,
+		ExpectedShardedSubsPerRep: 1,
+		ExpectedLegacySubsPerRep:  legacyPerReplica,
 		BindTotalMS:               ms(bindTotal),
 		BindP95MS:                 percentileMS(bindDurations, 0.95),
 		LookupTotalMS:             ms(lookupTotal),
@@ -194,7 +197,7 @@ func runOpAMPLoad(ctx context.Context, opampURL string, agents, concurrency int,
 
 	runParallel(agents, concurrency, func(i int) {
 		if step > 0 {
-			timer := time.NewTimer(step * time.Duration(i%concurrency))
+			timer := time.NewTimer(step * time.Duration(i))
 			select {
 			case <-ctx.Done():
 				timer.Stop()
@@ -213,8 +216,21 @@ func runOpAMPLoad(ctx context.Context, opampURL string, agents, concurrency int,
 			errCount.Add(1)
 			return
 		}
-		defer func() { _ = conn.Close() }()
+		defer func() {
+			_ = conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""), time.Now().Add(500*time.Millisecond))
+			_ = conn.Close()
+		}()
 		connected.Add(1)
+
+		readDone := make(chan struct{})
+		go func() {
+			defer close(readDone)
+			for {
+				if _, _, rErr := conn.ReadMessage(); rErr != nil {
+					return
+				}
+			}
+		}()
 
 		deadline := time.NewTimer(duration)
 		defer deadline.Stop()
@@ -226,15 +242,17 @@ func runOpAMPLoad(ctx context.Context, opampURL string, agents, concurrency int,
 				return
 			case <-deadline.C:
 				return
+			case <-readDone:
+				return
 			case <-ping.C:
 				if err := conn.WriteControl(websocket.PingMessage, []byte("hb"), time.Now().Add(time.Second)); err != nil {
+					errCount.Add(1)
 					return
 				}
 			}
 		}
 	})
 
-	_ = port.ErrAgentOffline
 	return benchReport{
 		Mode:        "opamp",
 		Agents:      agents,
@@ -300,6 +318,9 @@ func main() {
 	insecureTLS := flag.Bool("insecure-tls", false, "skip TLS verification (opamp mode)")
 	flag.Parse()
 
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
 	var report benchReport
 	var err error
 	switch *mode {
@@ -310,7 +331,7 @@ func main() {
 			fmt.Fprintln(os.Stderr, "--opamp-url is required in opamp mode")
 			os.Exit(2)
 		}
-		report = runOpAMPLoad(context.Background(), *opampURL, *agents, *concurrency, *ramp, *duration, *insecureTLS)
+		report = runOpAMPLoad(ctx, *opampURL, *agents, *concurrency, *ramp, *duration, *insecureTLS)
 	default:
 		fmt.Fprintf(os.Stderr, "unsupported mode %q\n", *mode)
 		os.Exit(2)
@@ -321,7 +342,10 @@ func main() {
 	}
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
-	_ = enc.Encode(report)
+	if encErr := enc.Encode(report); encErr != nil {
+		fmt.Fprintf(os.Stderr, "encode report failed: %v\n", encErr)
+		os.Exit(1)
+	}
 	if report.Errors > 0 {
 		os.Exit(1)
 	}

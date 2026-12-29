@@ -874,6 +874,18 @@ func (uc DeploymentUseCase) AdvanceScheduledAndWaves(ctx context.Context) (int, 
 	}
 
 	now := uc.nowUTC()
+	casStore, hasCAS := uc.Deployments.(interface {
+		CompareAndUpdateProgress(context.Context, string, domain.DeploymentStatus, int, domain.DeploymentStatus, int, string, time.Time) (bool, error)
+	})
+	updateProgress := func(dep domain.Deployment, nextStatus domain.DeploymentStatus, nextWave int, reason string) (bool, error) {
+		if hasCAS {
+			return casStore.CompareAndUpdateProgress(ctx, dep.DeploymentID, dep.Status, dep.CurrentWave, nextStatus, nextWave, reason, now)
+		}
+		if err := stagedStore.UpdateDeploymentProgress(ctx, dep.DeploymentID, nextStatus, nextWave, reason, now); err != nil {
+			return false, err
+		}
+		return true, nil
+	}
 	progressed := 0
 	for i := range deps {
 		dep := deps[i]
@@ -881,8 +893,12 @@ func (uc DeploymentUseCase) AdvanceScheduledAndWaves(ctx context.Context) (int, 
 			if dep.ScheduledAt != nil && now.Before(*dep.ScheduledAt) {
 				continue
 			}
-			if err := stagedStore.UpdateDeploymentProgress(ctx, dep.DeploymentID, domain.DeploymentStatusInProgress, 0, "", now); err != nil {
+			updated, err := updateProgress(dep, domain.DeploymentStatusInProgress, 0, "")
+			if err != nil {
 				return progressed, err
+			}
+			if !updated {
+				continue
 			}
 			if err := uc.dispatchTargets(ctx, dep, dep.WaveTargetIDs(0)); err != nil {
 				return progressed, err
@@ -923,8 +939,12 @@ func (uc DeploymentUseCase) AdvanceScheduledAndWaves(ctx context.Context) (int, 
 				nextStatus = domain.DeploymentStatusRolledBack
 				reason = fmt.Sprintf("auto-rollback: wave %d exceeded %d%% failure threshold (%d/%d failed; %d rolled back)", dep.CurrentWave, threshold, failed, waveTotal, rolledBack)
 			}
-			if err := stagedStore.UpdateDeploymentProgress(ctx, dep.DeploymentID, nextStatus, dep.CurrentWave, reason, now); err != nil {
+			updated, err := updateProgress(dep, nextStatus, dep.CurrentWave, reason)
+			if err != nil {
 				return progressed, err
+			}
+			if !updated {
+				continue
 			}
 			if uc.Audit != nil {
 				action := "fleet.deployment.paused"
@@ -946,8 +966,12 @@ func (uc DeploymentUseCase) AdvanceScheduledAndWaves(ctx context.Context) (int, 
 		}
 		if settled == waveTotal && dep.CurrentWave+1 < dep.TotalWaves {
 			nextWave := dep.CurrentWave + 1
-			if err := stagedStore.UpdateDeploymentProgress(ctx, dep.DeploymentID, domain.DeploymentStatusInProgress, nextWave, "", now); err != nil {
+			updated, err := updateProgress(dep, domain.DeploymentStatusInProgress, nextWave, "")
+			if err != nil {
 				return progressed, err
+			}
+			if !updated {
+				continue
 			}
 			if err := uc.dispatchTargets(ctx, dep, dep.WaveTargetIDs(nextWave)); err != nil {
 				return progressed, err
@@ -958,6 +982,25 @@ func (uc DeploymentUseCase) AdvanceScheduledAndWaves(ctx context.Context) (int, 
 			if uc.OnUpdated != nil {
 				dep.Status = domain.DeploymentStatusInProgress
 				dep.CurrentWave = nextWave
+				dep.UpdatedAt = now
+				uc.OnUpdated(ctx, dep)
+			}
+			progressed++
+		} else if settled == waveTotal && dep.CurrentWave+1 >= dep.TotalWaves {
+			// Persist terminal status so settled deployments leave ListActiveStaged and never starve newer waves.
+			termStatus := domain.DeploymentStatusCompleted
+			if failed > 0 {
+				termStatus = domain.DeploymentStatusCompletedWithFailures
+			}
+			updated, err := updateProgress(dep, termStatus, dep.CurrentWave, "")
+			if err != nil {
+				return progressed, err
+			}
+			if !updated {
+				continue
+			}
+			if uc.OnUpdated != nil {
+				dep.Status = termStatus
 				dep.UpdatedAt = now
 				uc.OnUpdated(ctx, dep)
 			}
@@ -1001,6 +1044,11 @@ func (uc DeploymentUseCase) autoRollbackDeploymentTargets(ctx context.Context, d
 	rolledBack := 0
 	for _, t := range dep.Targets {
 		if t.State != domain.TargetStateDispatched || t.PreviousRevisionID == "" {
+			continue
+		}
+		// Never overwrite an assignment that has since been reassigned to another owner/deployment.
+		active, err := uc.Reconciler.GetAssignment(ctx, t.AgentID)
+		if err != nil || active.ManagedBy != domain.ManagedByManual || active.OwnerID != dep.DeploymentID {
 			continue
 		}
 		if _, err := uc.Reconciler.Rollback(ctx, port.RollbackCommand{
