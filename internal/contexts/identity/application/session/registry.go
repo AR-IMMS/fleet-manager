@@ -121,19 +121,19 @@ type Registry struct {
 	mu sync.Mutex
 	// Agent state operations use a fixed set of locks, so unrelated Agents do
 	// not wait on Mongo I/O and registry lifetime does not grow a lock per Agent.
-	agentLocks        [64]sync.Mutex
-	serial            uint64
-	store             port.ObservationStore
-	remoteObserver    port.RemoteConfigObserver
-	connectedObserver port.AgentConnectedObserver
-	healthObserver    port.HealthObserver
+	agentLocks           [64]sync.Mutex
+	serial               uint64
+	store                port.ObservationStore
+	remoteObserver       port.RemoteConfigObserver
+	connectedObserver    port.AgentConnectedObserver
+	healthObserver       port.HealthObserver
 	hardwareObserver     port.HardwareObserver
 	connectivityObserver func(ConnectivityChangeEvent)
 	onAgentBound         func(domain.AgentID)
-	onAgentUnbound    func(domain.AgentID)
-	pending           map[*Lease]struct{}
-	latest            map[domain.AgentID]*Lease
-	customWaiters     map[customWaiterKey]chan port.CustomMessageResponse
+	onAgentUnbound       func(domain.AgentID)
+	pending              map[*Lease]struct{}
+	latest               map[domain.AgentID]*Lease
+	customWaiters        map[customWaiterKey]chan port.CustomMessageResponse
 
 	persistenceMu      sync.Mutex
 	persistenceDirty   map[domain.AgentID]pendingObservation

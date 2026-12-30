@@ -12,26 +12,26 @@ import (
 )
 
 const (
-	StreamEvents                  = "FLEET_EVENTS"
-	SubjectEnrollmentCompleted    = "fleet.enrollment.completed"
-	SubjectAgentRevoked           = "fleet.agent.revoked"
-	SubjectAgentUninstalled       = "fleet.agent.uninstalled"
-	SubjectOTLPCredentialRotated  = "fleet.otlp.credential_rotated"
-	SubjectAgentHardwareUpdated   = "fleet.agent.hardware_updated"
+	StreamEvents                    = "FLEET_EVENTS"
+	SubjectEnrollmentCompleted      = "fleet.enrollment.completed"
+	SubjectAgentRevoked             = "fleet.agent.revoked"
+	SubjectAgentUninstalled         = "fleet.agent.uninstalled"
+	SubjectOTLPCredentialRotated    = "fleet.otlp.credential_rotated"
+	SubjectAgentHardwareUpdated     = "fleet.agent.hardware_updated"
 	SubjectAgentDiscoveryUpdated    = "fleet.agent.discovery_updated"
 	SubjectAgentConnectivityChanged = "fleet.agent.connectivity_changed"
 	SubjectAgentAssignmentUpdated   = "fleet.agent.assignment_updated"
 	SubjectInvitationChanged        = "fleet.invitation.changed"
 	SubjectAgentStale               = "fleet.agent.stale"
-	SubjectDeploymentUpdated      = "fleet.deployment.updated"
-	SubjectOperationUpdated       = "fleet.operation.updated"
-	SubjectAuditEventPrefix       = "fleet.audit."
-	SubjectAuditEventWild         = "fleet.audit.>"
-	StreamCommands                = "FLEET_COMMANDS"
-	SubjectRolloutReconcilePrefix = "fleet.rollout.reconcile."
-	SubjectRolloutReconcileWild   = "fleet.rollout.reconcile.>"
-	BucketAgentRoutes             = "FLEET_AGENT_ROUTES"
-	AgentRoutesTTL                = 5 * time.Minute
+	SubjectDeploymentUpdated        = "fleet.deployment.updated"
+	SubjectOperationUpdated         = "fleet.operation.updated"
+	SubjectAuditEventPrefix         = "fleet.audit."
+	SubjectAuditEventWild           = "fleet.audit.>"
+	StreamCommands                  = "FLEET_COMMANDS"
+	SubjectRolloutReconcilePrefix   = "fleet.rollout.reconcile."
+	SubjectRolloutReconcileWild     = "fleet.rollout.reconcile.>"
+	BucketAgentRoutes               = "FLEET_AGENT_ROUTES"
+	AgentRoutesTTL                  = 5 * time.Minute
 )
 
 // ConnCommandSubject returns the legacy per-agent NATS Core subject used to route
