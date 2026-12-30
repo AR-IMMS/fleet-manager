@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -10,7 +12,6 @@ import (
 	"time"
 
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
-	"github.com/google/uuid"
 
 	configusecase "github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/application/usecase"
 	configgrpc "github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/delivery/grpc"
@@ -249,7 +250,9 @@ func wireRuntime(
 				if safeHost == "" {
 					safeHost = "replica"
 				}
-				replicaID := fmt.Sprintf("%s-%s", safeHost, uuid.NewString()[:8])
+				var suffix [4]byte
+				_, _ = rand.Read(suffix[:])
+				replicaID := fmt.Sprintf("%s-%s", safeHost, hex.EncodeToString(suffix[:]))
 				kvDir := identitynats.NewNATSKVRouteDirectory(kv)
 				if sharded, shardErr := identitynats.NewShardedLiveConnRouter(
 					localRouter,

@@ -13,7 +13,6 @@ import (
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/application/port"
 	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 	platformnats "github.com/AR-IMMS/fleet-manager/internal/platform/nats"
-	"github.com/nats-io/nats.go/jetstream"
 )
 
 type catalogTemplateRecommender struct {
@@ -180,7 +179,7 @@ func agentStaleEmitFunc(
 		}
 		pubCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
-		if _, pubErr := natsClient.JetStream().Publish(pubCtx, platformnats.SubjectAgentStale, payload, jetstream.WithMsgID(eventID)); pubErr != nil && logger != nil {
+		if pubErr := natsClient.PublishAgentStale(pubCtx, eventID, payload); pubErr != nil && logger != nil {
 			logger.Warn("failed to publish fleet.agent.stale", "agent_id", rec.AgentID, "error", pubErr)
 		}
 	}
