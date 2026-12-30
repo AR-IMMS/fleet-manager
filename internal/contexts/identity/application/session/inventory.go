@@ -33,8 +33,11 @@ func (r *Registry) Expire(now time.Time) {
 	}
 	r.mu.Unlock()
 	var closes []func()
+	var offlineEvents []ConnectivityChangeEvent
+	var connChangeObs func(ConnectivityChangeEvent)
 	for _, l := range candidates {
-		lock := r.agentLock(l.principal.AgentID())
+		id := l.principal.AgentID()
+		lock := r.agentLock(id)
 		lock.Lock()
 		r.mu.Lock()
 		if _, ok := r.pending[l]; ok {
@@ -43,8 +46,25 @@ func (r *Registry) Expire(now time.Time) {
 				expired = now.Sub(l.snapshot.LastSeenAt) >= LivenessBudget
 			}
 			if expired {
+				wasOnlineOwner := r.latest[id] == l && l.snapshot.Status == Online
+				lastSeen := l.snapshot.LastSeenAt
 				closes = append(closes, l.disconnect)
 				r.endLocked(l, now)
+				cur := r.latest[id]
+				stillOnline := false
+				if cur != nil && cur.snapshot.Status == Online {
+					_, stillOnline = r.pending[cur]
+				}
+				if wasOnlineOwner && !stillOnline && r.connectivityObserver != nil {
+					connChangeObs = r.connectivityObserver
+					offlineEvents = append(offlineEvents, ConnectivityChangeEvent{
+						AgentID:      id,
+						EnrollmentID: l.principal.EnrollmentID(),
+						Connectivity: Offline,
+						LastSeenAt:   lastSeen,
+						OccurredAt:   now,
+					})
+				}
 			}
 		}
 		r.mu.Unlock()
@@ -52,6 +72,11 @@ func (r *Registry) Expire(now time.Time) {
 	}
 	for _, closeConn := range closes {
 		closeConn()
+	}
+	if connChangeObs != nil {
+		for _, evt := range offlineEvents {
+			connChangeObs(evt)
+		}
 	}
 }
 

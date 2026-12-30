@@ -76,6 +76,16 @@ const (
 	Offline Connectivity = "OFFLINE"
 )
 
+// ConnectivityChangeEvent reports an edge-triggered ONLINE/OFFLINE transition
+// for an Agent's live OpAMP session (never emitted per heartbeat).
+type ConnectivityChangeEvent struct {
+	AgentID      domain.AgentID
+	EnrollmentID string
+	Connectivity Connectivity
+	LastSeenAt   time.Time
+	OccurredAt   time.Time
+}
+
 // Snapshot is process-local evidence for the exact enrollment generation.
 type Snapshot struct {
 	AgentID        domain.AgentID
@@ -117,8 +127,9 @@ type Registry struct {
 	remoteObserver    port.RemoteConfigObserver
 	connectedObserver port.AgentConnectedObserver
 	healthObserver    port.HealthObserver
-	hardwareObserver  port.HardwareObserver
-	onAgentBound      func(domain.AgentID)
+	hardwareObserver     port.HardwareObserver
+	connectivityObserver func(ConnectivityChangeEvent)
+	onAgentBound         func(domain.AgentID)
 	onAgentUnbound    func(domain.AgentID)
 	pending           map[*Lease]struct{}
 	latest            map[domain.AgentID]*Lease
@@ -191,6 +202,10 @@ func (r *Registry) Accept(l *Lease, now time.Time) bool {
 	if old != nil && old.principal.EnrollmentID() == l.principal.EnrollmentID() {
 		l.generation = old.generation
 	}
+	wasOnline := false
+	if old != nil && old.snapshot.Status == Online {
+		_, wasOnline = r.pending[old]
+	}
 	// Fence older pending leases as well as the former owner. Otherwise an
 	// old first report could be admitted after historical evidence is evicted.
 	var closes []func()
@@ -207,6 +222,18 @@ func (r *Registry) Accept(l *Lease, now time.Time) bool {
 	l.snapshot.LastSeenAt = now
 	r.latest[id] = l
 	onBound := r.onAgentBound
+	var connChangeObs func(ConnectivityChangeEvent)
+	var connChangeEvt *ConnectivityChangeEvent
+	if !wasOnline && r.connectivityObserver != nil {
+		connChangeObs = r.connectivityObserver
+		connChangeEvt = &ConnectivityChangeEvent{
+			AgentID:      id,
+			EnrollmentID: l.principal.EnrollmentID(),
+			Connectivity: Online,
+			LastSeenAt:   now,
+			OccurredAt:   now,
+		}
+	}
 	var connObserver port.AgentConnectedObserver
 	var connEvent *port.AgentConnectedEvent
 	if !l.connectedNotified {
@@ -229,6 +256,9 @@ func (r *Registry) Accept(l *Lease, now time.Time) bool {
 	if onBound != nil {
 		onBound(id)
 	}
+	if connChangeObs != nil && connChangeEvt != nil {
+		connChangeObs(*connChangeEvt)
+	}
 	if connObserver != nil && connEvent != nil {
 		connObserver.OnAgentConnected(context.Background(), *connEvent)
 	}
@@ -240,6 +270,14 @@ func (r *Registry) SetRouteHooks(onBound, onUnbound func(domain.AgentID)) {
 	r.mu.Lock()
 	r.onAgentBound = onBound
 	r.onAgentUnbound = onUnbound
+	r.mu.Unlock()
+}
+
+// SetConnectivityObserver registers an edge-triggered callback invoked outside
+// registry locks when an Agent transitions between ONLINE and OFFLINE.
+func (r *Registry) SetConnectivityObserver(observer func(ConnectivityChangeEvent)) {
+	r.mu.Lock()
+	r.connectivityObserver = observer
 	r.mu.Unlock()
 }
 
@@ -396,13 +434,28 @@ func (r *Registry) Close(l *Lease, now time.Time) {
 		_, stillOnline = r.pending[cur]
 	}
 	var onUnbound func(domain.AgentID)
+	var connChangeObs func(ConnectivityChangeEvent)
+	var connChangeEvt *ConnectivityChangeEvent
 	if wasOnlineOwner && !stillOnline {
 		onUnbound = r.onAgentUnbound
+		if r.connectivityObserver != nil {
+			connChangeObs = r.connectivityObserver
+			connChangeEvt = &ConnectivityChangeEvent{
+				AgentID:      id,
+				EnrollmentID: l.principal.EnrollmentID(),
+				Connectivity: Offline,
+				LastSeenAt:   l.snapshot.LastSeenAt,
+				OccurredAt:   now,
+			}
+		}
 	}
 	r.mu.Unlock()
 	agentLock.Unlock()
 	if onUnbound != nil {
 		onUnbound(id)
+	}
+	if connChangeObs != nil && connChangeEvt != nil {
+		connChangeObs(*connChangeEvt)
 	}
 }
 
@@ -430,15 +483,27 @@ func (r *Registry) InvalidateEnrollment(agentID domain.AgentID, enrollmentID str
 		}
 	}
 	onUnbound := r.onAgentUnbound
+	connChangeObs := r.connectivityObserver
 	r.mu.Unlock()
 	var closes []func()
+	now := time.Now().UTC()
+	var offlineEvt *ConnectivityChangeEvent
 	lock := r.agentLock(agentID)
 	for _, l := range candidates {
 		lock.Lock()
 		r.mu.Lock()
 		if _, ok := r.pending[l]; ok && l.principal.EnrollmentID() == enrollmentID {
+			if r.latest[agentID] == l && l.snapshot.Status == Online {
+				offlineEvt = &ConnectivityChangeEvent{
+					AgentID:      agentID,
+					EnrollmentID: l.principal.EnrollmentID(),
+					Connectivity: Offline,
+					LastSeenAt:   l.snapshot.LastSeenAt,
+					OccurredAt:   now,
+				}
+			}
 			closes = append(closes, l.disconnect)
-			r.endLocked(l, time.Now().UTC())
+			r.endLocked(l, now)
 		}
 		r.mu.Unlock()
 		lock.Unlock()
@@ -446,8 +511,13 @@ func (r *Registry) InvalidateEnrollment(agentID domain.AgentID, enrollmentID str
 	for _, closeConn := range closes {
 		closeConn()
 	}
-	if len(closes) > 0 && onUnbound != nil && !r.HasLiveSession(agentID) {
-		onUnbound(agentID)
+	if len(closes) > 0 && !r.HasLiveSession(agentID) {
+		if onUnbound != nil {
+			onUnbound(agentID)
+		}
+		if offlineEvt != nil && connChangeObs != nil {
+			connChangeObs(*offlineEvt)
+		}
 	}
 }
 
