@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -222,7 +223,7 @@ func TestQueuedObserversConcurrentSendAndStopWithoutPanic(t *testing.T) {
 func TestWaveProgressionTriggerCoalescesBurstAndRespectsLeader(t *testing.T) {
 	var mu sync.Mutex
 	calls := 0
-	leader := false
+	var leader atomic.Bool
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -231,7 +232,7 @@ func TestWaveProgressionTriggerCoalescesBurstAndRespectsLeader(t *testing.T) {
 		calls++
 		mu.Unlock()
 		return 1, nil
-	}, func() bool { return leader }, 30*time.Millisecond, nil)
+	}, leader.Load, 30*time.Millisecond, nil)
 	defer func() {
 		stopCtx, stopCancel := context.WithTimeout(context.Background(), time.Second)
 		defer stopCancel()
@@ -253,7 +254,7 @@ func TestWaveProgressionTriggerCoalescesBurstAndRespectsLeader(t *testing.T) {
 	}
 
 	// Leader burst of 20 rapid signals should coalesce into 1 (or at most 2) passes.
-	leader = true
+	leader.Store(true)
 	for i := 0; i < 20; i++ {
 		trigger.Signal()
 	}
