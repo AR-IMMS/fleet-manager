@@ -341,3 +341,67 @@ func TestAssignRejectsMissingReferencedEnvVarsAndAcceptsWhenConfigured(t *testin
 		t.Fatalf("expected successful Assign when env var configured, assigned=%+v pushes=%d err=%v", assigned, delivery.pushedCount, err)
 	}
 }
+
+func TestOnAssignmentUpdatedEmitsOnStateTransitionsOnly(t *testing.T) {
+	revID := "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+	h := strings.Repeat("d", 64)
+	revs := fakeRevisions{items: map[string]port.RevisionSnapshot{
+		revID: {RevisionID: revID, SHA256: h, RawYAML: "service:\n"},
+	}}
+	store := newFakeStore()
+	delivery := &fakeDelivery{
+		compat: port.CompatibilityCheck{EnrollmentID: "enroll-1", Live: true, OS: "linux", Compatible: true},
+	}
+	var events []domain.Assignment
+	uc := AgentReconcilerUseCase{
+		Store:     store,
+		Revisions: revs,
+		Delivery:  delivery,
+		OnAssignmentUpdated: func(_ context.Context, a domain.Assignment) {
+			events = append(events, a)
+		},
+	}
+
+	if _, err := uc.Assign(context.Background(), port.AssignCommand{
+		AgentID: ucAgentID, RevisionID: revID, ManagedBy: domain.ManagedByManual, OwnerID: "op-1", ActorID: "op-1", IdempotencyKey: "k-1",
+	}); err != nil {
+		t.Fatalf("assign failed: %v", err)
+	}
+	if len(events) != 1 || events[0].State != domain.AssignmentStatePending || events[0].ManagedBy != domain.ManagedByManual {
+		t.Fatalf("expected PENDING event, got %+v", events)
+	}
+
+	// Converge via OpAMP status report -> CONVERGED
+	report := domain.StatusReport{
+		EnrollmentID:           "enroll-1",
+		HasRemoteConfigStatus:  true,
+		ReportedHashHex:        h,
+		Status:                 "APPLIED",
+		EffectiveConfigPresent: true,
+		EffectiveConfigHashHex: h,
+		CurrentHealthy:         true,
+		ReportedAt:             time.Now().UTC(),
+	}
+	if _, changed, err := uc.OnAgentStatus(context.Background(), port.StatusNotification{AgentID: ucAgentID, Report: report}); err != nil || !changed {
+		t.Fatalf("expected status change, changed=%v err=%v", changed, err)
+	}
+	if len(events) != 2 || events[1].State != domain.AssignmentStateConverged {
+		t.Fatalf("expected CONVERGED event, got %+v", events)
+	}
+
+	// Redundant identical status report must NOT emit another event
+	if _, _, err := uc.OnAgentStatus(context.Background(), port.StatusNotification{AgentID: ucAgentID, Report: report}); err != nil {
+		t.Fatalf("unexpected error on duplicate report: %v", err)
+	}
+	if len(events) != 2 {
+		t.Fatalf("expected no duplicate event, got %d", len(events))
+	}
+
+	// ReleaseManual emits updated event (POLICY ownership released)
+	if _, err := uc.ReleaseManual(context.Background(), port.ReleaseManualCommand{AgentID: ucAgentID, ActorID: "op-1"}); err != nil {
+		t.Fatalf("release manual failed: %v", err)
+	}
+	if len(events) != 3 || events[2].ManagedBy != domain.ManagedByPolicy {
+		t.Fatalf("expected ReleaseManual event with POLICY, got %+v", events)
+	}
+}
