@@ -32,6 +32,33 @@ func TestBuildListInstallationsPipelineObservationGating(t *testing.T) {
 	if strings.Contains(raw, "\"$description.hostname\"") {
 		t.Fatalf("pipeline must not reference top-level $description.hostname")
 	}
+	if !strings.Contains(raw, "superseded_by") {
+		t.Fatalf("expected list pipeline to include superseded_by filter stages")
+	}
+}
+
+func TestSupersededFilterPlacement(t *testing.T) {
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+
+	enrichBytes, err := bson.MarshalExtJSON(bson.D{{Key: "p", Value: buildInstallationEnrichmentStages(now)}}, false, false)
+	if err != nil {
+		t.Fatalf("marshal enrichment stages: %v", err)
+	}
+	enrichRaw := string(enrichBytes)
+	if strings.Contains(enrichRaw, "superseded_by") {
+		t.Fatalf("enrichment stages (reused by GetInstallationByAgentID) must not exclude superseded agents")
+	}
+	if !strings.Contains(enrichRaw, "\"enrolled_at\":\"$selected.enrolled_at\"") {
+		t.Fatalf("expected enrichment stages to project enrolled_at from selected enrollment")
+	}
+
+	summaryBytes, err := bson.MarshalExtJSON(bson.D{{Key: "p", Value: buildInventorySummaryPipeline(now.Add(-24*time.Hour), now.Add(-90*time.Second))}}, false, false)
+	if err != nil {
+		t.Fatalf("marshal summary pipeline: %v", err)
+	}
+	if !strings.Contains(string(summaryBytes), "superseded_by") {
+		t.Fatalf("expected inventory summary pipeline to include superseded_by filter stages")
+	}
 }
 
 func TestBuildListInstallationsPostFilter(t *testing.T) {

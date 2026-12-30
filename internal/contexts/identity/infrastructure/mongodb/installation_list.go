@@ -110,7 +110,7 @@ func buildInstallationEnrichmentStages(onlineCutoff time.Time) mongo.Pipeline {
 		{Key: "pipeline", Value: mongo.Pipeline{
 			{{Key: "$match", Value: bson.M{"$expr": bson.M{"$eq": bson.A{"$agent_id", "$$aid"}}}}},
 			{{Key: "$sort", Value: bson.D{{Key: "status", Value: 1}, {Key: "enrolled_at", Value: -1}, {Key: "_id", Value: -1}}}},
-			{{Key: "$project", Value: bson.M{"_id": 1, "node_id": 1, "status": 1}}},
+			{{Key: "$project", Value: bson.M{"_id": 1, "node_id": 1, "status": 1, "enrolled_at": 1}}},
 		}},
 		{Key: "as", Value: "enrollments"},
 	}
@@ -194,6 +194,7 @@ func buildInstallationEnrichmentStages(onlineCutoff time.Time) mongo.Pipeline {
 			"node_id":         bson.M{"$ifNull": bson.A{"$selected.node_id", ""}},
 			"status":          1,
 			"enrollment_id":   1,
+			"enrolled_at":     "$selected.enrolled_at",
 			"active_count":    1,
 			"hostname": bson.M{
 				"$cond": bson.M{"if": obsMatches, "then": bson.M{"$ifNull": bson.A{"$observation.description.hostname", ""}}, "else": ""},
@@ -257,12 +258,51 @@ func buildInstallationEnrichmentStages(onlineCutoff time.Time) mongo.Pipeline {
 	}
 }
 
+func buildSupersedingEnrollmentStages(activeStatus, revokedStatus string) mongo.Pipeline {
+	supersedingLookup := bson.D{
+		{Key: "from", Value: enrollmentsCollectionName},
+		{Key: "let", Value: bson.M{
+			"aid": "$_id",
+			"nid": "$node_id",
+			"st":  "$status",
+			"eat": "$enrolled_at",
+			"eid": "$enrollment_id",
+		}},
+		{Key: "pipeline", Value: mongo.Pipeline{
+			{{Key: "$match", Value: bson.M{
+				"$expr": bson.M{"$and": bson.A{
+					bson.M{"$eq": bson.A{"$$st", revokedStatus}},
+					bson.M{"$ne": bson.A{"$$nid", ""}},
+					bson.M{"$eq": bson.A{"$node_id", "$$nid"}},
+					bson.M{"$ne": bson.A{"$agent_id", "$$aid"}},
+					bson.M{"$or": bson.A{
+						bson.M{"$eq": bson.A{"$status", activeStatus}},
+						bson.M{"$gt": bson.A{"$enrolled_at", "$$eat"}},
+						bson.M{"$and": bson.A{
+							bson.M{"$eq": bson.A{"$enrolled_at", "$$eat"}},
+							bson.M{"$gt": bson.A{"$_id", "$$eid"}},
+						}},
+					}},
+				}},
+			}}},
+			{{Key: "$limit", Value: int64(1)}},
+			{{Key: "$project", Value: bson.M{"_id": 1}}},
+		}},
+		{Key: "as", Value: "superseded_by"},
+	}
+	return mongo.Pipeline{
+		{{Key: "$lookup", Value: supersedingLookup}},
+		{{Key: "$match", Value: bson.M{"superseded_by": bson.M{"$size": int64(0)}}}},
+	}
+}
+
 func buildListInstallationsPipeline(q port.InstallationListQuery, onlineCutoff time.Time) mongo.Pipeline {
 	pipeline := mongo.Pipeline{
 		{{Key: "$match", Value: bson.M{"_id": bson.M{"$gt": q.After}}}},
 		{{Key: "$sort", Value: bson.D{{Key: "_id", Value: 1}}}},
 	}
 	pipeline = append(pipeline, buildInstallationEnrichmentStages(onlineCutoff)...)
+	pipeline = append(pipeline, buildSupersedingEnrollmentStages(string(domain.EnrollmentActive), string(domain.EnrollmentRevoked))...)
 
 	post := buildListInstallationsPostFilter(q)
 	if len(post) > 0 {

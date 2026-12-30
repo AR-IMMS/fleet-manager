@@ -124,6 +124,10 @@ func enrollmentIndexes() []mongo.IndexModel {
 			Options: options.Index().SetName("agent_id_status_enrolled_at_1"),
 		},
 		{
+			Keys:    bson.D{{Key: "node_id", Value: 1}, {Key: "status", Value: 1}, {Key: "enrolled_at", Value: -1}, {Key: "_id", Value: -1}},
+			Options: options.Index().SetName("node_id_status_enrolled_at_1"),
+		},
+		{
 			Keys:    bson.D{{Key: "enrolled_at", Value: 1}},
 			Options: options.Index().SetName("enrolled_at_1"),
 		},

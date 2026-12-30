@@ -237,6 +237,79 @@ func TestGetInventorySummaryRejectsMultipleActiveEnrollments(t *testing.T) {
 	}
 }
 
+func TestSupersededRevokedAgentsExcludedFromListAndSummaryButReadableByID(t *testing.T) {
+	ctx, db := newMigrationTestDatabase(t)
+	if err := InitializeSchema(ctx, db); err != nil {
+		t.Fatalf("InitializeSchema() failed: %v", err)
+	}
+	store, err := NewMongoEnrollmentStore(db, testSummaryStoreKey)
+	if err != nil {
+		t.Fatalf("NewMongoEnrollmentStore() failed: %v", err)
+	}
+
+	now := time.Date(2026, 12, 30, 10, 0, 0, 0, time.UTC)
+
+	// Node A: two old REVOKED agents + one ACTIVE agent.
+	nodeAOld1 := "00000000-0000-4000-8000-000000000101"
+	nodeAOld2 := "00000000-0000-4000-8000-000000000102"
+	nodeAActive := "00000000-0000-4000-8000-000000000103"
+	seedAgent(t, ctx, db, nodeAOld1, now.Add(-72*time.Hour))
+	seedEnrollment(t, ctx, db, "e-a-1", nodeAOld1, "node-a", "REVOKED", now.Add(-72*time.Hour))
+	seedAgent(t, ctx, db, nodeAOld2, now.Add(-48*time.Hour))
+	seedEnrollment(t, ctx, db, "e-a-2", nodeAOld2, "node-a", "REVOKED", now.Add(-48*time.Hour))
+	seedAgent(t, ctx, db, nodeAActive, now.Add(-2*time.Hour))
+	seedEnrollment(t, ctx, db, "e-a-3", nodeAActive, "node-a", "ACTIVE", now.Add(-2*time.Hour))
+
+	// Node B: two REVOKED agents (older T1 and newer T2, no ACTIVE).
+	nodeBOld := "00000000-0000-4000-8000-000000000201"
+	nodeBNew := "00000000-0000-4000-8000-000000000202"
+	seedAgent(t, ctx, db, nodeBOld, now.Add(-96*time.Hour))
+	seedEnrollment(t, ctx, db, "e-b-1", nodeBOld, "node-b", "REVOKED", now.Add(-96*time.Hour))
+	seedAgent(t, ctx, db, nodeBNew, now.Add(-24*time.Hour-time.Minute))
+	seedEnrollment(t, ctx, db, "e-b-2", nodeBNew, "node-b", "REVOKED", now.Add(-24*time.Hour-time.Minute))
+
+	allPage, err := store.ListInstallations(ctx, port.InstallationListQuery{Limit: 20})
+	if err != nil {
+		t.Fatalf("ListInstallations(all) error = %v", err)
+	}
+	if len(allPage.Items) != 2 || allPage.Items[0].InstallationID != nodeAActive || allPage.Items[1].InstallationID != nodeBNew {
+		t.Fatalf("ListInstallations(all) = %+v, want [%s, %s]", allPage.Items, nodeAActive, nodeBNew)
+	}
+
+	revPage, err := store.ListInstallations(ctx, port.InstallationListQuery{Limit: 20, Status: "REVOKED"})
+	if err != nil {
+		t.Fatalf("ListInstallations(REVOKED) error = %v", err)
+	}
+	if len(revPage.Items) != 1 || revPage.Items[0].InstallationID != nodeBNew {
+		t.Fatalf("ListInstallations(REVOKED) = %+v, want [%s]", revPage.Items, nodeBNew)
+	}
+
+	summary, err := store.GetInventorySummary(ctx, now, now.Add(-24*time.Hour), port.InventorySummarySessionSnapshot{})
+	if err != nil {
+		t.Fatalf("GetInventorySummary() error = %v", err)
+	}
+	if err := summary.ValidateInvariants(); err != nil {
+		t.Fatalf("ValidateInvariants() error = %v", err)
+	}
+	if summary.Lifecycle.TotalAgents != 2 ||
+		summary.Lifecycle.ByTrustStatus.Active != 1 ||
+		summary.Lifecycle.ByTrustStatus.Revoked != 1 ||
+		summary.Lifecycle.ActiveNodes != 1 {
+		t.Fatalf("GetInventorySummary().Lifecycle = %+v, want total=2 active=1 revoked=1 active_nodes=1", summary.Lifecycle)
+	}
+
+	// Superseded historical agents remain directly readable by ID for audit traceability.
+	for _, oldID := range []string{nodeAOld1, nodeAOld2, nodeBOld} {
+		got, err := store.GetInstallationByAgentID(ctx, oldID)
+		if err != nil {
+			t.Fatalf("GetInstallationByAgentID(%s) error = %v", oldID, err)
+		}
+		if got.InstallationID != oldID || got.Status != "REVOKED" {
+			t.Fatalf("GetInstallationByAgentID(%s) = %+v, want REVOKED", oldID, got)
+		}
+	}
+}
+
 func seedAgent(t *testing.T, ctx context.Context, db *mongo.Database, agentID string, registeredAt time.Time) {
 	t.Helper()
 	if _, err := db.Collection(agentsCollectionName).InsertOne(ctx, bson.M{
