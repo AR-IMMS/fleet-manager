@@ -130,7 +130,10 @@ func wireRolloutRuntime(
 	}
 	enrolledBridge.Bind(driftUC)
 	if callbacks != nil {
-		observer := newQueuedRemoteConfigObserver(rolloutDispatcher, driftUC, logger)
+		waveTrigger := startWaveProgressionTrigger(ctx, deploymentUC.AdvanceScheduledAndWaves, isLeader, defaultWaveTriggerDebounce, logger)
+		resources.add("rollout wave trigger", waveTrigger.Stop)
+
+		observer := newQueuedRemoteConfigObserver(rolloutDispatcher, driftUC, logger, waveTrigger.Signal)
 		registry.SetRemoteConfigObserver(observer)
 		resources.add("remote config observer", observer.Stop)
 

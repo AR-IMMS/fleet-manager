@@ -75,11 +75,17 @@ func TestRevocationConsumer_LiveNATS(t *testing.T) {
 	defer func() { _ = client.Close(context.Background()) }()
 
 	exec := &stubRevokeExecutor{}
-	cons := NewRevocationConsumer(client.JetStream(), exec, nil)
+	testDurable := "fleet-manager-revocation-test-" + uuid.NewString()[:8]
+	cons := NewRevocationConsumer(client.JetStream(), exec, nil).WithDurableName(testDurable)
 	if err := cons.Start(ctx); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	defer func() { _ = cons.Stop(context.Background()) }()
+	defer func() {
+		_ = cons.Stop(context.Background())
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cleanupCancel()
+		_ = client.JetStream().DeleteConsumer(cleanupCtx, platformnats.StreamEvents, testDurable)
+	}()
 
 	agentID := uuid.NewString()
 	enrollID := uuid.NewString()

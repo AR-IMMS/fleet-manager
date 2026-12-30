@@ -76,3 +76,12 @@ func (c *Client) PublishAgentUninstalled(ctx context.Context, evt AgentUninstall
 	}
 	return nil
 }
+
+// PublishAgentStale publishes a fleet.agent.stale event with JetStream MsgID deduplication.
+func (c *Client) PublishAgentStale(ctx context.Context, eventID string, payload []byte) error {
+	if c == nil || c.js == nil {
+		return nil
+	}
+	_, err := c.js.Publish(ctx, SubjectAgentStale, payload, jetstream.WithMsgID(eventID))
+	return err
+}

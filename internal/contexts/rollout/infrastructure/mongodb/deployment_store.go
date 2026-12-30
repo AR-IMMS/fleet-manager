@@ -336,7 +336,8 @@ func (s *MongoDeploymentStore) UpdateTarget(
 	return fromDeploymentDocWithTargets(updatedHeader, fromTargetDocs([]deploymentTargetDoc{updatedTarget})), true, nil
 }
 
-// ListActiveStaged returns SCHEDULED deployments and IN_PROGRESS deployments with multiple waves.
+// ListActiveStaged returns SCHEDULED deployments, multi-wave IN_PROGRESS deployments,
+// and single-wave IN_PROGRESS deployments with auto_rollback enabled.
 func (s *MongoDeploymentStore) ListActiveStaged(ctx context.Context) ([]domain.Deployment, error) {
 	if s == nil || s.col == nil || s.targetsCol == nil {
 		return nil, domain.ErrStoreUnavailable
@@ -345,6 +346,7 @@ func (s *MongoDeploymentStore) ListActiveStaged(ctx context.Context) ([]domain.D
 		"$or": bson.A{
 			bson.M{"status": string(domain.DeploymentStatusScheduled)},
 			bson.M{"status": string(domain.DeploymentStatusInProgress), "total_waves": bson.M{"$gt": 1}},
+			bson.M{"status": string(domain.DeploymentStatusInProgress), "auto_rollback": true},
 		},
 	}
 	cursor, err := s.col.Find(ctx, filter, options.Find().SetSort(bson.D{{Key: "created_at", Value: 1}}).SetLimit(100))
@@ -407,6 +409,48 @@ func (s *MongoDeploymentStore) UpdateDeploymentProgress(
 		return domain.ErrDeploymentNotFound
 	}
 	return nil
+}
+
+// CompareAndUpdateProgress updates deployment status/current_wave only when expectedStatus
+// and expectedWave match, preventing concurrent wave sweeps or operator cancels from racing.
+func (s *MongoDeploymentStore) CompareAndUpdateProgress(
+	ctx context.Context,
+	deploymentID string,
+	expectedStatus domain.DeploymentStatus,
+	expectedWave int,
+	status domain.DeploymentStatus,
+	currentWave int,
+	pausedReason string,
+	updatedAt time.Time,
+) (bool, error) {
+	if s == nil || s.col == nil {
+		return false, domain.ErrStoreUnavailable
+	}
+	ts := updatedAt.UTC().Truncate(time.Millisecond)
+	if ts.IsZero() {
+		ts = time.Now().UTC().Truncate(time.Millisecond)
+	}
+	setFields := bson.M{
+		"status":       string(status),
+		"current_wave": currentWave,
+		"updated_at":   ts,
+	}
+	update := bson.M{"$set": setFields}
+	if pausedReason != "" {
+		setFields["paused_reason"] = pausedReason
+	} else {
+		update["$unset"] = bson.M{"paused_reason": ""}
+	}
+	filter := bson.M{
+		"_id":          deploymentID,
+		"status":       string(expectedStatus),
+		"current_wave": expectedWave,
+	}
+	res, err := s.col.UpdateOne(ctx, filter, update)
+	if err != nil {
+		return false, fmt.Errorf("%w: compare-and-update deployment progress: %v", domain.ErrStoreUnavailable, err)
+	}
+	return res.MatchedCount > 0, nil
 }
 
 // CancelDeployment atomically transitions a non-terminal Deployment to CANCELLED and marks

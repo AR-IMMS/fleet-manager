@@ -2,10 +2,16 @@ package app
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"os"
+	"regexp"
 	"time"
+
+	"github.com/AR-IMMS/fleet-manager/internal/contexts/identity/domain"
 
 	configusecase "github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/application/usecase"
 	configgrpc "github.com/AR-IMMS/fleet-manager/internal/contexts/configuration/delivery/grpc"
@@ -235,8 +241,70 @@ func wireRuntime(
 		lifetimes := usecase.EnrollmentLifetimes{DefaultInviteTTL: cfg.Enrollment.DefaultInviteTTL, MaximumInviteTTL: cfg.Enrollment.MaximumInviteTTL, RecoveryTTL: cfg.Enrollment.RecoveryTTL}
 		localRouter := session.LocalCommandRouter{Hub: registry}
 		var router port.LiveCommandRouter = localRouter
+		var sharedRoutes identitynats.RouteDirectory
 		if runtime.natsClient != nil {
-			liveRouter := identitynats.NewLiveConnRouter(localRouter, registry, runtime.natsClient.Conn(), cfg.NATS.RequestTimeout, logger)
+			var liveRouter *identitynats.LiveConnRouter
+			if kv, kvErr := runtime.natsClient.EnsureAgentRoutesBucket(ctx); kvErr == nil {
+				host, _ := os.Hostname()
+				safeHost := regexp.MustCompile(`[^a-zA-Z0-9_-]`).ReplaceAllString(host, "-")
+				if safeHost == "" {
+					safeHost = "replica"
+				}
+				var suffix [4]byte
+				_, _ = rand.Read(suffix[:])
+				replicaID := fmt.Sprintf("%s-%s", safeHost, hex.EncodeToString(suffix[:]))
+				kvDir := identitynats.NewNATSKVRouteDirectory(kv)
+				if sharded, shardErr := identitynats.NewShardedLiveConnRouter(
+					localRouter,
+					registry,
+					runtime.natsClient.Conn(),
+					kvDir,
+					replicaID,
+					cfg.NATS.RequestTimeout,
+					logger,
+				); shardErr == nil {
+					liveRouter = sharded
+					sharedRoutes = kvDir
+					sharded.StartAsyncRouteWriter(ctx)
+					refreshCtx, cancelRefresh := context.WithCancel(ctx)
+					refreshDone := make(chan struct{})
+					go func() {
+						defer close(refreshDone)
+						ticker := time.NewTicker(90 * time.Second)
+						defer ticker.Stop()
+						for {
+							select {
+							case <-refreshCtx.Done():
+								return
+							case <-ticker.C:
+								live := registry.ListLiveAgents()
+								ids := make([]domain.AgentID, 0, len(live))
+								for _, a := range live {
+									ids = append(ids, a.AgentID)
+								}
+								sharded.RefreshLiveRoutes(refreshCtx, ids)
+							}
+						}
+					}()
+					resources.add("sharded route refresh", func(stopCtx context.Context) error {
+						cancelRefresh()
+						select {
+						case <-refreshDone:
+							return nil
+						case <-stopCtx.Done():
+							return stopCtx.Err()
+						}
+					})
+					logger.InfoContext(ctx, "sharded NATS KV live conn router enabled", "replica_id", replicaID)
+				} else {
+					logger.WarnContext(ctx, "sharded live conn router init failed; falling back to legacy per-agent routing", "error", shardErr)
+				}
+			} else {
+				logger.WarnContext(ctx, "NATS KV agent routes bucket unavailable; falling back to legacy per-agent routing", "error", kvErr)
+			}
+			if liveRouter == nil {
+				liveRouter = identitynats.NewLiveConnRouter(localRouter, registry, runtime.natsClient.Conn(), cfg.NATS.RequestTimeout, logger)
+			}
 			resources.add("live conn router", liveRouter.Close)
 			router = liveRouter
 		}
@@ -561,6 +629,53 @@ func wireRuntime(
 				return runtime, fmt.Errorf("start revocation consumer: %w", err)
 			}
 			resources.add("revocation consumer", revConsumer.Stop)
+
+			staleCtx, cancelStale := context.WithCancel(ctx)
+			staleDone := make(chan struct{})
+			staleSweeper := usecase.StaleAgentSweeperUseCase{
+				Store: observationStore,
+				IsAgentLive: func(checkCtx context.Context, rawID string) bool {
+					id, err := domain.ParseAgentID(rawID)
+					if err != nil {
+						return false
+					}
+					if registry.HasLiveSession(id) {
+						return true
+					}
+					if sharedRoutes != nil {
+						_, ok, lookupErr := sharedRoutes.Lookup(checkCtx, id)
+						if lookupErr != nil {
+							// Fail safe: skip stale marking when shared route directory is unreachable.
+							if checkCtx.Err() == nil {
+								logger.WarnContext(checkCtx, "skipping stale check due to route lookup error", "agent_id", rawID, "error", lookupErr)
+							}
+							return true
+						}
+						if ok {
+							return true
+						}
+					}
+					return false
+				},
+				Threshold: cfg.StaleAgentThreshold,
+				Interval:  cfg.StaleSweepInterval,
+				IsLeader:  isLeader,
+				OnStale:   agentStaleEmitFunc(runtime.natsClient, opsAudit, logger),
+				Logger:    logger,
+			}
+			go func() {
+				defer close(staleDone)
+				staleSweeper.Run(staleCtx)
+			}()
+			resources.add("stale agent sweeper", func(stopCtx context.Context) error {
+				cancelStale()
+				select {
+				case <-staleDone:
+					return nil
+				case <-stopCtx.Done():
+					return stopCtx.Err()
+				}
+			})
 		}
 	}
 

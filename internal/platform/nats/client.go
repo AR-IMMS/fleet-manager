@@ -19,6 +19,7 @@ const (
 	SubjectOTLPCredentialRotated  = "fleet.otlp.credential_rotated"
 	SubjectAgentHardwareUpdated   = "fleet.agent.hardware_updated"
 	SubjectAgentDiscoveryUpdated  = "fleet.agent.discovery_updated"
+	SubjectAgentStale             = "fleet.agent.stale"
 	SubjectDeploymentUpdated      = "fleet.deployment.updated"
 	SubjectOperationUpdated       = "fleet.operation.updated"
 	SubjectAuditEventPrefix       = "fleet.audit."
@@ -26,12 +27,20 @@ const (
 	StreamCommands                = "FLEET_COMMANDS"
 	SubjectRolloutReconcilePrefix = "fleet.rollout.reconcile."
 	SubjectRolloutReconcileWild   = "fleet.rollout.reconcile.>"
+	BucketAgentRoutes             = "FLEET_AGENT_ROUTES"
+	AgentRoutesTTL                = 5 * time.Minute
 )
 
-// ConnCommandSubject returns the NATS Core subject used to route ephemeral
-// live OpAMP commands to the replica holding an Agent's active WebSocket.
+// ConnCommandSubject returns the legacy per-agent NATS Core subject used to route
+// ephemeral live OpAMP commands.
 func ConnCommandSubject(agentID string) string {
 	return "fleet.conn." + agentID + ".cmd"
+}
+
+// ReplicaCommandSubject returns the replica-sharded NATS Core subject handled by a
+// single subscription per fleet-manager replica.
+func ReplicaCommandSubject(replicaID string) string {
+	return "fleet.replica." + replicaID + ".cmd"
 }
 
 // Options configures the Fleet NATS connection and startup stream reconciliation.
@@ -109,7 +118,7 @@ func (c *Client) EnsureStreams(ctx context.Context) error {
 	replicas := c.StreamReplicas()
 	if _, err := c.js.CreateOrUpdateStream(ctx, jetstream.StreamConfig{
 		Name:       StreamEvents,
-		Subjects:   []string{SubjectEnrollmentCompleted, SubjectAgentRevoked, SubjectAgentUninstalled, SubjectOTLPCredentialRotated, SubjectAgentHardwareUpdated, SubjectAgentDiscoveryUpdated, SubjectDeploymentUpdated, SubjectOperationUpdated, SubjectAuditEventWild},
+		Subjects:   []string{SubjectEnrollmentCompleted, SubjectAgentRevoked, SubjectAgentUninstalled, SubjectOTLPCredentialRotated, SubjectAgentHardwareUpdated, SubjectAgentDiscoveryUpdated, SubjectAgentStale, SubjectDeploymentUpdated, SubjectOperationUpdated, SubjectAuditEventWild},
 		Retention:  jetstream.LimitsPolicy,
 		Duplicates: 2 * time.Minute,
 		MaxAge:     7 * 24 * time.Hour,
@@ -132,6 +141,28 @@ func (c *Client) EnsureStreams(ctx context.Context) error {
 		return fmt.Errorf("ensure stream %s: %w", StreamCommands, err)
 	}
 	return nil
+}
+
+// EnsureAgentRoutesBucket creates or opens the JetStream KV bucket mapping
+// active agent_id -> owning fleet-manager replica_id for sharded command routing.
+func (c *Client) EnsureAgentRoutesBucket(ctx context.Context) (jetstream.KeyValue, error) {
+	if c == nil || c.js == nil {
+		return nil, errors.New("JetStream client is not initialized")
+	}
+	kv, err := c.js.KeyValue(ctx, BucketAgentRoutes)
+	if err == nil {
+		return kv, nil
+	}
+	kv, err = c.js.CreateOrUpdateKeyValue(ctx, jetstream.KeyValueConfig{
+		Bucket:   BucketAgentRoutes,
+		TTL:      AgentRoutesTTL,
+		Storage:  jetstream.MemoryStorage,
+		Replicas: c.StreamReplicas(),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("ensure KV bucket %s: %w", BucketAgentRoutes, err)
+	}
+	return kv, nil
 }
 
 // Conn returns the underlying NATS Core connection.

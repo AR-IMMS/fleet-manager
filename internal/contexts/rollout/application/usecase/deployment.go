@@ -874,6 +874,18 @@ func (uc DeploymentUseCase) AdvanceScheduledAndWaves(ctx context.Context) (int, 
 	}
 
 	now := uc.nowUTC()
+	casStore, hasCAS := uc.Deployments.(interface {
+		CompareAndUpdateProgress(context.Context, string, domain.DeploymentStatus, int, domain.DeploymentStatus, int, string, time.Time) (bool, error)
+	})
+	updateProgress := func(dep domain.Deployment, nextStatus domain.DeploymentStatus, nextWave int, reason string) (bool, error) {
+		if hasCAS {
+			return casStore.CompareAndUpdateProgress(ctx, dep.DeploymentID, dep.Status, dep.CurrentWave, nextStatus, nextWave, reason, now)
+		}
+		if err := stagedStore.UpdateDeploymentProgress(ctx, dep.DeploymentID, nextStatus, nextWave, reason, now); err != nil {
+			return false, err
+		}
+		return true, nil
+	}
 	progressed := 0
 	for i := range deps {
 		dep := deps[i]
@@ -881,8 +893,12 @@ func (uc DeploymentUseCase) AdvanceScheduledAndWaves(ctx context.Context) (int, 
 			if dep.ScheduledAt != nil && now.Before(*dep.ScheduledAt) {
 				continue
 			}
-			if err := stagedStore.UpdateDeploymentProgress(ctx, dep.DeploymentID, domain.DeploymentStatusInProgress, 0, "", now); err != nil {
+			updated, err := updateProgress(dep, domain.DeploymentStatusInProgress, 0, "")
+			if err != nil {
 				return progressed, err
+			}
+			if !updated {
+				continue
 			}
 			if err := uc.dispatchTargets(ctx, dep, dep.WaveTargetIDs(0)); err != nil {
 				return progressed, err
@@ -900,7 +916,7 @@ func (uc DeploymentUseCase) AdvanceScheduledAndWaves(ctx context.Context) (int, 
 			continue
 		}
 
-		if dep.Status != domain.DeploymentStatusInProgress || dep.TotalWaves <= 1 {
+		if dep.Status != domain.DeploymentStatusInProgress || (dep.TotalWaves <= 1 && !dep.AutoRollback) {
 			continue
 		}
 		if uc.Assignments != nil {
@@ -918,19 +934,38 @@ func (uc DeploymentUseCase) AdvanceScheduledAndWaves(ctx context.Context) (int, 
 			nextStatus := domain.DeploymentStatusPaused
 			reason := fmt.Sprintf("paused: wave %d exceeded %d%% failure threshold (%d/%d failed)", dep.CurrentWave, threshold, failed, waveTotal)
 			if dep.AutoRollback {
-				uc.autoRollbackDeploymentTargets(ctx, dep)
 				nextStatus = domain.DeploymentStatusRolledBack
 				reason = fmt.Sprintf("auto-rollback: wave %d exceeded %d%% failure threshold (%d/%d failed)", dep.CurrentWave, threshold, failed, waveTotal)
 			}
-			if err := stagedStore.UpdateDeploymentProgress(ctx, dep.DeploymentID, nextStatus, dep.CurrentWave, reason, now); err != nil {
+			// Win optimistic CAS BEFORE executing rollback mutations so a concurrent cancel or peer leader never double-rolls back.
+			updated, err := updateProgress(dep, nextStatus, dep.CurrentWave, reason)
+			if err != nil {
 				return progressed, err
+			}
+			if !updated {
+				continue
+			}
+			rolledBack := 0
+			rbFailed := 0
+			if dep.AutoRollback {
+				rolledBack, rbFailed = uc.autoRollbackDeploymentTargets(ctx, dep)
+				reason = fmt.Sprintf("auto-rollback: wave %d exceeded %d%% failure threshold (%d/%d failed; %d rolled back, %d rollback failed)", dep.CurrentWave, threshold, failed, waveTotal, rolledBack, rbFailed)
+				// Best-effort persist enriched rollback counts without overwriting a concurrent state change.
+				_, _ = updateProgress(domain.Deployment{
+					DeploymentID: dep.DeploymentID,
+					Status:       nextStatus,
+					CurrentWave:  dep.CurrentWave,
+				}, nextStatus, dep.CurrentWave, reason)
 			}
 			if uc.Audit != nil {
 				action := "fleet.deployment.paused"
+				details := map[string]string{"reason": reason}
 				if dep.AutoRollback {
 					action = "fleet.deployment.auto_rolled_back"
+					details["rolled_back_count"] = fmt.Sprintf("%d", rolledBack)
+					details["rollback_failed_count"] = fmt.Sprintf("%d", rbFailed)
 				}
-				uc.Audit(ctx, action, "fleet.deployment", dep.DeploymentID, map[string]string{"reason": reason})
+				uc.Audit(ctx, action, "fleet.deployment", dep.DeploymentID, details)
 			}
 			if uc.OnUpdated != nil {
 				dep.Status = nextStatus
@@ -943,8 +978,12 @@ func (uc DeploymentUseCase) AdvanceScheduledAndWaves(ctx context.Context) (int, 
 		}
 		if settled == waveTotal && dep.CurrentWave+1 < dep.TotalWaves {
 			nextWave := dep.CurrentWave + 1
-			if err := stagedStore.UpdateDeploymentProgress(ctx, dep.DeploymentID, domain.DeploymentStatusInProgress, nextWave, "", now); err != nil {
+			updated, err := updateProgress(dep, domain.DeploymentStatusInProgress, nextWave, "")
+			if err != nil {
 				return progressed, err
+			}
+			if !updated {
+				continue
 			}
 			if err := uc.dispatchTargets(ctx, dep, dep.WaveTargetIDs(nextWave)); err != nil {
 				return progressed, err
@@ -955,6 +994,25 @@ func (uc DeploymentUseCase) AdvanceScheduledAndWaves(ctx context.Context) (int, 
 			if uc.OnUpdated != nil {
 				dep.Status = domain.DeploymentStatusInProgress
 				dep.CurrentWave = nextWave
+				dep.UpdatedAt = now
+				uc.OnUpdated(ctx, dep)
+			}
+			progressed++
+		} else if settled == waveTotal && dep.CurrentWave+1 >= dep.TotalWaves {
+			// Persist terminal status so settled deployments leave ListActiveStaged and never starve newer waves.
+			termStatus := domain.DeploymentStatusCompleted
+			if failed > 0 {
+				termStatus = domain.DeploymentStatusCompletedWithFailures
+			}
+			updated, err := updateProgress(dep, termStatus, dep.CurrentWave, "")
+			if err != nil {
+				return progressed, err
+			}
+			if !updated {
+				continue
+			}
+			if uc.OnUpdated != nil {
+				dep.Status = termStatus
 				dep.UpdatedAt = now
 				uc.OnUpdated(ctx, dep)
 			}
@@ -991,21 +1049,31 @@ func evaluateWaveTargets(targets []domain.DeploymentTarget, wave int) (total, se
 	return total, settled, failed, pendingQueue
 }
 
-func (uc DeploymentUseCase) autoRollbackDeploymentTargets(ctx context.Context, dep domain.Deployment) {
+func (uc DeploymentUseCase) autoRollbackDeploymentTargets(ctx context.Context, dep domain.Deployment) (rolledBack int, failed int) {
 	if uc.Reconciler == nil {
-		return
+		return 0, 0
 	}
 	for _, t := range dep.Targets {
 		if t.State != domain.TargetStateDispatched || t.PreviousRevisionID == "" {
 			continue
 		}
-		_, _ = uc.Reconciler.Rollback(ctx, port.RollbackCommand{
+		// Never overwrite an assignment that has since been reassigned to another owner/deployment.
+		active, err := uc.Reconciler.GetAssignment(ctx, t.AgentID)
+		if err != nil || active.ManagedBy != domain.ManagedByManual || active.OwnerID != dep.DeploymentID {
+			continue
+		}
+		if _, err := uc.Reconciler.Rollback(ctx, port.RollbackCommand{
 			AgentID:          t.AgentID,
 			TargetRevisionID: t.PreviousRevisionID,
 			ActorID:          "auto-rollback",
 			IdempotencyKey:   fmt.Sprintf("auto-rb-%s-%s", dep.DeploymentID, t.AgentID),
-		})
+		}); err == nil {
+			rolledBack++
+		} else {
+			failed++
+		}
 	}
+	return rolledBack, failed
 }
 
 func truncateTargetError(msg string) string {

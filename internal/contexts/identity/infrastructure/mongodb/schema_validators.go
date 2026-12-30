@@ -42,6 +42,8 @@ func coreCollectionSpecs() []collectionValidatorSpec {
 						"observation_generation": bson.M{"bsonType": bson.A{"int", "long"}, "minimum": int32(0)},
 						"observation":            bson.M{"bsonType": "object"},
 						"discovery":              bson.M{"bsonType": "object"},
+						"lifecycle_status":       bson.M{"bsonType": "string", "enum": bson.A{"ACTIVE", "STALE"}},
+						"stale_since":            bson.M{"bsonType": "date"},
 					},
 				},
 			},

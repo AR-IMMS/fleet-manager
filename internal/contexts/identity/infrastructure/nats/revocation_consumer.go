@@ -35,26 +35,40 @@ const (
 	outcomeTerm
 )
 
+const defaultRevocationDurableName = "fleet-manager-revocation"
+
 // RevocationConsumer subscribes to fleet.agent.revoked on FLEET_EVENTS and
 // executes idempotent agent revocation and OpAMP disconnection.
 type RevocationConsumer struct {
-	js       jetstream.JetStream
-	executor port.RevokeAgentExecutor
-	logger   *slog.Logger
-	cc       jetstream.ConsumeContext
+	js          jetstream.JetStream
+	executor    port.RevokeAgentExecutor
+	logger      *slog.Logger
+	durableName string
+	cc          jetstream.ConsumeContext
 }
 
-// NewRevocationConsumer constructs a JetStream revocation consumer.
+// NewRevocationConsumer constructs a JetStream revocation consumer using the production durable name.
 func NewRevocationConsumer(
 	js jetstream.JetStream,
 	executor port.RevokeAgentExecutor,
 	logger *slog.Logger,
 ) *RevocationConsumer {
 	return &RevocationConsumer{
-		js:       js,
-		executor: executor,
-		logger:   logger,
+		js:          js,
+		executor:    executor,
+		logger:      logger,
+		durableName: defaultRevocationDurableName,
 	}
+}
+
+// WithDurableName overrides the JetStream durable consumer name before Start is called (used to isolate tests).
+func (c *RevocationConsumer) WithDurableName(name string) *RevocationConsumer {
+	if c != nil {
+		if trimmed := strings.TrimSpace(name); trimmed != "" {
+			c.durableName = trimmed
+		}
+	}
+	return c
 }
 
 // Start creates or binds the durable JetStream consumer and begins consuming.
@@ -62,8 +76,12 @@ func (c *RevocationConsumer) Start(ctx context.Context) error {
 	if ctx == nil || c == nil || c.js == nil || c.executor == nil {
 		return errors.New("revocation consumer dependencies are incomplete")
 	}
+	durable := c.durableName
+	if durable == "" {
+		durable = defaultRevocationDurableName
+	}
 	cons, err := c.js.CreateOrUpdateConsumer(ctx, platformnats.StreamEvents, jetstream.ConsumerConfig{
-		Durable:       "fleet-manager-revocation",
+		Durable:       durable,
 		FilterSubject: platformnats.SubjectAgentRevoked,
 		AckPolicy:     jetstream.AckExplicitPolicy,
 		AckWait:       30 * time.Second,

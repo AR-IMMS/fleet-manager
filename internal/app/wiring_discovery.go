@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"slices"
 	"strings"
@@ -103,6 +104,11 @@ func agentDiscoveryEmitFunc(natsClient *platformnats.Client, logger *slog.Logger
 				Supported:     s.Supported,
 				Source:        s.Source,
 				Confidence:    s.Confidence,
+				RuntimeEnv:    s.RuntimeEnv,
+				Signals:       slices.Clone(s.Signals),
+				RuleID:        s.RuleID,
+				Priority:      s.Priority,
+				TemplateHint:  s.TemplateHint,
 				Name:          s.Name,
 				Image:         s.Image,
 				ContainerName: s.ContainerName,
@@ -135,6 +141,46 @@ func agentDiscoveryEmitFunc(natsClient *platformnats.Client, logger *slog.Logger
 		defer cancel()
 		if pubErr := natsClient.PublishAgentDiscoveryUpdated(pubCtx, msg); pubErr != nil && logger != nil {
 			logger.Warn("failed to publish fleet.agent.discovery_updated", "agent_id", agentID.String(), "error", pubErr)
+		}
+	}
+}
+
+func agentStaleEmitFunc(
+	natsClient *platformnats.Client,
+	audit func(context.Context, string, string, string, map[string]string),
+	logger *slog.Logger,
+) func(context.Context, domain.StaleAgentRecord) {
+	return func(ctx context.Context, rec domain.StaleAgentRecord) {
+		if audit != nil {
+			audit(ctx, "fleet.agent.marked_stale", "fleet.agent", rec.AgentID, map[string]string{
+				"stale_since": rec.StaleSince.UTC().Format(time.RFC3339Nano),
+			})
+		}
+		if natsClient == nil {
+			return
+		}
+		eventID := "stale:" + rec.AgentID + ":" + rec.StaleSince.UTC().Format(time.RFC3339Nano)
+		payload, err := json.Marshal(map[string]any{
+			"event_id":       eventID,
+			"event_type":     platformnats.SubjectAgentStale,
+			"schema_version": 1,
+			"occurred_at":    rec.StaleSince.UTC().Format(time.RFC3339Nano),
+			"data": map[string]any{
+				"agent_id":     rec.AgentID,
+				"last_seen_at": rec.LastSeenAt,
+				"stale_since":  rec.StaleSince.UTC().Format(time.RFC3339Nano),
+			},
+		})
+		if err != nil {
+			if logger != nil {
+				logger.Warn("failed to marshal fleet.agent.stale event", "agent_id", rec.AgentID, "error", err)
+			}
+			return
+		}
+		pubCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		if pubErr := natsClient.PublishAgentStale(pubCtx, eventID, payload); pubErr != nil && logger != nil {
+			logger.Warn("failed to publish fleet.agent.stale", "agent_id", rec.AgentID, "error", pubErr)
 		}
 	}
 }
