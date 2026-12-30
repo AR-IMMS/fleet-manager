@@ -25,21 +25,21 @@ import (
 )
 
 type benchReport struct {
-	Mode                        string  `json:"mode"`
-	Agents                      int     `json:"agents"`
-	Replicas                    int     `json:"replicas"`
-	Concurrency                 int     `json:"concurrency"`
-	MeasuredSubsWithoutNATS     int     `json:"measured_subs_without_nats"`
-	ExpectedShardedSubsPerRep   int     `json:"expected_nats_subs_per_replica_sharded"`
-	ExpectedLegacySubsPerRep    int     `json:"expected_nats_subs_per_replica_legacy"`
-	BindTotalMS                 float64 `json:"bind_total_ms"`
-	BindP95MS                   float64 `json:"bind_p95_ms"`
-	LookupTotalMS               float64 `json:"lookup_total_ms"`
-	LookupP95MS                 float64 `json:"lookup_p95_ms"`
-	DialP95MS                   float64 `json:"dial_p95_ms,omitempty"`
-	Connected                   int64   `json:"connected,omitempty"`
-	Errors                      int64   `json:"errors"`
-	DurationMS                  float64 `json:"duration_ms"`
+	Mode                      string  `json:"mode"`
+	Agents                    int     `json:"agents"`
+	Replicas                  int     `json:"replicas"`
+	Concurrency               int     `json:"concurrency"`
+	MeasuredSubsWithoutNATS   int     `json:"measured_subs_without_nats"`
+	ExpectedShardedSubsPerRep int     `json:"expected_nats_subs_per_replica_sharded"`
+	ExpectedLegacySubsPerRep  int     `json:"expected_nats_subs_per_replica_legacy"`
+	BindTotalMS               float64 `json:"bind_total_ms"`
+	BindP95MS                 float64 `json:"bind_p95_ms"`
+	LookupTotalMS             float64 `json:"lookup_total_ms"`
+	LookupP95MS               float64 `json:"lookup_p95_ms"`
+	DialP95MS                 float64 `json:"dial_p95_ms,omitempty"`
+	Connected                 int64   `json:"connected,omitempty"`
+	Errors                    int64   `json:"errors"`
+	DurationMS                float64 `json:"duration_ms"`
 }
 
 type memRouteDir struct {

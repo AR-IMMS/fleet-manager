@@ -15,18 +15,18 @@ import (
 // Duration values use Go's time.Duration representation. Human-readable strings
 // such as "5s" require explicit parsing, as performed by LoadConfig.
 type Config struct {
-	NATS            NATSConfig `json:"-" yaml:"-"`
-	OpAMPConfig     `yaml:",inline"`
+	NATS                NATSConfig `json:"-" yaml:"-"`
+	OpAMPConfig         `yaml:",inline"`
 	ShutdownTimeout     time.Duration    `json:"shutdown_timeout" yaml:"shutdown_timeout"`
 	StaleAgentThreshold time.Duration    `json:"stale_agent_threshold" yaml:"stale_agent_threshold"`
 	StaleSweepInterval  time.Duration    `json:"stale_sweep_interval" yaml:"stale_sweep_interval"`
-	Mongo           MongoConfig      `json:"-" yaml:"-"`
-	Logging         LoggingConfig    `json:"-" yaml:"-"`
-	HTTP            HTTPConfig       `json:"http" yaml:"http"`
-	GRPC            GRPCConfig       `json:"grpc" yaml:"grpc"`
-	Enrollment      EnrollmentConfig `json:"enrollment" yaml:"enrollment"`
-	Validator       ValidatorConfig  `json:"validator" yaml:"validator"`
-	Artifacts       ArtifactsConfig  `json:"artifacts" yaml:"artifacts"`
+	Mongo               MongoConfig      `json:"-" yaml:"-"`
+	Logging             LoggingConfig    `json:"-" yaml:"-"`
+	HTTP                HTTPConfig       `json:"http" yaml:"http"`
+	GRPC                GRPCConfig       `json:"grpc" yaml:"grpc"`
+	Enrollment          EnrollmentConfig `json:"enrollment" yaml:"enrollment"`
+	Validator           ValidatorConfig  `json:"validator" yaml:"validator"`
+	Artifacts           ArtifactsConfig  `json:"artifacts" yaml:"artifacts"`
 }
 
 // LookupEnv is the environment lookup accepted by the configuration loader.
