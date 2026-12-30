@@ -25,7 +25,7 @@ func TestInitializeSchemaCreatesValidatorsAndIndexesIdempotently(t *testing.T) {
 	}
 	assertIndexNames(t, ctx, database.Collection(agentsCollectionName), []string{"_id_", "last_seen_at_-1", "lifecycle_status_1_last_seen_at_1"})
 	assertIndexNames(t, ctx, database.Collection(enrollmentsCollectionName), []string{
-		"_id_", "invitation_id_1", "agent_id_active_1", "node_id_active_1", "agent_id_enrolled_at_1", "agent_id_status_enrolled_at_1", "enrolled_at_1", "event_published_at_1_enrolled_at_1",
+		"_id_", "invitation_id_1", "agent_id_active_1", "node_id_active_1", "agent_id_enrolled_at_1", "agent_id_status_enrolled_at_1", "node_id_status_enrolled_at_1", "enrolled_at_1", "event_published_at_1_enrolled_at_1",
 	})
 	assertIndexNames(t, ctx, database.Collection(credentialsCollectionName), []string{
 		"_id_", "credential_hash_1", "enrollment_id_1_scope_active_1", "instance_uid_active_opamp_1", "enrollment_id_1",
@@ -47,7 +47,7 @@ func TestInitializeSchemaCreatesValidatorsAndIndexesIdempotently(t *testing.T) {
 		t.Fatalf("restart InitializeSchema() failed: %v", err)
 	}
 	assertIndexNames(t, ctx, database.Collection(enrollmentsCollectionName), []string{
-		"_id_", "invitation_id_1", "agent_id_active_1", "node_id_active_1", "agent_id_enrolled_at_1", "agent_id_status_enrolled_at_1", "enrolled_at_1", "event_published_at_1_enrolled_at_1",
+		"_id_", "invitation_id_1", "agent_id_active_1", "node_id_active_1", "agent_id_enrolled_at_1", "agent_id_status_enrolled_at_1", "node_id_status_enrolled_at_1", "enrolled_at_1", "event_published_at_1_enrolled_at_1",
 	})
 }
 
@@ -237,6 +237,7 @@ func assertIdentityIndexOptions(t *testing.T, ctx context.Context, database *dri
 		{enrollmentsCollectionName, map[string]bool{
 			"agent_id_enrolled_at_1":             true,
 			"agent_id_status_enrolled_at_1":      true,
+			"node_id_status_enrolled_at_1":       true,
 			"enrolled_at_1":                      true,
 			"event_published_at_1_enrolled_at_1": true,
 		}},

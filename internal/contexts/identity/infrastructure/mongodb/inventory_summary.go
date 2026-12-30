@@ -192,7 +192,7 @@ func buildInventorySummaryPipeline(
 		},
 	}
 
-	return mongo.Pipeline{
+	pipeline := mongo.Pipeline{
 		{{Key: "$project", Value: bson.M{"_id": 1, "enrollment_id": 1, "last_seen_at": 1}}},
 		{{Key: "$lookup", Value: enrollmentLookup}},
 		{{Key: "$addFields", Value: bson.M{
@@ -213,11 +213,14 @@ func buildInventorySummaryPipeline(
 			"enrolled_at":       "$selected.enrolled_at",
 			"active_count":      1,
 		}}},
-		{{Key: "$lookup", Value: assignmentLookup}},
-		{{Key: "$addFields", Value: bson.M{
+	}
+	pipeline = append(pipeline, buildSupersedingEnrollmentStages(activeStatus, revokedStatus)...)
+	pipeline = append(pipeline,
+		bson.D{{Key: "$lookup", Value: assignmentLookup}},
+		bson.D{{Key: "$addFields", Value: bson.M{
 			"assignment_state": bson.M{"$ifNull": bson.A{bson.M{"$arrayElemAt": bson.A{"$assign.state", 0}}, ""}},
 		}}},
-		{{Key: "$facet", Value: bson.M{
+		bson.D{{Key: "$facet", Value: bson.M{
 			"integrity": mongo.Pipeline{
 				{{Key: "$match", Value: bson.M{
 					"$or": bson.A{
@@ -271,7 +274,8 @@ func buildInventorySummaryPipeline(
 				}}},
 			},
 		}}},
-	}
+	)
+	return pipeline
 }
 
 func sumCond(cond any) bson.M {
