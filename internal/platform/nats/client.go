@@ -12,23 +12,26 @@ import (
 )
 
 const (
-	StreamEvents                  = "FLEET_EVENTS"
-	SubjectEnrollmentCompleted    = "fleet.enrollment.completed"
-	SubjectAgentRevoked           = "fleet.agent.revoked"
-	SubjectAgentUninstalled       = "fleet.agent.uninstalled"
-	SubjectOTLPCredentialRotated  = "fleet.otlp.credential_rotated"
-	SubjectAgentHardwareUpdated   = "fleet.agent.hardware_updated"
-	SubjectAgentDiscoveryUpdated  = "fleet.agent.discovery_updated"
-	SubjectAgentStale             = "fleet.agent.stale"
-	SubjectDeploymentUpdated      = "fleet.deployment.updated"
-	SubjectOperationUpdated       = "fleet.operation.updated"
-	SubjectAuditEventPrefix       = "fleet.audit."
-	SubjectAuditEventWild         = "fleet.audit.>"
-	StreamCommands                = "FLEET_COMMANDS"
-	SubjectRolloutReconcilePrefix = "fleet.rollout.reconcile."
-	SubjectRolloutReconcileWild   = "fleet.rollout.reconcile.>"
-	BucketAgentRoutes             = "FLEET_AGENT_ROUTES"
-	AgentRoutesTTL                = 5 * time.Minute
+	StreamEvents                    = "FLEET_EVENTS"
+	SubjectEnrollmentCompleted      = "fleet.enrollment.completed"
+	SubjectAgentRevoked             = "fleet.agent.revoked"
+	SubjectAgentUninstalled         = "fleet.agent.uninstalled"
+	SubjectOTLPCredentialRotated    = "fleet.otlp.credential_rotated"
+	SubjectAgentHardwareUpdated     = "fleet.agent.hardware_updated"
+	SubjectAgentDiscoveryUpdated    = "fleet.agent.discovery_updated"
+	SubjectAgentConnectivityChanged = "fleet.agent.connectivity_changed"
+	SubjectAgentAssignmentUpdated   = "fleet.agent.assignment_updated"
+	SubjectInvitationChanged        = "fleet.invitation.changed"
+	SubjectAgentStale               = "fleet.agent.stale"
+	SubjectDeploymentUpdated        = "fleet.deployment.updated"
+	SubjectOperationUpdated         = "fleet.operation.updated"
+	SubjectAuditEventPrefix         = "fleet.audit."
+	SubjectAuditEventWild           = "fleet.audit.>"
+	StreamCommands                  = "FLEET_COMMANDS"
+	SubjectRolloutReconcilePrefix   = "fleet.rollout.reconcile."
+	SubjectRolloutReconcileWild     = "fleet.rollout.reconcile.>"
+	BucketAgentRoutes               = "FLEET_AGENT_ROUTES"
+	AgentRoutesTTL                  = 5 * time.Minute
 )
 
 // ConnCommandSubject returns the legacy per-agent NATS Core subject used to route
@@ -118,7 +121,7 @@ func (c *Client) EnsureStreams(ctx context.Context) error {
 	replicas := c.StreamReplicas()
 	if _, err := c.js.CreateOrUpdateStream(ctx, jetstream.StreamConfig{
 		Name:       StreamEvents,
-		Subjects:   []string{SubjectEnrollmentCompleted, SubjectAgentRevoked, SubjectAgentUninstalled, SubjectOTLPCredentialRotated, SubjectAgentHardwareUpdated, SubjectAgentDiscoveryUpdated, SubjectAgentStale, SubjectDeploymentUpdated, SubjectOperationUpdated, SubjectAuditEventWild},
+		Subjects:   []string{SubjectEnrollmentCompleted, SubjectAgentRevoked, SubjectAgentUninstalled, SubjectOTLPCredentialRotated, SubjectAgentHardwareUpdated, SubjectAgentDiscoveryUpdated, SubjectAgentConnectivityChanged, SubjectAgentAssignmentUpdated, SubjectInvitationChanged, SubjectAgentStale, SubjectDeploymentUpdated, SubjectOperationUpdated, SubjectAuditEventWild},
 		Retention:  jetstream.LimitsPolicy,
 		Duplicates: 2 * time.Minute,
 		MaxAge:     7 * 24 * time.Hour,

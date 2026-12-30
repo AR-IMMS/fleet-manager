@@ -119,7 +119,30 @@ type memoryEnrollmentStore struct {
 	attempts    map[string]domain.EnrollmentAttempt
 }
 
-func (s *memoryEnrollmentStore) CancelInvitation(context.Context, string) error { return nil }
+func (s *memoryEnrollmentStore) CancelInvitation(_ context.Context, invitationID string) (domain.CancelledInvitation, error) {
+	for key, inv := range s.invitations {
+		if inv.InvitationID != invitationID {
+			continue
+		}
+		if inv.Status == domain.InvitationCancelled || inv.Status == domain.InvitationExpired {
+			return domain.CancelledInvitation{
+				InvitationID: inv.InvitationID,
+				NodeID:       inv.NodeID,
+				Status:       inv.Status,
+				Changed:      false,
+			}, nil
+		}
+		inv.Status = domain.InvitationCancelled
+		s.invitations[key] = inv
+		return domain.CancelledInvitation{
+			InvitationID: inv.InvitationID,
+			NodeID:       inv.NodeID,
+			Status:       domain.InvitationCancelled,
+			Changed:      true,
+		}, nil
+	}
+	return domain.CancelledInvitation{}, domain.ErrEnrollmentNotFound
+}
 
 func (s *memoryEnrollmentStore) CreateInvitation(
 	_ context.Context,
@@ -170,4 +193,48 @@ func (*memoryEnrollmentStore) GetInstallationByAgentID(_ context.Context, agentI
 
 func (*memoryEnrollmentStore) GetActiveInstallationByNode(_ context.Context, nodeID string) (domain.EnrollmentInstallation, error) {
 	return domain.EnrollmentInstallation{InstallationID: "bfbfe8c8-2bf5-4b77-86b0-29071c9ca1e5", NodeID: nodeID, Status: "ACTIVE"}, nil
+}
+
+func TestInvitationChangedEmitsOnCreateAndCancelWithNodeID(t *testing.T) {
+	store := &memoryEnrollmentStore{
+		invitations: map[string]domain.EnrollmentInvitation{},
+		attempts:    map[string]domain.EnrollmentAttempt{},
+	}
+	lifetimes := EnrollmentLifetimes{DefaultInviteTTL: 10 * time.Minute, MaximumInviteTTL: time.Hour, RecoveryTTL: 24 * time.Hour}
+	var events []domain.InvitationChangedEvent
+	emit := func(_ context.Context, evt domain.InvitationChangedEvent) {
+		events = append(events, evt)
+	}
+	createUC := CreateInvitationUseCase{Store: store, Lifetimes: lifetimes, OnInvitationChanged: emit}
+	cancelUC := CancelInvitationUseCase{Store: store, Lifetimes: lifetimes, OnInvitationChanged: emit}
+
+	cmd := CreateInvitationCommand{
+		CorePrincipalID: "core-1",
+		IdempotencyKey:  "idem-inv-1",
+		ActorID:         "actor-1",
+		NodeID:          "node-abc-123",
+	}
+	res, err := createUC.Execute(context.Background(), cmd)
+	if err != nil {
+		t.Fatalf("create failed: %v", err)
+	}
+	// Replay must not emit a duplicate event.
+	replayed, err := createUC.Execute(context.Background(), cmd)
+	if err != nil || !replayed.Replayed {
+		t.Fatalf("expected replay, got replayed=%v err=%v", replayed.Replayed, err)
+	}
+	if len(events) != 1 || events[0].Status != domain.InvitationPending || events[0].NodeID != "node-abc-123" || events[0].InvitationID != res.InvitationID {
+		t.Fatalf("expected single PENDING event with node_id, got %+v", events)
+	}
+
+	if err := cancelUC.Execute(context.Background(), res.InvitationID); err != nil {
+		t.Fatalf("cancel failed: %v", err)
+	}
+	// Idempotent second cancel must not emit another event.
+	if err := cancelUC.Execute(context.Background(), res.InvitationID); err != nil {
+		t.Fatalf("second cancel failed: %v", err)
+	}
+	if len(events) != 2 || events[1].Status != domain.InvitationCancelled || events[1].NodeID != "node-abc-123" || events[1].InvitationID != res.InvitationID {
+		t.Fatalf("expected single CANCELLED event with node_id, got %+v", events)
+	}
 }

@@ -145,6 +145,22 @@ type EnrollmentInvitationSummary struct {
 	CreatedAt     time.Time
 }
 
+// CancelledInvitation reports the outcome of CancelInvitation including its NodeID.
+type CancelledInvitation struct {
+	InvitationID string
+	NodeID       string
+	Status       EnrollmentInvitationStatus
+	Changed      bool
+}
+
+// InvitationChangedEvent reports a committed invitation creation or cancellation.
+type InvitationChangedEvent struct {
+	InvitationID string
+	NodeID       string
+	Status       EnrollmentInvitationStatus
+	OccurredAt   time.Time
+}
+
 // Validate checks the non-secret fields required to persist an invitation.
 func (i EnrollmentInvitation) Validate() error {
 	for _, value := range []string{

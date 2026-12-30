@@ -54,9 +54,9 @@ func (s *stubStore) CreateInvitation(_ context.Context, inv domain.EnrollmentInv
 	s.lastCreate = inv
 	return s.createResp, s.createErr
 }
-func (s *stubStore) CancelInvitation(_ context.Context, id string) error {
+func (s *stubStore) CancelInvitation(_ context.Context, id string) (domain.CancelledInvitation, error) {
 	s.cancelledID = id
-	return s.cancelErr
+	return domain.CancelledInvitation{InvitationID: id, Status: domain.InvitationCancelled}, s.cancelErr
 }
 func (s *stubStore) Enroll(context.Context, domain.EnrollmentAttempt) (domain.EnrollmentResult, error) {
 	return domain.EnrollmentResult{}, nil

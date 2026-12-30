@@ -60,7 +60,8 @@ func wireRolloutRuntime(
 			Router:   liveRouter,
 			Reader:   observationStore,
 		},
-		Store: rolloutStore,
+		Store:               rolloutStore,
+		OnAssignmentUpdated: assignmentUpdatedEmitFunc(natsClient, logger),
 	}
 	rolloutDispatcher, err := dispatcher.NewDirectDispatcher(reconcilerUC)
 	if err != nil {

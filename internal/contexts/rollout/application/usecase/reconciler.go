@@ -16,10 +16,18 @@ import (
 // AgentReconcilerUseCase executes serialized single-agent assignment, status convergence,
 // and rollback operations behind either Restate Virtual Object or DirectDispatcher.
 type AgentReconcilerUseCase struct {
-	Revisions port.RevisionReader
-	Delivery  port.AgentDeliveryPort
-	Store     port.AssignmentStore
-	Now       func() time.Time
+	Revisions           port.RevisionReader
+	Delivery            port.AgentDeliveryPort
+	Store               port.AssignmentStore
+	OnAssignmentUpdated func(ctx context.Context, assignment domain.Assignment)
+	Now                 func() time.Time
+}
+
+func (uc AgentReconcilerUseCase) emitAssignmentUpdated(ctx context.Context, assignment domain.Assignment) {
+	if uc.OnAssignmentUpdated == nil {
+		return
+	}
+	uc.OnAssignmentUpdated(ctx, assignment)
 }
 
 func (uc AgentReconcilerUseCase) nowUTC() time.Time {
@@ -139,6 +147,7 @@ func (uc AgentReconcilerUseCase) PrepareAndPersistDesiredWithPlan(ctx context.Co
 		return domain.Assignment{}, port.RevisionSnapshot{}, false, err
 	}
 	assignment.Version++
+	uc.emitAssignmentUpdated(ctx, assignment)
 	pushNow := !deferPush && assignment.DeriveState() != domain.AssignmentStateConverged
 	return assignment, rev, pushNow, nil
 }
@@ -248,6 +257,10 @@ func (uc AgentReconcilerUseCase) OnAgentStatus(ctx context.Context, n port.Statu
 		}
 		return domain.Assignment{}, false, err
 	}
+	prevState := current.DeriveState()
+	prevStatus := current.ReportedStatus
+	prevHealthy := current.ReportedHealthy
+	prevError := current.LastError
 	if !current.ApplyStatusReport(n.Report) {
 		return current, false, nil
 	}
@@ -255,6 +268,12 @@ func (uc AgentReconcilerUseCase) OnAgentStatus(ctx context.Context, n port.Statu
 		return domain.Assignment{}, false, err
 	}
 	current.Version++
+	if current.DeriveState() != prevState ||
+		current.ReportedStatus != prevStatus ||
+		current.ReportedHealthy != prevHealthy ||
+		current.LastError != prevError {
+		uc.emitAssignmentUpdated(ctx, current)
+	}
 	return current, true, nil
 }
 
@@ -288,6 +307,7 @@ func (uc AgentReconcilerUseCase) ReleaseManual(ctx context.Context, cmd port.Rel
 			return domain.Assignment{}, err
 		}
 		current.Version++
+		uc.emitAssignmentUpdated(ctx, current)
 	}
 	return current, nil
 }

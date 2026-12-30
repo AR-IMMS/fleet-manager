@@ -152,3 +152,66 @@ func TestAgentConnectedObserverFiresOnAcceptAndComponentsComplete(t *testing.T) 
 		t.Fatalf("expected no extra connect events, got %d", len(spy.events))
 	}
 }
+
+func TestConnectivityObserverIsEdgeTriggeredAcrossAllTransitions(t *testing.T) {
+	r := NewRegistry()
+	var mu sync.Mutex
+	var events []ConnectivityChangeEvent
+	r.SetConnectivityObserver(func(ev ConnectivityChangeEvent) {
+		mu.Lock()
+		defer mu.Unlock()
+		events = append(events, ev)
+	})
+
+	p := principal(t, "e1")
+	t0 := time.Now().UTC()
+	l1 := r.Open(p, func() {})
+	l2 := r.Open(p, func() {})
+
+	// First accept transitions UNKNOWN -> ONLINE once.
+	if !r.Accept(l1, t0) || !r.Accept(l1, t0.Add(time.Second)) {
+		t.Fatal("expected initial accepts")
+	}
+	// Replacing an already-ONLINE lease does NOT emit a duplicate ONLINE event.
+	if !r.Accept(l2, t0.Add(2*time.Second)) {
+		t.Fatal("expected replacement accept")
+	}
+	if len(events) != 1 || events[0].Connectivity != Online {
+		t.Fatalf("expected single ONLINE event, got %+v", events)
+	}
+
+	// Heartbeat/observation on live lease does NOT emit connectivity events.
+	_ = r.ObserveReportContext(context.Background(), l2, Report{
+		Sequence:     1,
+		Capabilities: ReportsHeartbeat,
+	}, t0.Add(3*time.Second))
+	if len(events) != 1 {
+		t.Fatalf("heartbeat must not emit connectivity event, got %+v", events)
+	}
+
+	// Close emits OFFLINE once.
+	r.Close(l2, t0.Add(4*time.Second))
+	if len(events) != 2 || events[1].Connectivity != Offline {
+		t.Fatalf("expected OFFLINE event on Close, got %+v", events)
+	}
+
+	// Expire past LivenessBudget emits ONLINE then OFFLINE once each.
+	l3 := r.Open(p, func() {})
+	r.Accept(l3, t0.Add(5*time.Second))
+	_ = r.ObserveReportContext(context.Background(), l3, Report{
+		Sequence:     1,
+		Capabilities: ReportsHeartbeat,
+	}, t0.Add(6*time.Second))
+	r.Expire(t0.Add(6*time.Second + LivenessBudget))
+	if len(events) != 4 || events[2].Connectivity != Online || events[3].Connectivity != Offline {
+		t.Fatalf("expected ONLINE+OFFLINE on Expire, got %+v", events)
+	}
+
+	// InvalidateEnrollment emits ONLINE then OFFLINE once each.
+	l4 := r.Open(p, func() {})
+	r.Accept(l4, t0.Add(2*time.Minute))
+	r.InvalidateEnrollment(p.AgentID(), "e1")
+	if len(events) != 6 || events[4].Connectivity != Online || events[5].Connectivity != Offline {
+		t.Fatalf("expected ONLINE+OFFLINE on InvalidateEnrollment, got %+v", events)
+	}
+}

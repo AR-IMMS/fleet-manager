@@ -9,7 +9,7 @@ import (
 // EnrollmentStore persists invitation and exchange operations.
 type EnrollmentStore interface {
 	CreateInvitation(context.Context, domain.EnrollmentInvitation) (domain.EnrollmentInvitation, error)
-	CancelInvitation(context.Context, string) error
+	CancelInvitation(context.Context, string) (domain.CancelledInvitation, error)
 	Enroll(context.Context, domain.EnrollmentAttempt) (domain.EnrollmentResult, error)
 	Recover(context.Context, string, string, string) (domain.EnrollmentResult, error)
 }
