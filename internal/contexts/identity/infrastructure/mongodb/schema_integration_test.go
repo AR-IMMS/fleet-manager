@@ -237,6 +237,7 @@ func assertIdentityIndexOptions(t *testing.T, ctx context.Context, database *dri
 		{enrollmentsCollectionName, map[string]bool{
 			"agent_id_enrolled_at_1":             true,
 			"agent_id_status_enrolled_at_1":      true,
+			"node_id_status_enrolled_at_1":       true,
 			"enrolled_at_1":                      true,
 			"event_published_at_1_enrolled_at_1": true,
 		}},
