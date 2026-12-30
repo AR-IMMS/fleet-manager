@@ -312,8 +312,10 @@ func wireRuntime(
 		if runtime.natsClient != nil {
 			eventPub = identitynats.NewEnrollmentPublisher(runtime.natsClient.JetStream())
 		}
-		createUseCase := usecase.CreateInvitationUseCase{Store: enrollmentStore, Lifetimes: lifetimes}
-		cancelUseCase := usecase.CancelInvitationUseCase{Store: enrollmentStore, Lifetimes: lifetimes}
+		registry.SetConnectivityObserver(connectivityChangedEmitFunc(runtime.natsClient, logger))
+		invChangedEmit := invitationChangedEmitFunc(runtime.natsClient, logger)
+		createUseCase := usecase.CreateInvitationUseCase{Store: enrollmentStore, Lifetimes: lifetimes, OnInvitationChanged: invChangedEmit}
+		cancelUseCase := usecase.CancelInvitationUseCase{Store: enrollmentStore, Lifetimes: lifetimes, OnInvitationChanged: invChangedEmit}
 		revokeUseCase := usecase.RevokeAgentUseCase{Store: enrollmentStore, Router: router}
 		queriesUseCase := usecase.QueryEnrollmentUseCase{Reader: enrollmentStore, Lifetimes: lifetimes}
 		summaryUseCase := usecase.GetInventorySummaryUseCase{
