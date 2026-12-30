@@ -47,10 +47,11 @@ func fingerprint(command CreateInvitationCommand, ttl time.Duration) string {
 
 // CreateInvitationUseCase coordinates invitation creation.
 type CreateInvitationUseCase struct {
-	Store     port.EnrollmentStore
-	Lifetimes EnrollmentLifetimes
-	Entropy   io.Reader
-	Now       func() time.Time
+	Store               port.EnrollmentStore
+	Lifetimes           EnrollmentLifetimes
+	Entropy             io.Reader
+	Now                 func() time.Time
+	OnInvitationChanged func(ctx context.Context, evt domain.InvitationChangedEvent)
 }
 
 // Execute creates or idempotently replays one preapproved invitation.
@@ -115,6 +116,14 @@ func (s CreateInvitationUseCase) Execute(
 	if err != nil {
 		return InvitationResult{}, err
 	}
+	if !canonical.Replayed && s.OnInvitationChanged != nil {
+		s.OnInvitationChanged(ctx, domain.InvitationChangedEvent{
+			InvitationID: canonical.InvitationID,
+			NodeID:       canonical.NodeID,
+			Status:       canonical.Status,
+			OccurredAt:   now(s.Now),
+		})
+	}
 	return InvitationResult{
 		InvitationID: canonical.InvitationID,
 		NodeID:       canonical.NodeID,
@@ -127,8 +136,10 @@ func (s CreateInvitationUseCase) Execute(
 
 // CancelInvitationUseCase coordinates invitation cancellation.
 type CancelInvitationUseCase struct {
-	Store     port.EnrollmentStore
-	Lifetimes EnrollmentLifetimes
+	Store               port.EnrollmentStore
+	Lifetimes           EnrollmentLifetimes
+	Now                 func() time.Time
+	OnInvitationChanged func(ctx context.Context, evt domain.InvitationChangedEvent)
 }
 
 // Execute invalidates a pending invitation. Redeemed invitations are
@@ -140,5 +151,17 @@ func (s CancelInvitationUseCase) Execute(ctx context.Context, invitationID strin
 	if ctx == nil || validateEnrollmentInput(invitationID, "invitation ID") != nil {
 		return fmt.Errorf("enrollment invitation ID is invalid")
 	}
-	return s.Store.CancelInvitation(ctx, invitationID)
+	cancelled, err := s.Store.CancelInvitation(ctx, invitationID)
+	if err != nil {
+		return err
+	}
+	if cancelled.Changed && s.OnInvitationChanged != nil {
+		s.OnInvitationChanged(ctx, domain.InvitationChangedEvent{
+			InvitationID: cancelled.InvitationID,
+			NodeID:       cancelled.NodeID,
+			Status:       cancelled.Status,
+			OccurredAt:   now(s.Now),
+		})
+	}
+	return nil
 }

@@ -183,13 +183,15 @@ func (s *MongoEnrollmentStore) validateTargetedReenrollment(ctx context.Context,
 	return nil
 }
 
-// CancelInvitation atomically cancels an unconsumed invitation and erases its replay secret.
-func (s *MongoEnrollmentStore) CancelInvitation(ctx context.Context, invitationID string) error {
+// CancelInvitation atomically cancels an unconsumed invitation, erases its replay secret,
+// and returns the invitation metadata including NodeID and whether its status changed.
+func (s *MongoEnrollmentStore) CancelInvitation(ctx context.Context, invitationID string) (domain.CancelledInvitation, error) {
 	session, err := s.client.StartSession()
 	if err != nil {
-		return errEnrollmentStoreUnavailable
+		return domain.CancelledInvitation{}, errEnrollmentStoreUnavailable
 	}
 	defer session.EndSession(ctx)
+	var cancelled domain.CancelledInvitation
 	_, err = session.WithTransaction(ctx, func(txCtx context.Context) (any, error) {
 		invites := s.database.Collection(invitationsCollectionName)
 		var invitation invitationRecord
@@ -200,6 +202,12 @@ func (s *MongoEnrollmentStore) CancelInvitation(ctx context.Context, invitationI
 		}
 		switch invitation.Status {
 		case string(domain.InvitationCancelled), string(domain.InvitationExpired):
+			cancelled = domain.CancelledInvitation{
+				InvitationID: invitation.InvitationID,
+				NodeID:       invitation.NodeID,
+				Status:       domain.EnrollmentInvitationStatus(invitation.Status),
+				Changed:      false,
+			}
 			return nil, nil
 		case string(domain.InvitationRedeemed):
 			return nil, domain.ErrEnrollmentConflict
@@ -217,13 +225,19 @@ func (s *MongoEnrollmentStore) CancelInvitation(ctx context.Context, invitationI
 		if _, deleteErr := s.database.Collection(invitationEscrowName).DeleteOne(txCtx, bson.M{"_id": invitation.InvitationID}); deleteErr != nil {
 			return nil, deleteErr
 		}
+		cancelled = domain.CancelledInvitation{
+			InvitationID: invitation.InvitationID,
+			NodeID:       invitation.NodeID,
+			Status:       domain.InvitationCancelled,
+			Changed:      true,
+		}
 		return nil, nil
 	})
 	if err != nil {
 		if errors.Is(err, domain.ErrEnrollmentNotFound) || errors.Is(err, domain.ErrEnrollmentConflict) {
-			return err
+			return domain.CancelledInvitation{}, err
 		}
-		return errEnrollmentStoreUnavailable
+		return domain.CancelledInvitation{}, errEnrollmentStoreUnavailable
 	}
-	return nil
+	return cancelled, nil
 }
